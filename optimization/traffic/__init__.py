@@ -1,5 +1,6 @@
 """Multi-aircraft optimization: the shared traffic windows flown in slot order, and M3 (one aircraft at a time in the
-recorded traffic, then the aircraft left in conflict re-solved together). The runners M1 and M2 are archived; their modes name records on disk.
+recorded traffic, then the aircraft left in conflict re-solved together). The runners M1 and M2 are archived;
+their modes name records on disk.
 
 Design: ``docs/optimization/multi_aircraft_optimization/design.md``.
 

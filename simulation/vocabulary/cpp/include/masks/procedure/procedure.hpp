@@ -7,7 +7,7 @@
 // (`ProcedureState`), and the rules a loop turns on (`ProcedureRules`). This file holds no state: `take_on` returns the
 // state after a row, `permitted` the words a row may say. `Final.ocs_m` and `entry_low_m` in Python stay the
 // definitions the tests compare these numbers with; rules 4–6 (the region's straight run, the legs) are defined here
-// alone (2026-11-16; their numpy twins: the thesis repository).
+// alone (2026-11-16; their numpy twins are not in this repository).
 //
 // BUILT FROM. The geometry of a final (where an aircraft is on it, where a track meets its course, the interception
 // angle: `masks/primitives/course.hpp`) and of the legs before it (`masks/procedure/legs.hpp`); each rule below is a

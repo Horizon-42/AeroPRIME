@@ -45,7 +45,7 @@ from ts_transformer.repo_layout import repo_relative, this_checkout
 from data_roots import repo_path
 
 #: The format of a diagnostic readout of stage C and its two reads (Traffic Attention on, off): a mirror of the archived
-#: writer's (the thesis repository; its readouts stay on disk).
+#: writer's (not in this repository; its readouts stay on disk).
 DIAGNOSE_SCHEMA = "ts-post-diagnose-v1"
 ON, OFF = "on", "off"
 

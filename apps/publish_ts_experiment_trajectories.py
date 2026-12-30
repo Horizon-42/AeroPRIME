@@ -1341,7 +1341,7 @@ def main(argv: list[str] | None = None) -> int:
                                       ("--set-records", args.set_records)) if value is not None]
     if not modes:
         parser.error("give --executor-replay, --generation-records, --rollout-records or --set-records (the one-tier "
-                     "checkpoint publication is archived: the thesis repository)")
+                     "checkpoint publication is archived, not in this repository)")
     if len(modes) > 1:
         parser.error(f"{' and '.join(modes)} are publications of their own: run them apart")
 

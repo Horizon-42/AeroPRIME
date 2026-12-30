@@ -1,6 +1,7 @@
 // The data the C++ executor takes and gives. Every unit is SI: m, m/s, rad, s, kg, N.
 //
-// The Python executor was the reference this code was translated from (`simulation/executor/single.py` before 2026-11-02): each struct below names the Python object it mirrors. The binding (`bindings/module.cpp`) fills these
+// The Python executor was the reference this code was translated from (`simulation/executor/single.py` before 2026-11-02, not in
+// this repository): each struct below names the Python object it mirrors. The binding (`bindings/module.cpp`) fills these
 // structs from numpy arrays and checks the shapes once, at the boundary. The core does not check them again.
 //
 // C++ NOTES FOR THE READER

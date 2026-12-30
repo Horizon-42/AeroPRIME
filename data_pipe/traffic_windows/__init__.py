@@ -2,8 +2,7 @@
 the optimizer, the baselines), from the data alone, before any executor or vocabulary acts.
 
 The layer stands above the labeller (it reads the instruction artefact's signals, and the labeller's track refusals
-and runway readings as data) and below every method. Its rules: the architecture plan, step 4
-(`docs/architecture_lanes_plan.md`, the user's requirements of 2026-11-13).
+and runway readings as data) and below every method. Its rules: the user's requirements of 2026-11-13.
 
 - `commandable` — rule 1: which flights may be commanded.
 - `recorded` — a flight as a scene replays it (its 2 s rows, its runway in force R and go-around flag G by row, read from

@@ -33,8 +33,8 @@ it unchanged) and a ``*_traffic.json`` sidecar (``traffic.TRAFFIC_RECORD_SCHEMA`
 aircraft that can share its window.
 
 M1 (a seeded sample of an airport's arrivals, each flown alone in the recorded traffic) and M2 (every arrival landing
-inside a block, scheduled and flown in slot order) are archived (the thesis repository,
-architecture plan step 4.5a); their readouts were deleted 2026-11-20 (architecture review §5).
+inside a block, scheduled and flown in slot order) are archived (architecture
+plan step 4.5a); their readouts were deleted 2026-11-20 (architecture review §5).
 """
 
 from __future__ import annotations

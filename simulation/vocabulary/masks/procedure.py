@@ -154,7 +154,7 @@ course's unit vector with `math`, the OCS's origin and angle), and where each ai
 under its entry height. The region and the OCS floor are computed once, in C++ (`procedure.cpp` `on_final`,
 `floor_m`): `Final.inside` and `Final.floor_m` read them through `cpp.region`; `Final.ocs_m` is the floor's definition
 in Python. Rules 4–6 are C++ alone (2026-11-16, the user: the masks are C++; their numpy definitions and the tests that
-compared the C++ with them: the thesis repository).
+compared the C++ with them are not in this repository).
 
 Design: prior.md §4, §6, §8, §9 (D14, D58, D64, D96); vocabulary.md (D52, D61); outline.md (D187); multi_control.md
 (D150, D188).

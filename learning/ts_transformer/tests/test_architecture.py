@@ -96,8 +96,8 @@ def _flat_import_candidates() -> list[Path]:
 
 
 def test_docs_holds_no_python():
-    """`docs/` holds documents (L20): measurement code is a runner under `experiments/` or package code with tests,
-    and a finished one-off is deleted. The thirteen scripts that sat there were moved on 2026-09-26."""
+    """`docs/` holds documents (L20): measurement code is a runner under `experiments/` or package code with tests.
+    The thirteen scripts that sat there were moved on 2026-09-26."""
     assert sorted((REPO_ROOT / "docs" / "learning" / "ts_transformer").rglob("*.py")) == []
 
 

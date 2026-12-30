@@ -1,7 +1,6 @@
 """The fixture the data tests share: synthetic KRDU series.
 
-The one-tier config fixtures are archived (2026-11-06,
-the whole file as it was).
+The one-tier config fixtures are archived (2026-11-06).
 """
 
 from __future__ import annotations

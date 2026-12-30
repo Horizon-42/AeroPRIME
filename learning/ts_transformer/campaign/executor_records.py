@@ -10,7 +10,7 @@ A batch of flown tracks becomes the record directory the optimizer writes too, s
       references/<flight>_reference_eval.json  metadata + a states_ref to the observed span
       summary.json                             the roster; the evaluation reads only the files it lists
 
-The format is that of the one-tier record writer (archived in the thesis repository), so the fields of
+The format is that of the one-tier record writer (archived), so the fields of
 the one-tier paths that an executor flight never sets are still written: `projectedOntoFinal` and `commandHook` as null;
 in the summary rows the CTA and the duration-interval columns as null, the two flags `cta_from_quantiles` and
 `z_from_posterior` as false.

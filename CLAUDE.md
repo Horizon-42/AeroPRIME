@@ -64,7 +64,9 @@ procedure digital twin. A React/TypeScript/CesiumJS viewer, a Python data and mo
 - The scope is the diff. S1: a leak, a split violation, a second read of val or test, a reported number moved beyond its
   tolerance: fix. S2: a latent leak, a boundary that does not refuse, a decided rule without a test, an unmeasured
   effect: fix when cheap, else an open item. S3: style, or a difference within a stated bound: fix when it is a few
-  lines. "Rare" carries its count on a run.
+  lines. "Rare" or "within a bound" carries its count on a run, or the reason the path
+  cannot be reached; an uncounted effect is S2, and a broken user rule is never S3. An S3 that changes results is
+  recorded with its count as an open item. Code for an input that cannot occur is deleted or refuses it by name.
 - A second round only for the lines that fixed an S1 or S2; never a third.
 
 ## Invariants

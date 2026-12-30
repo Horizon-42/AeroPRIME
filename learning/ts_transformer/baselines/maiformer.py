@@ -1,6 +1,6 @@
 """MAIFormer: the Multi-Agent Inverted Transformer (Yoon & Lee 2025, IEEE T-ITS, arXiv:2509.21004).
 
-Paper: `docs/literature/procedure_hard_constraints/papers/yoon2025_multiagent_itransformer_tp.pdf`; notes:
+Paper: arXiv:2509.21004 (`docs/literature/procedure_hard_constraints/download_C.sh` downloads it); notes:
 `docs/literature/procedure_hard_constraints/notes_C.md` §2.9.
 
 The model, as in the paper's §II-C to §II-D and Algorithm 1:

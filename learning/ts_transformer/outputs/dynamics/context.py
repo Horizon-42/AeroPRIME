@@ -1,7 +1,6 @@
 """The per-flight physical context a rollout needs, read off a `FlightSeries` at an anchor: the state there, the
 aircraft's aero row and installed thrust, and the chart. (A control model's context — its condition row, its box and
-the lookback's implied controls — is archived with the one-tier config, 2026-11-06:
-the thesis repository.)
+the lookback's implied controls — is archived with the one-tier config, 2026-11-06.)
 """
 
 from __future__ import annotations

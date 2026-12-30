@@ -44,7 +44,7 @@ from ts_transformer.post.window_lists import IDENTITY_FIELDS, SPLIT, ListedWindo
 from ts_transformer.repo_layout import REPO_ROOT, repo_relative, this_checkout
 
 #: The format of a diagnostic readout of stage C and its two reads (Traffic Attention on, off): a mirror of the archived
-#: writer's (the thesis repository; its readouts stay on disk).
+#: writer's (not in this repository; its readouts stay on disk).
 DIAGNOSE_SCHEMA = "ts-post-diagnose-v1"
 ON, OFF = "on", "off"
 

@@ -61,8 +61,8 @@ class Match(NamedTuple):
 
 #: A turn of the observed path at a vertex above this is a reversal (`ObservedPath._at_vertex`): there the two
 #: normals nearly cancel and their sum gives no side, so the matched segment's line gives it. No aircraft turns this
-#: much between two observed positions seconds apart; such a vertex is a fault of the observed track (repo
-#: the open items). A chosen value, not a measured one.
+#: much between two observed positions seconds apart; such a vertex is a fault of the observed track
+#: (an open item). A chosen value, not a measured one.
 REVERSAL_TURN_DEG = 170.0
 
 

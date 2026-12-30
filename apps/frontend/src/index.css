@@ -725,7 +725,7 @@ body.workbench-training-active:not(.workbench-presentation-active) .cesium-viewe
   backdrop-filter: none;
 }
 
-/* Training task (docs/apps/frontend/36-2026-09-20-training-module.zh.md): the panel, the sentence bar, the read-back
+/* Training task (docs/apps/frontend/35-viewer-reference.md): the panel, the sentence bar, the read-back
    window, the 3D legend. The panel renders flat inside the dock card, like ControlPanel above. */
 .training-panel {
   /* it fills the dock (the list takes what is left) and never shrinks below its content: the dock scrolls instead */

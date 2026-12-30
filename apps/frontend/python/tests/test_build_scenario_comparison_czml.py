@@ -947,7 +947,7 @@ def test_a_mid_approach_anchor_is_drawn_where_the_flight_was_then(tmp_path):
     assert _offsets(prediction) == [240.0, 245.0]
     # The faded segment is the observed track BEFORE the anchor — at a re-anchored record that
     # is more than the model's input window, which is why it is no longer named as one
-    # (`_lookback_states`, and follow-up 21 in the open items). What it must do
+    # (`_lookback_states`). What it must do
     # is meet the forecast exactly, so the pair draws as one track.
     assert _offsets(lookback) == [0.0, 120.0, 180.0, 240.0]
     assert _sample_at(lookback, -1) == _sample_at(prediction, 0)

@@ -1,8 +1,7 @@
 """The fixtures the test files share (review §4.6, T4-24).
 
 Until 2026-09-10 nine files carried a byte-identical fake data provenance and two the same terminal
-assessment context (the control dynamics context is archived with the one-tier config, 2026-11-06:
-the thesis repository). `tests/` is a
+assessment context (the control dynamics context is archived with the one-tier config, 2026-11-06). `tests/` is a
 namespace package under `ts_transformer`, so a test imports these as
 ``from ts_transformer.tests.support import …``.
 """

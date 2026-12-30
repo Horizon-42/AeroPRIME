@@ -39,7 +39,7 @@ words' comparison, the outcomes), ``ticks.npz`` (each tick: run, loop, tick, row
     python learning/run_ts.py kv_cache --campaign outputs/learning/POOLED/multi/<campaign> --round <k> --per-airport 20 \\
         --out <a new directory>
 
-Design: prior.md §7 (D304). Manual: docs/reference/runners.md (R94).
+Design: prior.md §7 (D304). Manual: docs/learning/ts_transformer/reference/runners.md (R94).
 """
 
 from __future__ import annotations

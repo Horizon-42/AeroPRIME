@@ -14,7 +14,7 @@ docstrings there say which windows, which rounds, how they are flown, the checks
     python learning/run_ts.py campaign_training_export --campaign <a campaign> --rounds start 8 --split select \\
         --windows <a window_list directory>/list.json --set-id <id> --name "<name>"
 
-Design: post_training.md §8, §9; multi_control.md (D145, D232); frontend.md §5.7, §8. Manual: docs/reference/runners.md
+Design: post_training.md §8, §9; multi_control.md (D145, D232); frontend.md §5.7, §8. Manual: docs/learning/ts_transformer/reference/runners.md
 (R95).
 """
 

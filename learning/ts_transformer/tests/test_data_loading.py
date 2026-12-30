@@ -1,8 +1,7 @@
 """Loading: the manifest roster, flight identity and the flight split.
 
 Split from `test_ts_transformer.py` on 2026-09-10 (review §4.6); the one-tier config's outer split and CV folds are
-archived with that config (2026-11-06, the whole file as
-it was).
+archived with that config (2026-11-06).
 """
 
 import hashlib

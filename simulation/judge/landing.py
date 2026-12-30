@@ -373,8 +373,8 @@ def outcome_of(flown: Flown, index: int, geometry: AirportGeometry, spec: Vocabu
     verdict on an approach crossing, ``typecode`` the airframe flown) and the limits. The judge ends the flight where the
     executor ended it (the executor's C++ `ends.hpp` and `ends` are one set of tests): a flight the executor ended
     later than the judge does is refused. One side only: a flight the executor ended EARLIER, at an end the judge's tests
-    do not see, reads as a timeout at the executor's end (`Flown` does not record why a flight ended; open item,
-    the open items). ``wind`` (default none): an approach crossing's speed read as a ground speed
+    do not see, reads as a timeout at the executor's end (`Flown` does not record why a flight ended; an open
+    item). ``wind`` (default none): an approach crossing's speed read as a ground speed
     (`landing_verdict`)."""
     last = int(flown.done_cycle[index]) + 1
     states = flown.states[index, : last + 1].cpu().numpy()

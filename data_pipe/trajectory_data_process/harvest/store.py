@@ -259,7 +259,7 @@ def integrity_audits(manifest: dict[str, Any]) -> tuple[list[dict[str, Any]], in
 
     A freshness rebuild carries its own manifest-level ``source_integrity``; a direct
     download carries none (the runner does not count what it drops,
-    the open items) and counts as one unaudited harvest. A merged roster
+    an open item) and counts as one unaudited harvest. A merged roster
     has no single denominator: the merge records, per source, that source's flattened
     audits and unaudited count (``provenance.merge.sources[i]``), so a second merge keeps
     the first one's audits.

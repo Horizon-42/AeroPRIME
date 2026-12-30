@@ -72,7 +72,7 @@ it is not silently replaced by a fitted crossing.
   original input sequence.
 
 The current resolver design and migration evidence are recorded in
-`FIT_MODEL_OPTIMIZATION.md`.
+`docs/simulation/final_approach/threshold-event-simplified-implementation.zh.md`.
 The older [`FIT_MODEL_OPTIMIZATION.md`](FIT_MODEL_OPTIMIZATION.md) is retained strictly
 as a superseded design archive; it is not a runtime mode.
 

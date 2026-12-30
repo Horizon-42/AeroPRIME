@@ -219,7 +219,7 @@ def _lookback_states(observed_states: list[dict[str, Any]]) -> list[dict[str, An
     anytime record (`learning/run_ts.py anytime_curve --write-records`) anchors hundreds of seconds
     later, so this segment is the whole approach flown so far while the model saw only its last
     ``seq_len`` samples. The record carries no ``seq_len``, so narrowing it here is not possible
-    without a record-contract field — see the open items.
+    without a record-contract field (an open item).
     """
     return [state for state in observed_states if state["t"] <= 0.0]
 

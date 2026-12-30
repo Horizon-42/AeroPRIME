@@ -90,7 +90,7 @@ the other aircraft; a row's `RowJudge` resolves the words' targets for the aircr
 path under the row's words, says whether a row is lost, and masks the columns — the lawful completions sought with the
 grammar's C++ (`column_mask`), the tier chosen by the heading column (`column_masks`: one call per column for a batch).
 
-Design: training.md §5; notes/separation_mask.zh.md; notes/go_around_height.zh.md.
+Design: training.md §5.
 """
 
 from __future__ import annotations

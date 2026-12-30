@@ -19,7 +19,6 @@ Input JSON format (when using --input):
   ]
   Each waypoint is [offset_seconds, longitude, latitude, altitude_metres].
 
-📖 Tutorial: see docs/02-czml-generation.md
 """
 
 import json

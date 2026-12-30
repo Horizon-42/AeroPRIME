@@ -59,7 +59,7 @@ METHODS = (GRPO,)
 
 
 #: The archived methods: branch groups, the landed instruction sequences and the value function, refused by name.
-ARCHIVE = "the thesis repository"
+ARCHIVE = "not in this repository"
 
 
 ARCHIVED_METHODS = ("branch", "landed", "value")
@@ -72,7 +72,7 @@ BRANCH_EVERY_S = 120.0
 
 #: The settings of designs that later ones replaced, archived 2026-11-06 (the user: no campaign since mid-October used
 #: them). The fields stay, as every campaign records them; a campaign holds the one value left (`require_kept`).
-SUPERSEDED = "the thesis repository"
+SUPERSEDED = "not in this repository"
 
 
 #: Stage C's one value left of each such setting: each group's advantages divided by its rewards' standard deviation

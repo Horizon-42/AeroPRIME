@@ -394,7 +394,7 @@ CL60、GLF4、GLEX、G280、H25B、GA6C、GL7T、BE40、C408（TCDS 不印翼面
 | 1 | 21 个喷气机型用一手文件的着陆质量、翼面积、推力 | 做成一张索引表，代码读它；不改 `Aircraft` 类（用户："of course"）| **已完成**（§9.2）|
 | 2 | 其余有替代的机型按 §7 落地 | 同上 | **已完成**（§9.2）|
 | 3 | 活塞机和涡桨 | **排除** | **已完成**：表里写"排除"，任何地方都不再用 A320 代替（ts 见 §9.3）|
-| 4 | 写信问 EASA，公开的 ANP v2.3 系数能否在论文里引用 | 先不做，设为待办 | the open items |
+| 4 | 写信问 EASA，公开的 ANP v2.3 系数能否在论文里引用 | 先不做，设为待办 | 待办清单（未公开） |
 | 5 | 进近参考速度改用各机型公布值 | 改；目标速度用**方案 A**（按质量换算的公布速度）；Pilot 面板的目标范围用速度门的窗口 | **已完成**（本分支）|
 | 6 | 替代机型补一手资料（2026-11-01）| 用户："1 2 都补齐 但是要确保资料的可靠性"；"取消规则，资料齐就用自己参数"；"允许可信的二手来源"（二手来源要两个互相独立、在舍入范围内一致的出处）| **已完成**：4 批资料 + 独立核对（2 处按规则改正：LJ55 推力取可选发动机 17.259 kN，HDJT 不填 MTOW）；Internet Archive 存档的厂家原版文件按厂家文件（等级 2）计；CRJ1、G150、GALX、LJ31、FA50 的翼面积按型号合格证"同一机翼 / 同一型号"的说明从姊妹型号沿用。本机参数 56 型，替代 27 型（仍缺翼面积：GLF4、GLF5、GLF3、G280、H25A/B/C、GL7T、GA5C、GA6C、F900、C650、E35L、LJ35、LJ55、EA50、MD88、HA4T、C501、ASTR、WW24、SBR1）|
 
@@ -425,7 +425,7 @@ CL60、GLF4、GLEX、G280、H25B、GA6C、GL7T、BE40、C408（TCDS 不印翼面
   目标，重新求解才会变。
 - 一个明确的近似（写在 `Approach` 的说明里）：公布速度是指示空速，模型当真空速用（这些机场高度下差 < 1 %）。
 - 文档：`docs/data_pipe/flight_scenarios/population_reference.md` FS5、`docs/optimization/optimizer_reference.md` K10、
-  `docs/apps/evaluation/THRESHOLD_SPEED_GATE.md` §7、`docs/reference_speeds/README.md`、the open items
+  `docs/apps/evaluation/THRESHOLD_SPEED_GATE.md` §7、`docs/reference_speeds/README.md`、待办清单（未公开）
   #18（已解决）/ #23（解决一半）、`docs/CHANGELOG.md`。
 - 测试：每个 OpenAP 机型飞的是"质量所属机体"的公布速度；B3XM 被拒且不算原生；预设、后端目录、Pilot 面板都和表 /
   速度门比对，不写死数字；旧场景文件被拒。aircraft / flight_scenarios / backend / evaluation / 优化器 / geokit、ts（1,280 个）、

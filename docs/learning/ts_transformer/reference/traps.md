@@ -70,7 +70,7 @@ rebased — same rule, new IDs.
 
 | doing this | read first |
 |---|---|
-| building or reading the two-tier model (a prior that says controller-like words, an executor that flies them) | **`docs/learning/ts_transformer/two_tier/design/`** (v4, since 2026-10-03; split into four documents 2026-10-04): `outline.md` (the documents, their public interfaces, the principles, the plan, the implementation rules), `vocabulary.md` (stage A: words, labeller, executor, judge), `prior.md` (stage B), `post_training.md` (stage C, with the multi-aircraft work); each document's §0 has its status and decisions. The single `two_tier_design.md` before the split is in `docs/learning/ts_transformer/history/2026-10_two_tier_design/`; the instruction-v3 documents in the thesis repository |
+| building or reading the two-tier model (a prior that says controller-like words, an executor that flies them) | **`docs/learning/ts_transformer/two_tier/design/`** (v4, since 2026-10-03; split into four documents 2026-10-04): `outline.md` (the documents, their public interfaces, the principles, the plan, the implementation rules), `vocabulary.md` (stage A: words, labeller, executor, judge), `prior.md` (stage B), `post_training.md` (stage C, with the multi-aircraft work); each document's §0 has its status and decisions. The single `two_tier_design.md` before the split is in `docs/learning/ts_transformer/history/2026-10_two_tier_design/`; the instruction-v3 documents are not in this repository |
 
 ## Reading one-tier results (moved verbatim from `learning/ts_transformer/CLAUDE.md` on 2026-11-15)
 

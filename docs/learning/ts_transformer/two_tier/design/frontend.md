@@ -96,7 +96,7 @@ on it.
 
 1. **What follows the stage.** The backend's live executor (`apps/aeroviz_backend/autopilot_segment/`, a click on a word
    flies its segment), the Training export of the stage's results, and the frontend's Training view (`aeroviz-4d`). The
-   archived exports and display code (the thesis repository: `data_pipe/labeller/training_files.py`,
+   archived exports and display code (not in this repository: `data_pipe/labeller/training_files.py`,
    `instructions/display.py`, the `*_training_export.py` runners, `campaign/training_attitude.py`) come back,
    rewritten, in the stage that needs them.
 2. **Formats.** Every changed export format gets a new schema name, and the frontend refuses an old one (outline principle 8).

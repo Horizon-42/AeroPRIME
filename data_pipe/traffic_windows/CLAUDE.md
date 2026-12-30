@@ -5,8 +5,8 @@ flights may be commanded, who joins and who is taken over, the window kinds, the
 R and go-around flag G, the window rules 1–7, and the record a window is kept as. The two-tier model
 (`learning/ts_transformer`) and the optimizer (`optimization/traffic/layer_window.py`) read the same windows; each
 method computes its own start state from the window's rows. No module here imports a method (through the labeller,
-`ts_transformer.data.channels` still loads: a lane exception of `tests/test_lanes.py`). Design and status:
-`docs/architecture_lanes_plan.md`, step 4 (the full text of each rule is in the module docstrings named below).
+`ts_transformer.data.channels` still loads: a lane exception of `tests/test_lanes.py`). The full
+text of each rule is in the module docstrings named below.
 
 - `commandable.py` — rule 1, decided first from the data alone: a flight may not be commanded when the labeller refused
   its track, its track has an impossible step, or its airframe cannot be flown (no type, no flight model:

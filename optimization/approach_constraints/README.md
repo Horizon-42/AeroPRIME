@@ -7,8 +7,8 @@ TODOs ①–⑩ are now **implemented** (the numbering is kept below as a map of
 (`collocation.optimizer`) and the procedure bridge (`procedure.segments`) consume these
 functions and constants; nothing is re-derived elsewhere.
 
-Design sources: `../../docs/optimization_constraint_design.md`
-and `../../docs/lpv_final_segment.en.html`.
+Design sources: `docs/optimization/optimization_constraint_design.md`
+and `docs/optimization/lpv_final_segment.en.html`.
 
 ---
 
@@ -215,8 +215,8 @@ bound is simply `0` and the lower bound `−inf`.
 
 ## 7. References
 
-- `../../docs/optimization_constraint_design.md` — the full constraint design (§2 frame, §3
+- `docs/optimization/optimization_constraint_design.md` — the full constraint design (§2 frame, §3
   segments, §4 lateral, §5 multi-IAF, §6 vertical, §7 discretization).
-- `../../docs/lpv_final_segment.en.html` — interactive LPV final-segment explainer (FAS data
+- `docs/optimization/lpv_final_segment.en.html` — interactive LPV final-segment explainer (FAS data
   block, angular course, glidepath, OCS, DA).
 - FAA Order 8260.58D, Chapter 3 — the primary criteria (FAS data block, LPV/GLS final, DA).

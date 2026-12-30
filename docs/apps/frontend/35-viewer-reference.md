@@ -492,7 +492,7 @@ that divergence is a known open item (see the README's "Future Improvements").
   = 判决的结局 + 它，`prior_free_generation.FREE_OUTCOMES` 的镜像），航迹到那一步结束、没有越过入口；读取器只在叠加层的
   `generation.procedureMasks` 含 `procedure-altitudes-v2`（`TRAINING_PROCEDURE_ALTITUDES`）时接受这个结局。实时执行器重飞时带回
   这几套屏蔽和数据摘要，后端核对后在同一步截停（AV26）。导出器拒绝在程序屏蔽下画的正式读数，结果表的说明写明这一点；修法见仓库
-  the open items（2026-09-26）。
+  待办清单（未公开，2026-09-26）。
 
 ### AV33 · Training 的详情页：左栏不再展开长内容（2026-09-27）
 

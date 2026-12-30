@@ -7,7 +7,7 @@ one for anything torch-side.
 **This file is an index**: each line ends in the ID of its full text in
 `docs/optimization/optimizer_reference.md` (`O` gotchas, `K` defaults; moved there verbatim 2026-09-16). A new
 fact gets a new ID there and one line here. Open items (KRDU RW32, per-leg RNP, CIFP speed
-restrictions, HSL): repo the open items, "Optimizer".
+restrictions, HSL): open items.
 
 ## Gotchas (recurring, verified)
 

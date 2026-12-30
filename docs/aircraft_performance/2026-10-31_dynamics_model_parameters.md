@@ -4,7 +4,7 @@
 （FAA / EASA TCDS）、FAA 飞机特性数据库（ACD）。用这个模型的有执行器（`learning/ts_transformer/autopilot/`）、
 优化器（`optimization/`）和 ts 控制路径。
 
-起因：阻力系数全机队用同一组默认值（the open items 第一条，用户 2026-10-31："这是巨大 bug"）。本文是修它之前的
+起因：阻力系数全机队用同一组默认值（待办清单（未公开）第一条，用户 2026-10-31："这是巨大 bug"）。本文是修它之前的
 清单，不是决定。
 
 标记：
@@ -140,6 +140,6 @@ f 取多少要定：FAA 进近类别按 1.3 V_SO，现行审定的 V_REF ≥ 1.2
 | FAA ACD 2024-10 | 388 个机型；项目摘录了其中 193 个（`simulation/aircraft/reference_speeds.json`） |
 
 - 29 个 own 机型和 47 个 substitute 机型没有 OpenAP 的阻力和襟翼数据。修阻力时要为它们定规则（例如 substitute 用被借用
-  机型的阻力，own 机型用同推进类型的统一值）。这是待决定的事，见 the open items。
+  机型的阻力，own 机型用同推进类型的统一值）。这是待决定的事，见待办清单（未公开）。
 - OpenAP 文件路径：`<site-packages>/openap/data/{aircraft,dragpolar,engine,wrap}/`；项目缓存：
   `simulation/aircraft/openap_aircraft_parameters.json`（`drag`、`flaps`、`engine`、`geometry`、`mass`、`limits` 已经在里面）。

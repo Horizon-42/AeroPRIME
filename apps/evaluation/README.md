@@ -30,9 +30,8 @@ plane is interpolated directly in 3D with one fraction. If the selected inbound 
 ends before the plane, the event reuses the single `[-5000, -300] m` robust fit that
 already won runway assignment; it does not fit again. A plausible bracket that fails
 source integrity is unavailable and cannot silently fall back to extrapolation.
-Arrival preparation and CZML reuse the stored landing anchor/event. See the
-first-principles archive
-and the implemented simplified design.
+Arrival preparation and CZML reuse the stored landing anchor/event. See
+`docs/simulation/final_approach/threshold-event-simplified-implementation.zh.md`.
 
 Optimized and predicted records use their terminal state and must be at the
 threshold plane. Along-track and cross-track values are reported separately;

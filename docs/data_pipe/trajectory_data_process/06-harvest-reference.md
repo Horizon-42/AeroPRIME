@@ -102,7 +102,7 @@ gets a new ID here and ONE new line in the index.**
   the runway, inside the approach-speed range, so adding a ground-speed condition would keep
   29 of the 75. It is applied to the segment the ring cut PRODUCED, not the raw track — a
   flight that departs a neighbour, leaves the ring and comes back is a genuine arrival whose
-  takeoff was already cut away. Full analysis: `docs/learning/ts_transformer/reference/2026-08-21_ksjc_route_mix_and_ade.md`.
+  takeoff was already cut away.
 
 ### TD7 · a landing ends at a sustained on-ground run; keep the final contiguous run
 

@@ -197,7 +197,7 @@ Source (EN)：*Federal Aviation Administration, Digital Obstacle File (DOF), cur
   - DEM GeoTIFF（裸地高程），如 KRDU 的 `USGS_13_n36w079_20250507.tif`（1/3 角秒，NAD83，米）。
   - LiDAR 点云（LPC）LAZ 文件，栅格化成 2 m 的地表模型（DSM），Z 从英尺换算到米。
 - **用途**：只用于可视化的机场本地地形。**不进入建模**。
-- **已知问题**：本地地形与飞机 CZML 之间约有 33 m 的高度基准差（见 the open items "Viewer"）。
+- **已知问题**：本地地形与飞机 CZML 之间约有 33 m 的高度基准差（见待办清单（未公开））。
 - Proposal 写过要用 USGS DEM 作评估数据；实际评估没有用。
 
 | 内容 | 代码 | 文档 |
@@ -210,7 +210,7 @@ Source (EN)：*U.S. Geological Survey, The National Map, 1/3 arc-second DEM and 
 
 - **是什么**：FAA 发布的各终端管制区 MVA 图，AIXM 5.1 XML + PDF，高度以英尺 MSL 计。每个设施两张图：FUS3（正常运行，3 海里障碍缓冲）和 FUS5（降级模式，5 海里）。文件里没有生效日期。
 - **版本**：`data/MVA/2026-09-26/`（五个训练机场：MSY、RDU、NCT 含 KSJC 和 KSMF、T75）；`data/MVA/2026-09-27/` 增加 AUS。两个目录在 工作站 上，本机没有；`download.sh` 可重新下载。
-- **用途**：只有已归档的 two-tier v3 代码（the thesis repository）读过。当前代码只保留了路径常量 `MVA_ROOT`（`learning/ts_transformer/repo_layout.py`）。
+- **用途**：只有已归档的 two-tier v3 代码（不在本仓库）读过。当前代码只保留了路径常量 `MVA_ROOT`（`learning/ts_transformer/repo_layout.py`）。
 - **文档**：`docs/literature/minimum_vectoring_altitude/README.md`（来源、日期、AIXM 结构）。
 
 ---
@@ -408,21 +408,21 @@ Source (EN)：
 | 飞机机体资料：Poll–Schumann 参数文件；二手来源 Gunston 1980、Loftin 1985（NASA SP-468）、Donald 1997；厂家文件 | — | **否**，需另补 |
 | FAA d-TPP、NASR、DOF、注册库；ICAO Doc 8643；OurAirports；IEM；USGS | — | **否**，数据集一般写在正文或脚注，是否进 bib 由论文格式决定 |
 
-### 6.7 Table 6.2 test flights of the five training airports (read 2026-11-12 on 工作站)
+### 6.7 Table 6.2 test flights of the five training airports (read 2026-11-12 on the workstation)
 
 - 取什么：`trajectory_data_process/outputs/harvest/<ICAO>/arrivals/manifest.json` 的到达记录，按 `landing_time_utc − 9 h` 的日期归入运行日，再按 `traffic_scene/day_split_20260924.json`（seed 1337）的 test 天计数。只读元数据（降落时间），不打开轨迹，不标注（测试日封存）。
 - 结果（test）：KMSY 965，KRDU 3,363，KSJC 2,576，KSMF 1,264，KSTL 1,725，合计 9,893。
 - 同法得 train 44,939、select 6,945、val 10,797 条到达；train 标注成功 44,303（差值为标注拒绝和被排除的跑道），所以 test 列是标注前的计数，表注已说明。
 - KAUS 一行仍是标注后的 28,455（`instruction_language/v24_20261101_kaus/readout.json`）；同目录 arrival manifest（harvest-heldout）有 28,879 条到达。
 
-### 6.8 Windows lost at the first predicted step (Ch. 6, Multi-Aircraft Scenario Construction; read 2026-11-12 on 工作站)
+### 6.8 Windows lost at the first predicted step (Ch. 6, Multi-Aircraft Scenario Construction; read 2026-11-12 on the workstation)
 
 - 文件：`4dTrajectory/outputs/POOLED/post/windows_ifr_v24_20261101/census.json`（written 2026-11-01，instructions = instruction_language/v24_20261101），键 `splits.<split>.lost_at_first_step.<airport>.without_runway`（`experiments/post_windows.py first_step_losses` → `traffic_windows.judge.loss_at_first_step`：被指挥飞机在第一个预测步、按记录状态、无生效跑道时已对一次失去间隔负责）。
 - train：窗口 40,527（KMSY 4,810，KRDU 11,861，KSJC 9,101，KSMF 5,373，KSTL 9,382），其中 58 个（KRDU 37，KSJC 7，KSMF 3，KSTL 11，KMSY 0）；全部为 radar_or_vertical；with_recorded_runway 结果相同。
 - select：6,199 个窗口中 12 个（KRDU 8，KSJC 4）。val 不在 census 中（D85）。
 - 之前注释里的 40,530 是笔误，正文已改为 40,527。
 
-### 6.9 Figure grpo_chain (Ch. 5, 5.3.2; read 2026-11-12 on 工作站)
+### 6.9 Figure grpo_chain (Ch. 5, 5.3.2; read 2026-11-12 on the workstation)
 
 - 文件：`4dTrajectory/outputs/POOLED/multi/<campaign>/campaign.json`（settings）与 `round_<n>/round.json`。连续链（每个 campaign 从上一个所取最后一轮的 checkpoint 开始），图中轮次 0–57：
   - 0–11 = D270 `multi_d270_hard800_from_d264_r47_20261103` 第 114–125 轮（kl_weight 未设，提交 2608cdc 的 `post/loss.py` 默认 KL_WEIGHT = 0.04；reversal_weight 0，无 waste/late 项）
@@ -435,13 +435,13 @@ Source (EN)：
 - Waste 与 buffer entries（图中第 45–57 轮 = D300 第 9 轮与 D303 第 0–11 轮）：`4dTrajectory/outputs/POOLED/multi/multi_d303_margin_read_20261112/summary_margins.json` 的 `<model>.all`（model = start, 0–11；two-tier2 提交 f6366c4d 的 D303 记录）。每个模型把 1,500 个验证窗口再读一遍（draw 0，着陆率与 `sel_landed` 逐轮相同），5,911 架受指挥飞机。Waste = `waste.mean`（已降落飞机的 −r_cap 均值，k 0.2、cap 1）：38.42 → 37.53 s；buffer entries = `margin.in_band − margin.below_1`（最小余量低于 1.2 但未失去间隔的飞机占比）：5.33 → 4.35 %。D303 第 12 轮（37.63 s / 4.28 %）不在链中，未画。
 - 抽取后的数据：论文仓库 `scripts/05-implementation/data/grpo_chain_v24/chain.json`；作图 `scripts/05-implementation/plot_grpo_chain.py`。
 
-### 6.10 Table kv_cache (Ch. 5, Accuracy and Speedup; read 2026-11-12 on 工作站)
+### 6.10 Table kv_cache (Ch. 5, Accuracy and Speedup; read 2026-11-12 on the workstation)
 
 - 表格原样取自代码仓库 `docs/paper_materials/prior/kv_cache.tex`（two-tier2 提交 772a077a，D304，runner `kv_cache` R94，代码 8788c889），只改了 caption 和 "Ratio" → "Speedup"；论文仓库 `chapters/05-implementation/tables/kv_cache.tex`。
 - 数字：`4dTrajectory/outputs/POOLED/kv_cache/{b,d}_{cpu,gpu}_batch{1,8,24}_20261112/kv_cache.json`（`ts-kv-cache-v1`）。(a) 先验 `prior_holdout_b2_20261101/A/s1337`，validation 日每机场 50 个航班，共 250；(b) D303 第 11 轮，100 个 validation 窗口、380 架受指挥飞机。机器 i7-14700 / RTX 4060 8 GB，CPU 单线程钉核。做法与说明见同目录 `kv_cache.md`。
 - 正文的逐步耗时（Ch. 5 Accuracy and Speedup，“47 ms … 801 ms over the last 64 of its 505 steps … 8 to 10 ms”；最长 505 行，最后 64 行 = 442–505 行无缓存均值 801.2 ms，有缓存 9.5 ms）：`kv_cache/d_cpu_batch24_20261112/ticks.npz`，按 `held`（已生成的行数）每 64 行分组求 `seconds` 均值；无缓存（run 1）1–64 行 46.7 ms，449–512 行 821.4 ms，线性拟合 1.69 ms/行、R² 0.993；有缓存（run 0）7.8–9.6 ms。同法 GPU 批量 24 无缓存 11.2 → 47.0 ms（R² 0.988），有缓存 9.2–10.2 ms；先验 CPU 批量 8 无缓存 9.7 → 38.0 ms，有缓存 3.4–3.6 ms。
 
-### 6.11 Executor share of a batch, PyTorch vs C++ (Ch. 5, executor section; read 2026-11-12 on 工作站)
+### 6.11 Executor share of a batch, PyTorch vs C++ (Ch. 5, executor section; read 2026-11-12 on the workstation)
 
 - `multi_speed` 的 `speed.json`，`parts.first_pass` 的 `executor_s / s`（单个批次的第一遍）：
   - PyTorch CPU 单线程：`multi/speed_mc7_r0_b86_cpu_20261010` 3.87 / 10.31 s = 37.5 %；`multi/speed_d241_r26_b87_cpu_20261025` 11.12 / 35.47 s = 31.3 %（均为 1200 s 窗口、24 架）。
@@ -452,7 +452,7 @@ Source (EN)：
 
 ## 6 论文表格的数字来源（2026-11-10 起，按表追加）
 
-每张表一节：数据产物、读的文件和字段、怎么数、读取日期。产物都在 工作站（`<repo>/`）上，
+每张表一节：数据产物、读的文件和字段、怎么数、读取日期。产物都在 工作站（仓库根目录）上，
 路径相对仓库根目录。论文仓库里每张表的文件头注释指向这里。以后更新或新增表格的数字，都在本节追加，不改旧条目。
 
 ### 6.1 Table dataset-split（`chapters/06-experiment/dataset_tables.tex`）
@@ -526,7 +526,7 @@ Source (EN)：
 ### 6.13 Table ablation-row-interval（Ch. 6 Ablation, Instruction interval；2026-11-15 重算）
 
 - 产物：`outputs/learning/POOLED/instruction_language/v24_20261101/closed_loop/{train,select}_{2,4,8}s.npz` 与同目录 `summary.json`（v24 = 训练所用的标注，同 6.1；只读，不重新标注、不重飞）。val 封存（D85），不读。
-- 脚本：`docs/paper_materials/ablation/scripts/row_interval_numbers.py`（2026-11-15 重写）；结果 `docs/paper_materials/ablation/measured/row_interval_numbers.json`。在 工作站（工作站，two-tier2 00a34613）上运行。
+- 脚本：`docs/paper_materials/ablation/scripts/row_interval_numbers.py`（2026-11-15 重写）；结果 `docs/paper_materials/ablation/measured/row_interval_numbers.json`。在 工作站（two-tier2 00a34613）上运行。
 - 改动一：标注版本 v19 → v24。旧表的数字来自 v19（`v19_20261014`），与训练数据不一致。
 - 改动二：train 与 select 合并统计（句子数 46,727 / 46,726 / 46,726）；论文表不再分两部分。
 - 改动三：Outside tolerance 的定义改为飞出的（修正后的）航迹上所有有参照的步（误差有限）中，|误差| 超过该步容差（"no level-off" 下取 final 的容差，否则取 level 的）的比例。旧值来自 summary 的 `outside_the_tolerance`，分母只数允许修正的步。
@@ -542,7 +542,7 @@ Source (EN)：
 ### 6.15 Tables baselines-landing and baselines-runway (Ch. 6, Single-aircraft control; updated 2026-11-16)
 
 - 2026-11-15 re-read on 1,000 test flights inside the selection (200 per airport); the 2026-11-07 read (986 inside) is void. Documented in code repo `docs/paper_materials/results/baselines_comparison.{md,tex}` (two-tier2 9064fc16).
-- Outputs on 工作站: `outputs/learning/POOLED/baselines/test_inside_20261115/` (code 3d7d4312, `SHA256SUMS`); numbers from R88 v5 `track_end/<model>/rows.jsonl` and rollout `summary.json`, recomputed 2026-11-16 with `/tmp/bl_scratch/table.py` — all match the md. Base 2-min ADE 634 m is the mean over 996 tracks.
+- Outputs on the workstation: `outputs/learning/POOLED/baselines/test_inside_20261115/` (code 3d7d4312, `SHA256SUMS`); numbers from R88 v5 `track_end/<model>/rows.jsonl` and rollout `summary.json`, recomputed 2026-11-16 with `/tmp/bl_scratch/table.py` — all match the md. Base 2-min ADE 634 m is the mean over 996 tracks.
 - Ch. 6 text numbers taken from the same read: base 97.4 %, 246 of 974 landings on a non-observed runway (md, "跑道选择"); iTransformer + runway 91.5 % reached, 4.1 % in gate, 78 m mean above gate centre.
 - Optimization row: empty until its re-read on the same 1,000 flights (.106). The footnote ‡ numbers ([num]) and the old median-0 explanation (95 unsolved, 891 flown, 453 inside the gate, 40 failing only speed) belong to the void 11-08 read.
 - Ch. 6 text, cross-track explanation (2026-11-16): base `right_of_course_m` from `track_end/b22_base/rows.jsonl` (inside, 1,000): landed 974 mean |·| 6.7 m; 11 trajectories end far from the airport (ground_contact 3, dynamics_failure 8), max 24,238 m; these 11 make 82 % of the sum of |·|; overall mean 52.2 m, median 6.5 m.
@@ -551,17 +551,17 @@ Source (EN)：
 
 - Test windows `outputs/learning/POOLED/multi/test_windows_v24_20261115` (rule-4 rebuild): real 1,500 windows / 6,142 commanded aircraft; augmented 1,500 / 6,719.
 - MAiFormer rows: code repo `docs/paper_materials/results/windows_comparison.{tex,md}` (two-tier2 bd2a69d0, read 2026-11-15 19:17–19:33), `baselines/test_windows_v24_20261115/{maiformer_rel,maiformer_rwy}_{real,augmented}/summary.json` all/all/all; time = read wall clock / 1,500 (227, 232, 231, 244 s).
-- Optimization real: optimizer read on .106 (code 95e6ec3e, recipe_traffic_windows_it1000.json), copied to 工作站 `outputs/optimization/POOLED/test_windows_it1000_20261115/real`, judged by `./py -m evaluation.windows.optimizer` (two-tier2 5effd283) into `real_judged/summary.json`: landed 3,157 (51.4 %), lost_separation 344 (5.6 %), no_solution 577; time `window_wall_s` mean 19.95 s, median 2.0 s (CPU of .106). The optimizer's own separation judge (optimization/traffic/check.py) is NOT used: different scene cut, establishment and responsibility from stage D's.
+- Optimization real: optimizer read on .106 (code 95e6ec3e, recipe_traffic_windows_it1000.json), copied to the workstation `outputs/optimization/POOLED/test_windows_it1000_20261115/real`, judged by `./py -m evaluation.windows.optimizer` (two-tier2 5effd283) into `real_judged/summary.json`: landed 3,157 (51.4 %), lost_separation 344 (5.6 %), no_solution 577; time `window_wall_s` mean 19.95 s, median 2.0 s (CPU of .106). The optimizer's own separation judge (optimization/traffic/check.py) is NOT used: different scene cut, establishment and responsibility from stage D's.
 - Empty: Optimization augmented (read running on .106), AeroPRIME (test read waits for the D309 round).
 
-### 6.17 Optimization rows of Tables baselines-landing and multi-aircraft (Ch. 6; read 2026-11-16 on 工作站)
+### 6.17 Optimization rows of Tables baselines-landing and multi-aircraft (Ch. 6; read 2026-11-16 on the workstation)
 
 - baselines-landing, Optimization row: re-read on the same 1,000 test flights inside the selection, `outputs/learning/POOLED/baselines/optimizer_test_20261115/` (code 3d7d4312, recipe `docs/paper_materials/results/optimizer/recipe_solve_it1000.json`, written 2026-11-16 02:40 UTC). Landed 488 / 1,000 = 48.8 % from `rollout/summary.json` inside/all/all (no_solution 91, counted as not landed; landing_failed 363, replay_ended 38, ground_contact 18, crossed_other_runway 2). Distances (mean / median of |·|: gate 532 / 0, along 368 / 0, cross 284 / 3, vertical 11 / 4), ArcADE median 1,171 m and 2-min ADE mean 4,092 m over the 909 flown tracks of `track_end/rows.jsonl`, by `/tmp/bl_scratch/table.py` (2-min ADE over 908 tracks). Lost separation 33.2 % (not in the table). Supersedes the "Optimization row: empty" line of 6.15.
 - Ch. 6 text, Single-aircraft control: "the optimization lands 48.8 %"; the claim of the smallest median cross-track and vertical distances now holds only against the data-driven baselines (optimization median cross-track 3 m < base 6 m, vertical 4 m = 4 m).
 - multi-aircraft, Optimization augmented: the .106 read `outputs/optimization/POOLED/test_windows_it1000_20261115/augmented` judged by `./py -m evaluation.windows.optimizer` (code f68871c3, 2026-11-16 02:53–02:54 UTC) into `augmented_judged/summary.json` all/all: 1,500 windows, 6,719 aircraft, landed 3,175 (47.3 %), lost_separation 631 (9.4 %), no_solution 699; time `window_wall_s` mean 32.57 s (median 2.1 s, CPU of .106). Supersedes the "Optimization augmented" part of the "Empty" line of 6.16.
 - Abstract (EN + DE, 2026-11-16): "by 49 to 96 percentage points" = single-aircraft control, Table baselines-landing: 97.4 − 48.8 = 48.6 → 49 (optimization), 97.4 − 1.5 = 95.9 → 96 (MAiFormer, best data-driven). Replaces the unsourced "40".
 
-### 6.18 AeroPRIME rows of Table multi-aircraft, Ch. 6 text and abstract (read 2026-11-16 on 工作站)
+### 6.18 AeroPRIME rows of Table multi-aircraft, Ch. 6 text and abstract (read 2026-11-16 on the workstation)
 
 - Model: D309 round 10, campaign `outputs/learning/POOLED/multi/multi_d309_least_gap_from_d308_r11_20261115` (checkpoint sha256 19a018c7…), procedure rules "final" (the campaign's own). Reads by `chain2.sh` in `multi/test_reads_d309_r10_20261116.run/` (worktree run-d309-test).
 - Real windows `test_reads_d309_r10_20261116/real/readout.json` test/all/all: 1,500 windows, 6,142 aircraft, landed 5,938 (96.7 %), lost_separation 161 (2.6 %), not_flown 18 (go_around_in_force 3, said_rows_end 15; in the denominator). Augmented `augmented/readout.json`: 6,719 aircraft, landed 6,268 (93.3 %), lost_separation 395 (5.9 %), not_flown 18.
@@ -569,16 +569,16 @@ Source (EN)：
 - Ch. 6 text vs optimization (6.16/6.17): landed +45.3 (real, 96.68 − 51.40) and +46.0 (augmented, 93.29 − 47.25); lost sep −3.0 (5.60 − 2.62) and −3.5 (9.39 − 5.88); time 19.95 / 0.145 ≈ 138, 32.57 / 0.192 ≈ 170 ("about 140 and 170 times").
 - Abstract: "45 to 96 percentage points" = 45.3 (real windows vs optimization) to 95.9 (single aircraft vs MAiFormer); "2.6 % lose separation, against 5.6 %" = real windows. Replaces the 6.17 abstract line.
 
-### 6.19 KAUS (held-out airport) landing rate, Ch. 6 Generalization and abstract (read 2026-11-16 on 工作站)
+### 6.19 KAUS (held-out airport) landing rate, Ch. 6 Generalization and abstract (read 2026-11-16 on the workstation)
 
 - D309 round 10, rules final, `multi/test_reads_d309_r10_20261116/kaus_real/readout.json` test/all/all (windows `multi/test_windows_kaus_real1500_v24_20261115`): 1,500 real windows, 8,530 commanded aircraft, landed 7,916 (92.8 %), lost_separation 495 (5.8 %), not_flown 43 (in the denominator). Read 08:17:06–08:25:03 UTC.
 
-### 6.20 Table baselines-landing, row "AeroPRIME post-trained model" (Table 6.11; read 2026-11-16 on 工作站)
+### 6.20 Table baselines-landing, row "AeroPRIME post-trained model" (Table 6.11; read 2026-11-16 on the workstation)
 
 - D309 round 10 (rules final), `multi/test_reads_d309_r10_20261116/single1000` (prior_free_generation, seed 1337, 200 per airport, 1 sample, CPU): the same 1,000 dataset_ids in the same order as `baselines/test_inside_20261115/b22_base` (checked).
 - R88 v5 track_end readout run 2026-11-16 in worktree run-d309-test (02a84eff, clean; `track_end_readout.py` and `evaluation/` unchanged since 3d7d4312) into `multi/test_reads_d309_r10_20261116/track_end_single1000`; numbers by `/tmp/bl_scratch/table.py`: landed 99.7 % (997; landing_failed 2, ground_contact 1), reached 99.9, in gate 99.8; |·| mean / median: gate 2 / 0, along 2 / 0, cross 8 / 7, vertical 3 / 3 m; ArcADE median 513 m; 2-min ADE mean 722 m over 999 tracks.
 
-### 6.21 Table ablation-procedure and Figure procedure-trajectories (Ch. 6 Ablation, Procedure masks; read 2026-11-16 on 工作站)
+### 6.21 Table ablation-procedure and Figure procedure-trajectories (Ch. 6 Ablation, Procedure masks; read 2026-11-16 on the workstation)
 
 - D309 round 10, procedure rules "final" vs "full" (`--procedure-rules full`), reads of `multi/test_reads_d309_r10_20261116/chain2.sh`.
 - Single aircraft: `single1000` / `single1000_full` readout.json inside, summed outcomes: landed 997 / 989 of 1,000 (KRDU 200 / 197, KSJC 200 / 200, KMSY 197 / 195, KSTL 200 / 198, KSMF 200 / 200).
@@ -591,14 +591,14 @@ Source (EN)：
 - Abstract "45 to 98": 98 = 99.7 − 1.5 = 98.2 (single aircraft vs MAiFormer); 45 unchanged (6.18). Against the optimization in single aircraft: 99.7 − 48.8 = 50.9. Replaces the "96" of 6.17/6.18.
 - (6.21, added 2026-11-16) Augmented windows: `augmented` / `augmented_full` readout.json test/all/all, 6,719 aircraft: landed 6,268 (93.3 %) / 6,220 (92.6 %), lost_separation 395 (5.9 %) / 397 (5.9 %), not_flown 18 each. KAUS full not read (the user: KAUS 不用跑 full; chain stopped 08:33:40 UTC).
 
-### 6.23 Optimization rows re-read after the terminal speed window fix (Tables baselines-landing and multi-aircraft, Ch. 6 text, abstract EN + DE; read 2026-11-16 on 工作站)
+### 6.23 Optimization rows re-read after the terminal speed window fix (Tables baselines-landing and multi-aircraft, Ch. 6 text, abstract EN + DE; read 2026-11-16 on the workstation)
 
-- Chain `outputs/optimization/POOLED/test_windows_it1000_20261116.run/chain.sh` (code 5cd858f3, 10 jobs, on 工作站), 10:43–20:15 UTC: same flights, windows and recipes as 6.17; only the terminal speed window changed. Supersedes the optimization numbers of 6.16, 6.17, 6.18 and 6.22.
+- Chain `outputs/optimization/POOLED/test_windows_it1000_20261116.run/chain.sh` (code 5cd858f3, 10 jobs, on the workstation), 10:43–20:15 UTC: same flights, windows and recipes as 6.17; only the terminal speed window changed. Supersedes the optimization numbers of 6.16, 6.17, 6.18 and 6.22.
 - Single aircraft, `outputs/learning/POOLED/baselines/optimizer_test_20261116/`: `rollout/summary.json` inside/all/all landed 540 / 1,000 = 54.0 % (no_solution 96, landing_failed 309, replay_ended 35, ground_contact 15, crossed_other_runway 4, timeout 1); lost separation 33.1 % (not in the table). `/tmp/bl_scratch/table.py` over the 904 flown tracks of `track_end/rows.jsonl`: |·| mean / median gate 357 / 0, along 222 / 0, cross 210 / 3, vertical 12 / 3 m; ArcADE median 1,054 m; 2-min ADE mean 4,111 m over 903 tracks.
-- Multi aircraft, `outputs/optimization/POOLED/test_windows_it1000_20261116/{real,augmented}_tracks/judged/summary.json` all/all/all: real 6,142 aircraft, landed 3,266 (53.2 %), lost_separation 350 (5.7 %), no_solution 570; augmented 6,719 aircraft, landed 3,263 (48.6 %), lost_separation 608 (9.0 %), no_solution 716. Time = mean `window_wall_s` of `judged/windows.jsonl`: real 20.49 s (median 1.87), augmented 30.02 s (median 2.07), CPU of 工作站.
+- Multi aircraft, `outputs/optimization/POOLED/test_windows_it1000_20261116/{real,augmented}_tracks/judged/summary.json` all/all/all: real 6,142 aircraft, landed 3,266 (53.2 %), lost_separation 350 (5.7 %), no_solution 570; augmented 6,719 aircraft, landed 3,263 (48.6 %), lost_separation 608 (9.0 %), no_solution 716. Time = mean `window_wall_s` of `judged/windows.jsonl`: real 20.49 s (median 1.87), augmented 30.02 s (median 2.07), CPU of the workstation.
 - Ch. 6 text: single "the optimization lands 54.0 %"; multi vs AeroPRIME (6.18): landed +43.5 (96.68 − 53.17) and +44.7 (93.29 − 48.56); lost sep −3.1 (5.70 − 2.62) and −3.2 (9.05 − 5.88); time 20.49 / 0.145 ≈ 141 → "about 140", 30.02 / 0.192 ≈ 156 → "about 160".
 - Abstract EN + DE "43 to 98": 43 = 43.5 (real windows vs optimization), rounded down to keep the lower bound safe; 98 unchanged (6.22). Other gaps vs optimization: 44.7 (augmented), 45.7 (single aircraft, 99.7 − 54.0). EN multi sentence "53.2 %" and "from 5.7 % to 2.6 %"; DE "gegenüber 5,7 %".
 
 ### 6.24 Approach duration in the training data (Ch. 6 Baselines, data-driven models; 2026-11-16)
 
-- 工作站 `outputs/learning/POOLED/instruction_language/v24_20261101/signals_train.npz`: 44,703 training trajectories (`offsets`), duration = last − first `time_s` of each. Min 120 s, P10 256, P25 274, median 306, mean 387, P75 516, P90 608 s; 3.1 % ≤ 240 s. Text: "lasts only about 5 min (median 306 s)".
+- The workstation: `outputs/learning/POOLED/instruction_language/v24_20261101/signals_train.npz`: 44,703 training trajectories (`offsets`), duration = last − first `time_s` of each. Min 120 s, P10 256, P25 274, median 306, mean 387, P75 516, P90 608 s; 3.1 % ≤ 240 s. Text: "lasts only about 5 min (median 306 s)".

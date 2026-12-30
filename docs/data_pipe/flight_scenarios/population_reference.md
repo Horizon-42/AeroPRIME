@@ -203,7 +203,7 @@ gets a new ID here and ONE new line in the index.**
     importable here), pinned to it by a test; `hour_utc` / `weekday` are UTC, not local time
     (pooled over airports they conflate time zones — stated, not converted).
   - The ego's position needs no altitude (`chart_axes`); the `ego_alt_hae_m` argument nothing read is
-    gone (the thesis repository still passes it
+    gone (an archived script, not in this repository, still passes it
     and would raise if run — archived code is not edited). The roster's outcome name and the UTC parser are imported (`harvest.store.OUTCOME_ASSIGNED`,
     `harvest.utc.parse_iso_utc_s`), as in ts `data/intent_conditioning`.
 

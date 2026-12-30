@@ -376,7 +376,7 @@ the mass assumption.
   other configuration. Rule A keeps the FAA value (`docs/reference_speeds/README.md`
   "Where the three sources disagree"); a PUBLISHED reduced-flap V_ref for these types
   would move their upper edges and is the one open source item
-  (the open items #21).
+  (the open-items list (not published) #21).
 - **C172 (63 rows, 16 fast + 4 slow)** is GA training traffic on a 62 kt anchor: the
   window is 51–82 kt CAS, so the ±5–10 kt the tower wind and the 25 ft altitude quantum
   put on a 65 kt crossing is a quarter of the window. Quote it separately.

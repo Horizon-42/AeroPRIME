@@ -9,7 +9,7 @@ before touching it. (The EGM96 mirror `python/vertical_datum.py` had no caller a
 **Gotchas, the colour contract and the CZML split are indexed below**: each line ends in the ID
 of its full text in `docs/apps/frontend/35-viewer-reference.md` (moved there verbatim 2026-09-16, with a dated
 correction). A new fact gets a new ID there and one line here. Open items (local terrain vs
-aircraft CZML ~33 m datum gap, the approach view): repo the open items, "Viewer".
+aircraft CZML ~33 m datum gap, the approach view) is an open item.
 
 ## Commands
 

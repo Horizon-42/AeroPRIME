@@ -12,4 +12,4 @@ data file or prints its table; run one from this directory with the thesis envir
   `dynamics_comparison_30km_data.json`; `docs/optimization/dynamics_comparison_30km.zh.html` embeds the data).
 
 `collocation_scheme_comparison.py` and `solver_backend_benchmark.py` solved the point-mass optimizer's schemes; they are
-archived with them in the thesis repository (2026-11-03).
+archived with them (2026-11-03, not in this repository).

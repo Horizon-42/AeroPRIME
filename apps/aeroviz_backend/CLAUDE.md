@@ -124,7 +124,7 @@ model's loop only (design §3, SV13).
 architecture review §5, the user). The old Optimize task's multi-aircraft jobs (`traffic_jobs.py`: `/traffic/jobs`,
 `/traffic/scenarios`, `--traffic-jobs-root`, `--traffic-outputs-root`) are DELETED (2026-11-03, the user): the Solve view's
 optimizer replaces them; their job process and census (`traffic_job.py`, `traffic_scenarios.py`) are archived in
-the thesis repository (2026-11-03). The batch (`traffic_optimization.py`) stays.
+(2026-11-03, not in this repository). The batch (`traffic_optimization.py`) stays.
 
 ## Observed tracks have TWO windows — the comparison overlay must use the model one
 

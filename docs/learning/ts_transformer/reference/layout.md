@@ -160,7 +160,7 @@ renamed flags kept working under their old spellings. Exceptions, all recorded w
 occur — on train: `batch_size` (its flag also takes `"auto"`), `use_norm`/`revin` (one
 `--instance-norm`), `control_recipe_name` (resolved against `--config-overrides` first). Predict's config comes
 from the CHECKPOINT; since 2026-11-04 it overrides none of it (its command-hook overrides, `PREDICT_CONFIG_FLAGS`,
-are archived with the control path, the thesis repository). Predict refuses
+are archived with the control path). Predict refuses
 repeated `--data` with `--airport` exactly as train does
 (`cli/common.refuse_airport_override_for_pooled_data`, review C-19).
 
@@ -251,12 +251,12 @@ tensors on the host in and out; `Loop.step` flies a Δ row in one call, `fly_row
 backend's live segments). `plant`, `inverse`, `lateral`, `vertical` and `speed` keep their design docstrings and the
 constants the generated header reads (`gen_cpp_constants`), plus `Runways` and `approach_speeds`; the torch laws and the
 plain-float `single.py` are deleted (the latter archived with the airframe measurement that flew its airframe variants,
-the thesis repository). The executor lives in the host's memory: stage D's `--executor-device` is gone. The
+not in this repository). The executor lives in the host's memory: stage D's `--executor-device` is gone. The
 `.so` is built per worktree (`simulation/executor/cpp/README.md`); v31's reference flies within 2.4e-8 m in every way.
 
 ### L32 · `prior/`: the prior, saying the words
 
-**Archived 2026-10-03 with instruction-v3** (the thesis repository, vocabulary §12.1 A0): this entry is the
+**Archived 2026-10-03 with instruction-v3** (vocabulary §12.1 A0): this entry is the
 record of that package; stage B rebuilds `prior/` from design §6 (§14.3).
 
 2026-09-24 (`docs/learning/ts_transformer/two_tier/prior_design.zh.md`, `docs/learning/ts_transformer/two_tier/post_training_design.zh.md`). Stage 5 of the two-tier
@@ -292,7 +292,7 @@ imports too. Stage D's parts (M2, out of the runner `multi_train`, now `campaign
 selection readout), `multi_process` (the workers sized from the profile, the process options) and `multi_round`
 (`stage_d`, the speaking of a batch, the model of a round, the start and identities, the command line a campaign and its
 profile share); none imports a later one in that order but `multi_round`, which joins them. A stage's runners may import
-its own campaign modules (`campaign.multi_*` for stage D's, `STAGE_C_CAMPAIGN` for stage C's), never another stage's. The readouts' shared parts (M3a): `ceiling` (the ceiling readout of stage C and D, `readout` taking a stage's parts), `host_clock` (the device's wait and the host of a timing). 2026-11-06 (R87): one runner each for stages C and D, `campaign_train --stage C|D`, `campaign_ceiling` and `campaign_validation` (the stage by the campaign's format), their shared command line `arguments`; the diagnoses and `campaign/diagnose.py` archived (the thesis repository; the seal is `io_utils.seal`). Stage B's and the Training exports' (M3b): `free_generation` (the prior's free generation, its stored sentences and draw), `prior_choice` (§5's choice and `CAMPAIGN_SCHEMA`, read by the campaign), `prior_plan` (the campaign's steps, children and hold), `training_sets` (stage A's Training sets) and `prior_training_sets` (stage B's); each runner keeps its `main`. **No runner imports another runner** (`test_no_runner_imports_another_runner`): what two runners share is in the package. `repo_layout.this_checkout` (out of the runner `training_export`) reads a recorded path as this checkout
+its own campaign modules (`campaign.multi_*` for stage D's, `STAGE_C_CAMPAIGN` for stage C's), never another stage's. The readouts' shared parts (M3a): `ceiling` (the ceiling readout of stage C and D, `readout` taking a stage's parts), `host_clock` (the device's wait and the host of a timing). 2026-11-06 (R87): one runner each for stages C and D, `campaign_train --stage C|D`, `campaign_ceiling` and `campaign_validation` (the stage by the campaign's format), their shared command line `arguments`; the diagnoses and `campaign/diagnose.py` archived (the seal is `io_utils.seal`). Stage B's and the Training exports' (M3b): `free_generation` (the prior's free generation, its stored sentences and draw), `prior_choice` (§5's choice and `CAMPAIGN_SCHEMA`, read by the campaign), `prior_plan` (the campaign's steps, children and hold), `training_sets` (stage A's Training sets) and `prior_training_sets` (stage B's); each runner keeps its `main`. **No runner imports another runner** (`test_no_runner_imports_another_runner`): what two runners share is in the package. `repo_layout.this_checkout` (out of the runner `training_export`) reads a recorded path as this checkout
 does. Nothing in `campaign/` imports a runner (`tests/test_architecture.py::
 test_the_runners_are_consumers_of_the_package_never_the_reverse`); stage C's rule of imports covers its campaign
 modules (`STAGE_C_CAMPAIGN`).
@@ -316,7 +316,7 @@ one-tier line, whose channels carry the fitted velocity; only the `baseline_*` r
 ### L35 · the one-tier pipeline is archived (2026-11-06)
 
 The user, 2026-11-06 ("就按这个范围归档"), after the position-only baselines (L34, C39) replaced the first PatchTST /
-iTransformer baseline, whose C1 inputs carry a fitted velocity. the thesis repository (README there)
+iTransformer baseline, whose C1 inputs carry a fitted velocity. It is not in this repository.
 holds, unmodified: `__main__.py` and `cli/`, `experiments/pipeline.py`, `training/`, `inference/`, the strategy
 registry (`outputs/__init__.py`, `outputs/base.py`), `outputs/{state,control}/`, `outputs/duration_heads.py`,
 `backbone/adapters.py`, `data/{dataset,batch_contract,fixed_dt_supervision,anchor_grid,anchor_strata,
@@ -346,7 +346,7 @@ archived line's record.
 
 The user, 2026-11-06 ("依次做3 4 5 确保不会影响模型训练", item 4 of the readability review). `config.py` with
 `data/{time_grids,intent_conditioning,target_conditioning}.py`, `outputs/conditioning.py` and their tests went to
-the thesis repository (README there: a table of where each name went). The live code reads:
+not in this repository. The live code reads:
 
 - `simulation/executor/plant.py`: the plant's integrator step `INTEGRATOR_DT_S`, the chart units, and
   `require_stable_time_constants` (C16). (`DynamicsSettings`, which named a flight model, a chart and a control contract

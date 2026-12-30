@@ -539,7 +539,7 @@ The scenes of this experiment are the present ones, not aligned with the two-tie
 
 ### 8.6 Windows + M3 readout (2026-11-02; train split, 30 real windows of D264 round 0, scratch output)
 
-Run: `traffic_optimization.py windows --split train --interval-s 4 --per-group 2 --seed 11 --joint` on 工作站 (worktree
+Run: `traffic_optimization.py windows --split train --interval-s 4 --per-group 2 --seed 11 --joint` on the workstation (worktree
 at `c3c4f7a0` plus the uncommitted change before the review fixes; the review fixes do not change a solve).
 Five airports (KMSY, KRDU, KSJC, KSMF, KSTL) × three spans × two windows. 43 min with 3 workers, peak 4.1 GB.
 
@@ -632,7 +632,7 @@ These are Claude's choices for this design. The user can change them.
 
 **Status 2026-11-03: deleted / archived.** The panel and its backend (`/traffic/jobs`, `/traffic/scenarios`) were deleted
 with the old Optimize task (the user); the job, its file layout and the census (`traffic_job.py`, `traffic_job_files.py`,
-`traffic_scenarios.py`, their tests) are archived in the thesis repository.
+`traffic_scenarios.py`, their tests) are archived, not in this repository.
 The Solve view's optimizer job (`apps/aeroviz_backend/solve/optimizer_job.py`) flies an edited scene through the same library
 (`traffic.loop`, `traffic.block`, `traffic.scene.airport_traffic`). The text below is the design as it was built.
 

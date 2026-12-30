@@ -67,8 +67,7 @@ configuration or CIFP cycle.
 It also requires the `harvest-tracks-v2-source-timing` contract; a pre-fix manifest is
 rejected instead of silently rebuilding arrivals from held OpenSky state vectors.
 
-The canonical five-airport dataset has already completed the source-timing migration
-(see `docs/data_pipe/trajectory_data_process/10-source-timed-canonical-promotion-audit.md`). To migrate another legacy
+The canonical five-airport dataset has already completed the source-timing migration. To migrate another legacy
 harvest safely with the backfilled ADS-B timing sidecars, use distinct legacy and
 staging roots:
 

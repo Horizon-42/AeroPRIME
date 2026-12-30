@@ -31,7 +31,7 @@ gets a new ID here and ONE new line in the index.**
 
 ### O4 · the "batch edition" seam class
 
-- **2026-11-16: the per-airport batch is archived** (the thesis repository, the user's word):
+- **2026-11-16: the per-airport batch is archived** (not in this repository, the user's word):
   `scenario_optimization.py`, `scenario_references.py`, `prepare_scenario_inputs.py`, `run_scenario_optimization.py`.
   The text below is its history; the kernel (`scenario_solve`), the replay (`scenario_replay`) and the record files and
   driver (`scenario_batch`) stay live.
@@ -225,7 +225,7 @@ gets a new ID here and ONE new line in the index.**
   `thrustN` = fraction × the static maximum, and its playback samples the actuators.
 - **Only the normalized full-transport family is left** (the user, 2026-11-03): `{trapezoidal, hermiteSimpson,
   rk4}NormalizedFullTransport`. The plain-geodetic, approx-transport, local-ENU and re-anchored-ENU schemes, their backend
-  names and the two studies that solved them are in the thesis repository.
+  names and the two studies that solved them are not in this repository.
 - **Cost and fidelity, measured** (2026-11-03, A320, Hermite-Simpson, the same three problems on both plants — a
   120 s straight-in, a 90° turn, the straight-in under a three-leg LPV procedure; two runs each, identical): solve wall
   time 1.03–1.09 s against the point mass's 0.62–0.76 s (≈ 1.5×, mostly IPOPT setup of the larger NLP); replay

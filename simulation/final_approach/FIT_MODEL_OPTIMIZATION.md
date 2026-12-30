@@ -33,7 +33,7 @@ raw, time-ordered ADS-B track
 
 Optimized and predicted trajectories do not use this ADS-B fitter. Evaluation reads
 their terminal state or their final 3D threshold bracket, as documented in
-`evaluation/FINAL_APPROACH_VERDICT_STANDARD.md`.
+`docs/apps/evaluation/FINAL_APPROACH_VERDICT_STANDARD.md`.
 
 ## 2. Root defects addressed by the former v7 design
 

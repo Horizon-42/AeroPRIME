@@ -76,6 +76,7 @@ Further reading:
 [`docs/architecture-overview.md`](docs/architecture-overview.md) (data formats: CZML, airport.json, evaluation
 record), [`docs/learning/ts_transformer/two_tier/design/outline.md`](docs/learning/ts_transformer/two_tier/design/outline.md)
 (the two-tier model). Each subsystem has its own `CLAUDE.md` / `README.md` beside its code.
+Some documents cite earlier design notes, readouts and archived code; those are not in this repository.
 
 ## Data and models
 

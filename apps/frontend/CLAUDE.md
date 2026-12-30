@@ -225,7 +225,7 @@ UI components (ControlPanel, HUD, FlightTable) overlay on the Cesium canvas via 
   a model's sentence is its kind's colour, as its aircraft (AV64).
 - **Learning shows what the data says, not how it was made** (display audit 2026-11-14): sets named from their data
   (`data/trainingSetNames.ts`; the ID only in the notes/details), a flight by its callsign (`utils/flightKey`), loss kinds
-  and pairs in words (`trainingText` mirrors), no path, decision ID or stage letter on screen (AV65; `39-display-audit.md`).
+  and pairs in words (`trainingText` mirrors), no path, decision ID or stage letter on screen (AV65).
 - **One typeface, set on `body`; controls inherit it; a developer view behind `?dev=1`** (display audit 2026-11-14): a
   panel never needs its own font to avoid the serif default; debug-only controls and counts (Procedures' Debug level,
   3D status) read `utils/appUrl.isDeveloperView`, kept across in-app moves; a count and its noun are `utils/countText` (AV66).

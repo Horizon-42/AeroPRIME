@@ -104,6 +104,24 @@ masks' rules 7 and 8).** Quoted from `pdftotext -layout` of 7110.65BB Change 3 (
 - 7110.65 4-8-9 d (quoted above): "After an aircraft commences a missed approach, it may be vectored at or above the
   MVA/MIA ..." — the MVA is not read (the user, 2026-11-16: no MSA, no MVA; the CIFP holds the MSA, not the MVA).
 
+**Vectors below the minimum altitude after a go-around (added 2026-11-17, the user asked whether ATC may assign a
+heading in a go-around).** Quoted from `pdftotext -layout` of 7110.65BB Change 3 (the PDF above).
+- 7110.65 5-6-3 a *Vectors Below Minimum Altitude*: "TERMINAL. As described in facility directives, when vectoring a
+  departing IFR aircraft, or one executing a missed approach, when ISR is not displayed in the full data block and
+  before it reaches the minimum altitude for IFR operations if separation from prominent obstacles shown on the radar
+  scope is applied in accordance with one of the following: …" (3 miles from the obstacle, or radar facilities may
+  vector below the MVA/MIA when no prominent obstacles are within 10 NM of the DER and the climb is uninterrupted).
+  Its NOTE: "ATC assumes responsibility for terrain and obstacle avoidance when IFR aircraft are below the minimum IFR
+  altitude (MVA, MIA, MEA) and are taken off departure/missed approach procedures, or if issued go-around
+  instructions, except after conducting a visual approach. ATC does not assume this responsibility when utilizing a
+  Diverse Vector Area (DVA) …"
+- 5-6-3 c: "At those locations where diverse vector areas (DVA) have been established, radar facilities may vector
+  aircraft below the MVA/MIA within the DVA described in facility directives."
+- 5-6-3 e: "At locations that vector aircraft conducting a go−around or missed approach, use authorized headings and
+  display those prominent obstacles stipulated in facility directives until reaching the MVA/MIA."
+- Reading: a heading may be assigned in a go-around; below the MVA/MIA it is limited by facility data (DVA,
+  authorized headings) that the CIFP does not hold. The user (2026-11-17): the masks leave the heading free.
+
 ## Readings for the vocabulary (mine)
 
 - **Cancelling an approach and going around are different instructions.** A cancel withdraws the clearance;

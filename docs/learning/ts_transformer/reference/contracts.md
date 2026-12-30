@@ -482,8 +482,8 @@ once (the line's sealed reading); a test-day flight is refused (`SealedDay`).
 
 ### C40 · a measurement reads distances on the ground, never the airport frame's chart metres
 
-2026-11-08 (the user: step 1 of `docs/apps/evaluation/2026-11-08_exact_distances_in_evaluation.zh.md`, the measurements only;
-the same day its §10: no tangent-plane approximation). The airport frame is an equirectangular chart,
+2026-11-08 (the user: the measurements only;
+the same day: no tangent-plane approximation). The airport frame is an equirectangular chart,
 `e = (λ − λ0)·a·cos φ0`, `n = (φ − φ0)·a` (`a` the WGS84 semi-major axis): an exact, invertible representation, but its
 metre is not a ground metre. At the five airports (30.0–38.7°) a north–south chart distance is 0.28–0.42 % longer than
 the ground distance and an east–west one 0.08–0.13 % shorter, and a direction turns by up to 0.13° (a runway on a 045°

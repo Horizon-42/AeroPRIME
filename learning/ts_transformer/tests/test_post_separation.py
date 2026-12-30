@@ -10,23 +10,27 @@ from geokit import NM_M
 from dataclasses import replace
 
 from final_approach.fas_geometry import course_halfwidth_m
+from traffic_scene.judge_rules import IFR_ARRIVALS, IFR_DEPARTURES_V1, IFR_DEPARTURES_V2
 from traffic_scene.final import ESTABLISHED_OUTER_M, OUTSIDE_SCALE
-from traffic_scene.separation import RADAR_OR_VERTICAL, IN_TRAIL
+from traffic_scene.separation import DEPARTURE_ARRIVAL, DEPARTURE_ROLL_S, DEPARTURE_RULES_S, IN_TRAIL, RADAR_OR_VERTICAL, judged_pairs
 from vocabulary.grammar import column_words
-from vocabulary.spec import ATC_NO_SPEED_ASSIGNMENT_DISTANCE_M
 from vocabulary.words import SPEED, UNCHANGED, Words
 from traffic_windows.established import established
-from traffic_windows.recorded import Aircraft, AircraftAt
+from traffic_windows.recorded import Aircraft, AircraftAt, Recorded
 from traffic_windows.runways import airport_separation
 from vocabulary import _masks_cpp as cpp
-from vocabulary.masks.speed import along_course_speeds, least_gap_check, speed_check, speed_floor_check
+from vocabulary.masks.speed import speed_ceiling_checks, speed_floor_checks
 from traffic_windows.judge import commanded_loss, joined, traffic
-from traffic_windows.motion import motion
 from ts_transformer.tests.post_support import FAF_M, airport, finals
 from ts_transformer.tests.support import instruction_spec
 
 SPEC = instruction_spec()
 WORDS = Words(SPEC)
+
+
+def NOWHERE(key: str, time_s: float):
+    """`traffic_windows.judge.PositionAt` of a scene of arrivals: no release is asked."""
+    raise AssertionError(f"a release asked of {key} in a scene of arrivals")
 
 
 def _one(key, e, n=0.0, h=600.0, *, track_deg=90.0, speed=75.0, runway=0, known=True, category="F", last=False,
@@ -40,6 +44,58 @@ def _one(key, e, n=0.0, h=600.0, *, track_deg=90.0, speed=75.0, runway=0, known=
 
 def _set(*items):
     return AircraftAt.of(list(items))
+
+
+def test_a_record_is_where_it_was_between_its_rows_and_nowhere_before_them():
+    """`Recorded.position_at` (the release's lookup): linear between its 2 s rows, None before row 0, refused after its
+    last row."""
+    record = Recorded(key="K:a", airport="K", runway_index=0, category="F", typecode="B738", start_s=100.0, step_s=2.0,
+                      first_step_s=116.0, landing_s=110.0, e_m=np.array([0.0, 140.0, 300.0]), n_m=np.array([0.0, 10.0, 0.0]),
+                      height_m=np.full(3, 600.0), go_around=np.zeros(3, bool), runway_said=np.zeros(3, np.int16))
+    assert record.position_at(101.0) == pytest.approx((70.0, 5.0)) and record.position_at(104.0) == (300.0, 0.0)
+    assert record.position_at(99.0) is None
+    with pytest.raises(ValueError, match="no row at"):
+        record.position_at(104.5)
+
+
+def test_the_release_reads_where_the_arrival_was_at_the_roll_start_and_holds_over_the_minute():
+    """judge_rules.md §4 M2, finding 1: the arrival's distance before its threshold at the departure's roll start, read
+    from where it was then (the caller's lookup) on the approach clock as now; +inf where it was not in the air; none
+    for a departure past its minute or an aircraft with no runway in force. An arrival that slows after the roll start
+    keeps the same release over the minute under v2; v1's estimate falls with its speed."""
+    geometry = airport()
+    separation, fin = airport_separation(geometry), finals(geometry)
+    ident = geometry.candidates[0].ident
+    liftoff, asked = 1_000.0, []
+    where = {"arr": (-9_000.0, 0.0)}                     # where the arrival was at the roll start
+
+    def position_at(key, time_s):
+        asked.append((key, time_s))
+        return where.get(key)
+
+    def at(since, arrival_e, speed):
+        departure = _one("dep", 2_000.0, runway=-1, track_deg=90.0)._replace(departure_runway=ident,
+                                                                            since_liftoff_s=since, kind="departure")
+        aircraft = _set(_one("arr", arrival_e, speed=speed), departure, _one("free", -20_000.0, runway=-1))
+        return aircraft, traffic(aircraft, geometry, separation, fin, 2.0, time_s=liftoff + since, position_at=position_at)
+
+    _, scene = at(20.0, -5_000.0, 75.0)
+    assert asked == [("arr", liftoff - DEPARTURE_ROLL_S)]                   # the roll start, the arrival only
+    placed = traffic(_set(_one("there", -9_000.0)), geometry, separation, fin, 2.0, time_s=0.0, position_at=NOWHERE)
+    assert scene.before_at_roll_m[1, 0] == pytest.approx(separation.threshold_clock_m(ident) - placed.along_m[0])
+    assert np.isnan(scene.before_at_roll_m[1, 2]) and np.isnan(scene.before_at_roll_m[0]).all()
+    # 8 s later, the arrival slower: the same release under v2, a smaller estimate under v1
+    first = [p for p in judged_pairs(scene, separation, IFR_DEPARTURES_V2) if p.kind == DEPARTURE_ARRIVAL]
+    _, later = at(28.0, -5_000.0 + 8.0 * 50.0, 50.0)
+    second = [p for p in judged_pairs(later, separation, IFR_DEPARTURES_V2) if p.kind == DEPARTURE_ARRIVAL]
+    assert len(first) == len(second) == 1 and first[0].distance_m == second[0].distance_m
+    estimated = [p for p in judged_pairs(later, separation, IFR_DEPARTURES_V1) if p.kind == DEPARTURE_ARRIVAL]
+    assert estimated[0].distance_m < second[0].distance_m
+    # not in the air at the roll start: +inf; past the departure's minute: no release asked
+    where.clear()
+    assert at(20.0, -5_000.0, 75.0)[1].before_at_roll_m[1, 0] == np.inf
+    asked.clear()
+    assert np.isnan(at(DEPARTURE_RULES_S, -5_000.0, 75.0)[1].before_at_roll_m).all() and asked == []
 
 
 def test_established_is_g_false_inside_the_region_or_on_the_course_and_lined_up():
@@ -80,21 +136,21 @@ def test_the_judge_on_v4_makes_the_joining_commanded_aircraft_answer():
     separation, fin = airport_separation(geometry), finals(geometry)
     leader = _one("leader", -6_000.0, h=500.0)                                  # established on 09
     joiner = _one("me", -7_000.0, n=-3_000.0, h=600.0, track_deg=45.0)           # turning in, not established
-    scene = traffic(joined(_set(joiner), _set(leader)), geometry, separation, fin, 2.0)
+    scene = traffic(joined(_set(joiner), _set(leader)), geometry, separation, fin, 2.0, time_s=0.0, position_at=NOWHERE)
     assert scene.established.tolist() == [False, True]
     assert scene.runway == ("09", "09")
     assert scene.along_m[1] - scene.along_m[0] == pytest.approx(1_000.0)
-    loss = commanded_loss(scene, np.zeros(2, dtype=bool), separation)
+    loss = commanded_loss(scene, np.zeros(2, dtype=bool), separation, IFR_ARRIVALS)
     assert loss.kind == RADAR_OR_VERTICAL and loss.responsible == (0,)
     # the same two the other way round: the recorded aircraft joins behind an established commanded one — not ours
     me = _one("me", -6_000.0, h=500.0)
     other = _one("other", -7_000.0, n=-3_000.0, h=600.0, track_deg=45.0)
-    scene = traffic(joined(_set(me), _set(other)), geometry, separation, fin, 2.0)
-    assert commanded_loss(scene, np.zeros(2, dtype=bool), separation) is None
+    scene = traffic(joined(_set(me), _set(other)), geometry, separation, fin, 2.0, time_s=0.0, position_at=NOWHERE)
+    assert commanded_loss(scene, np.zeros(2, dtype=bool), separation, IFR_ARRIVALS) is None
     # in trail on one final, the aircraft behind answers
     scene = traffic(joined(_set(_one("me", -7_000.0)), _set(_one("lead", -3_000.0, h=300.0))),
-                    geometry, separation, fin, 2.0)
-    loss = commanded_loss(scene, np.zeros(2, dtype=bool), separation)
+                    geometry, separation, fin, 2.0, time_s=0.0, position_at=NOWHERE)
+    loss = commanded_loss(scene, np.zeros(2, dtype=bool), separation, IFR_ARRIVALS)
     assert loss.kind == IN_TRAIL and loss.responsible == (0,)
 
 
@@ -103,97 +159,22 @@ def test_the_wake_at_the_threshold_counts_only_when_the_commanded_aircraft_follo
     separation, fin = airport_separation(geometry), finals(geometry)
     heavy = _one("heavy", -50.0, h=115.0, category="B", last=True)              # over its threshold now
     me = _one("me", -50.0 - 11.0 * NM_M, h=900.0, category="F")                  # 11 NM behind: B → F needs 5 NM
-    scene = traffic(joined(_set(me), _set(heavy)), geometry, separation, fin, 2.0)
+    scene = traffic(joined(_set(me), _set(heavy)), geometry, separation, fin, 2.0, time_s=0.0, position_at=NOWHERE)
     assert scene.established.tolist() == [False, True]                           # 11 NM out: beyond 10 NM (D279)
-    assert commanded_loss(scene, np.array([False, True]), separation) is None
+    assert commanded_loss(scene, np.array([False, True]), separation, IFR_ARRIVALS) is None
     close = _one("me", -50.0 - 4.0 * NM_M, h=500.0, category="F")                # 4 NM behind, inside the FAF
-    scene = traffic(joined(_set(close), _set(heavy)), geometry, separation, fin, 2.0)
+    scene = traffic(joined(_set(close), _set(heavy)), geometry, separation, fin, 2.0, time_s=0.0, position_at=NOWHERE)
     assert scene.established.all()
-    loss = commanded_loss(scene, np.array([False, True]), separation)
+    loss = commanded_loss(scene, np.array([False, True]), separation, IFR_ARRIVALS)
     assert loss is not None and loss.responsible == (0,)
-
-
-#: A FAF far enough out that an aircraft more than 5 NM from its threshold (where the mask applies) is inside its final,
-#: not only on the course outside it (D279).
-FAR_FAF_M = 14_000.0
-
-
-def _speed_scene(me_e, leader_e, *, me_speed=75.0, leader_speed=65.0, me_track=90.0, leader_category="F"):
-    geometry = airport()
-    separation, fin = airport_separation(geometry), finals(geometry, FAR_FAF_M)
-    aircraft = joined(_set(_one("me", me_e, h=700.0, speed=me_speed, track_deg=me_track)),
-                      _set(_one("leader", leader_e, h=400.0, speed=leader_speed, category=leader_category)))
-    scene = traffic(aircraft, geometry, separation, fin, 2.0)
-    return scene, along_course_speeds(motion(aircraft.at, aircraft.before, aircraft.known, 2.0).ground_speed_mps,
-                                      scene), separation
-
-
-def test_the_speed_mask_masks_the_words_that_close_the_gap():
-    scene, speeds, separation = _speed_scene(-12_000.0, -5_000.0)
-    assert scene.established.all()
-    check = speed_check(scene, speeds, separation, WORDS, len(airport().candidates))
-    words_of = column_words(SPEED, WORDS, 2)
-    assert check.applies and check.leader == 1 and not check.fallback
-    assert check.required_m == pytest.approx(3.0 * NM_M)
-    assert check.permitted[list(words_of).index(UNCHANGED)] and check.permitted[-1]          # unchanged, unspecified
-    level = [k for k, w in enumerate(words_of) if w not in (UNCHANGED, WORDS.speed_unspecified)]
-    fast = max(level, key=lambda k: WORDS.speed_mps(int(words_of[k])))
-    slow = min(level, key=lambda k: WORDS.speed_mps(int(words_of[k])))
-    assert not check.permitted[fast] and check.permitted[slow]
-    assert all(check.permitted[k] == (check.gaps_m[k] >= check.required_m) for k in level)
-
-
-def test_the_speed_mask_masks_nothing_outside_its_conditions_or_when_every_word_falls_short():
-    n = len(airport().candidates)
-    every = np.ones(len(column_words(SPEED, WORDS, n)), dtype=bool)
-    for scene, speeds, separation in (_speed_scene(-12_000.0, -5_000.0, me_track=150.0),     # not lined up
-                                      _speed_scene(-(ATC_NO_SPEED_ASSIGNMENT_DISTANCE_M - 200.0), -2_800.0),
-                                      _speed_scene(-12_000.0, -13_000.0)):                  # nobody ahead
-        check = speed_check(scene, speeds, separation, WORDS, n)
-        assert not check.applies and np.array_equal(check.permitted, every)
-    # the aircraft next ahead not established (turning in, 2 km ahead): nothing masked, though an established one is
-    # 6 km ahead (the mask reads the aircraft next ahead, §3)
-    geometry = airport()
-    separation, fin = airport_separation(geometry), finals(geometry, FAR_FAF_M)
-    aircraft = joined(_set(_one("me", -12_000.0, h=700.0)),
-                      _set(_one("joiner", -10_000.0, n=-1_500.0, h=650.0, track_deg=50.0), _one("lead", -6_000.0, h=400.0)))
-    scene = traffic(aircraft, geometry, separation, fin, 2.0)
-    assert scene.established.tolist() == [True, False, True]
-    speeds = along_course_speeds(motion(aircraft.at, aircraft.before, aircraft.known, 2.0).ground_speed_mps, scene)
-    check = speed_check(scene, speeds, separation, WORDS, n)
-    assert not check.applies and np.array_equal(check.permitted, every)
-    # a heavy leader 1 km from its threshold, 8.5 km ahead: B → F needs 5 NM (9,260 m) when it crosses (TBL 5-5-2)
-    scene, speeds, separation = _speed_scene(-9_500.0, -1_000.0, leader_category="B")
-    check = speed_check(scene, speeds, separation, WORDS, n)
-    assert check.applies and check.fallback and np.array_equal(check.permitted, every)
-    # an established leader not moving toward its threshold (a held recorded position): its crossing is not predicted
-    scene, speeds, separation = _speed_scene(-12_000.0, -5_000.0)
-    for still in (0.0, -3.0):
-        check = speed_check(scene, np.array([speeds[0], still]), separation, WORDS, n)
-        assert not check.applies and check.leader == 1 and np.array_equal(check.permitted, every)
-
-
-def test_the_speed_mask_applies_on_the_course_beyond_the_faf_to_10_nm():
-    # D279: the mask reads the judge's "established", so with the FAF at 9,000 m it applies to an aircraft on the course
-    # 12 km out (beyond the FAF, within 10 NM), and not to one 19 km out (beyond 10 NM)
-    geometry = airport()
-    separation, fin = airport_separation(geometry), finals(geometry)
-    n = len(geometry.candidates)
-    for me_e, applies in ((-12_000.0, True), (-(ESTABLISHED_OUTER_M + 500.0), False)):
-        aircraft = joined(_set(_one("me", me_e, h=700.0)), _set(_one("leader", -5_000.0, h=400.0, speed=65.0)))
-        scene = traffic(aircraft, geometry, separation, fin, 2.0)
-        speeds = along_course_speeds(motion(aircraft.at, aircraft.before, aircraft.known, 2.0).ground_speed_mps, scene)
-        assert speed_check(scene, speeds, separation, WORDS, n).applies == applies
 
 
 def test_the_ramp_reaches_its_target_and_holds_it():
     assert cpp.ramp_distance(10.0, 70.0, 70.0, 1.0) == pytest.approx(700.0)
     assert cpp.ramp_distance(30.0, 70.0, 60.0, 1.0) == pytest.approx(70 * 10 - 50 + 60 * 20)
-    for target in (55.0, 70.0, 85.0):
-        t = cpp.ramp_time(5_000.0, 70.0, target, 0.8)
-        assert cpp.ramp_distance(t, 70.0, target, 0.8) == pytest.approx(5_000.0)
-    with pytest.raises(ValueError):
-        cpp.ramp_time(1_000.0, -5.0, 60.0, 1.0)
+    ramp = 15.0 / 0.8                                                   # 70 → 85 m/s at 0.8 m/s²
+    assert cpp.ramp_distance(30.0, 70.0, 85.0, 0.8) == pytest.approx(70 * ramp + 0.4 * ramp ** 2 + 85 * (30 - ramp))
+    assert cpp.ramp_distance(10.0, 70.0, 85.0, 0.8) == pytest.approx(70 * 10 + 0.4 * 10 ** 2)   # still ramping
 
 
 def test_every_loss_of_a_step_with_its_responsible_and_the_commanded_aircrafts_first():
@@ -208,9 +189,9 @@ def test_every_loss_of_a_step_with_its_responsible_and_the_commanded_aircrafts_f
     close = _one("me", -50.0 - 4.0 * NM_M, h=500.0, category="F")                # 4 NM behind: B → F needs 5 NM
     other = _one("other", -50.0 - 4.5 * NM_M, h=520.0, category="F")             # 0.5 NM behind "me": in trail
     aircraft = scene_aircraft(_set(close, other), _set(heavy))
-    scene = traffic(aircraft, geometry, separation, fin, 2.0)
+    scene = traffic(aircraft, geometry, separation, fin, 2.0, time_s=0.0, position_at=NOWHERE)
     over = np.array([False, False, True])
-    found = step_losses(scene, over, separation)
+    found = step_losses(scene, over, separation, IFR_ARRIVALS)
     assert found and all(loss.responsible for loss in found)
     assert any(set(loss.responsible) == {1} for loss in found)                   # "other" behind "me" answers
     from traffic_scene.separation import AT_THRESHOLD
@@ -218,112 +199,199 @@ def test_every_loss_of_a_step_with_its_responsible_and_the_commanded_aircrafts_f
     wake = [loss for loss in found if loss.kind == AT_THRESHOLD]
     assert [(loss.i, loss.j, loss.responsible) for loss in wake] == [(2, 0, (0,))]     # the wake behind the heavy
     first = next(loss for loss in found if 0 in loss.responsible)                # the first that "me" answers for
-    assert answered_loss(found, 0) is first and commanded_loss(scene, over, separation) == first
+    assert answered_loss(found, 0) is first and commanded_loss(scene, over, separation, IFR_ARRIVALS) == first
     assert answered_loss(found, 2) is None
     with pytest.raises(ValueError, match="one commanded aircraft"):
         joined(_set(close, other), _set(heavy))
 
 
-# ---- the rule LEAST_GAP (D307)
-def _brute_least_gap(gap0, crossing, leader, leader_target, own, own_target, accel, n=200_001):
-    t = np.linspace(0.0, crossing, n)
-    ramp = np.vectorize(cpp.ramp_distance)
-    return float((gap0 + ramp(t, leader, leader_target, accel) - ramp(t, own, own_target, accel)).min())
+def test_d320_the_speed_floor_masks_every_speed_value_below_it_and_its_margin_and_nothing_else():
+    """D320 and the margin (the user 2026-12-01): under a lower edge of 69.5 m/s every speed value below 69.5 m/s +
+    `SPEED_FLOOR_MARGIN_MPS` is masked (70 m/s too: within the margin), every value at or above it and "unchanged" are
+    permitted; with no floor (NaN: a type with no published approach speed) every word is."""
+    from vocabulary.masks.speed import SPEED_FLOOR_MARGIN_MPS
 
-
-def test_the_least_gap_is_the_least_over_the_whole_horizon():
-    accel = WORDS.spec.speed_accel_max_mps2
-    # constant speeds: the gap shrinks to the crossing (own faster) or holds (own slower)
-    assert cpp.least_gap(5_000.0, 100.0, 70.0, 70.0, 80.0, 80.0, accel) == pytest.approx(4_000.0)
-    assert cpp.least_gap(5_000.0, 100.0, 70.0, 70.0, 60.0, 60.0, accel) == pytest.approx(5_000.0)
-    # own faster and slowing below the leader: the least gap where the two speeds are equal, before the crossing
-    cases = [(5_000.0, 120.0, 70.0, 70.0, 90.0, 60.0), (5_000.0, 120.0, 80.0, 62.0, 75.0, 65.0),
-             (3_000.0, 40.0, 70.0, 60.0, 80.0, 50.0), (8_000.0, 300.0, 85.0, 65.0, 90.0, 90.0)]
-    for gap0, crossing, leader, leader_target, own, own_target in cases:
-        got = cpp.least_gap(gap0, crossing, leader, leader_target, own, own_target, accel)
-        assert got == pytest.approx(_brute_least_gap(gap0, crossing, leader, leader_target, own, own_target, accel),
-                                    abs=1e-3)
-    gap0, crossing, leader, own, own_target = cases[0][:3] + cases[0][4:]
-    assert cpp.least_gap(gap0, crossing, leader, leader, own, own_target, accel) < gap0 - (
-        cpp.ramp_distance(crossing, own, own_target, accel) - leader * crossing)    # below the crossing's
-
-
-def _least(scene, speeds, separation, targets, unspecified=60.0):
-    return least_gap_check(scene, speeds, targets, unspecified, separation, WORDS, len(airport().candidates))
-
-
-def test_least_gap_applies_inside_5_nm_and_predicts_unchanged_and_unspecified():
-    words_of = list(column_words(SPEED, WORDS, len(airport().candidates)))
-    unchanged, unspecified = words_of.index(UNCHANGED), words_of.index(WORDS.speed_unspecified)
-    # inside 5 NM (the old rule's bound): the rule applies
-    scene, speeds, separation = _speed_scene(-(ATC_NO_SPEED_ASSIGNMENT_DISTANCE_M - 200.0), -2_800.0)
-    assert scene.established.all() and not speed_check(scene, speeds, separation, WORDS, len(airport().candidates)
-                                                         ).applies
-    check = _least(scene, speeds, separation, np.array([speeds[0], speeds[1]]))
-    assert check.applies and check.leader == 1 and not check.held_leader
-    # unchanged flies the word in force (its target), unspecified the pilot's own speed: both predicted
-    assert np.isfinite(check.gaps_m[unchanged]) and np.isfinite(check.gaps_m[unspecified])
-    fast = _least(scene, speeds, separation, np.array([90.0, speeds[1]]), unspecified=90.0)
-    assert not fast.fallback and not fast.permitted[unchanged] and not fast.permitted[unspecified]
-    slow = _least(scene, speeds, separation, np.array([55.0, speeds[1]]), unspecified=55.0)
-    assert slow.permitted[unchanged] and slow.permitted[unspecified]
-    # a type without a published approach speed: "unspecified" not predicted, never masked; nor unchanged without a
-    # target in force (a go-around)
-    unknown = _least(scene, speeds, separation, np.array([np.nan, speeds[1]]), unspecified=np.nan)
-    assert np.isnan(unknown.gaps_m[unchanged]) and np.isnan(unknown.gaps_m[unspecified])
-    assert unknown.permitted[unchanged] and unknown.permitted[unspecified]
-    assert all(unknown.permitted[k] == (unknown.gaps_m[k] >= unknown.required_m)
-               for k in range(len(words_of)) if np.isfinite(unknown.gaps_m[k]) and not unknown.fallback)
-
-
-def test_least_gap_holds_a_leader_without_a_target_and_slows_one_with_it():
-    scene, speeds, separation = _speed_scene(-12_000.0, -5_000.0)
-    held = _least(scene, speeds, separation, np.array([speeds[0], np.nan]))
-    same = _least(scene, speeds, separation, np.array([speeds[0], speeds[1]]))
-    assert held.applies and held.held_leader and not same.held_leader
-    assert np.allclose(held.gaps_m, same.gaps_m, equal_nan=True)
-    slowing = _least(scene, speeds, separation, np.array([speeds[0], speeds[1] - 10.0]))
-    assert np.all(slowing.gaps_m <= same.gaps_m + 1e-9) and np.any(slowing.gaps_m < same.gaps_m - 1.0)
-
-
-def test_least_gap_masks_nothing_outside_its_conditions():
-    n = len(airport().candidates)
-    every = np.ones(len(column_words(SPEED, WORDS, n)), dtype=bool)
-    for scene, speeds, separation in (_speed_scene(-12_000.0, -5_000.0, me_track=150.0),     # not lined up
-                                      _speed_scene(-12_000.0, -13_000.0)):                  # nobody ahead
-        check = _least(scene, speeds, separation, np.array([speeds[0], speeds[1]]))
-        assert not check.applies and np.array_equal(check.permitted, every)
-    scene, speeds, separation = _speed_scene(-12_000.0, -5_000.0)
-    check = _least(scene, np.array([speeds[0], 0.0]), separation, np.array([speeds[0], speeds[1]]))
-    assert not check.applies and np.array_equal(check.permitted, every)
-
-
-def test_d320_the_speed_floor_masks_every_speed_value_below_it_and_nothing_else():
-    """D320: under a floor of 67.5 m/s every speed value below it is masked, every value at or above it, "unchanged"
-    and "unspecified" are permitted; with no floor (NaN: a type with no published approach speed) every word is."""
     words_of = column_words(SPEED, WORDS, 1)
-    permitted = speed_floor_check(67.5, WORDS, 1)
+    permitted, free = speed_floor_checks(np.array([69.5, np.nan]), WORDS, 1)
     for k, w in enumerate(words_of):
         target = None if w == UNCHANGED else WORDS.speed_mps(int(w))
-        assert permitted[k] == (target is None or target >= 67.5), (w, target)
+        assert permitted[k] == (target is None or target >= 69.5 + SPEED_FLOOR_MARGIN_MPS), (w, target)
+    assert not permitted[list(words_of).index(WORDS.speed_index(70.0))]
     assert not permitted.all() and permitted[1:].any()
-    assert speed_floor_check(float("nan"), WORDS, 1).all()
+    assert free.all()
 
 
-def test_d320_the_floor_is_the_lower_edge_of_the_executors_own_window():
-    """`executor.speed.approach_floor_ias_mps` is the lower edge of the window whose middle the C++ law flies as
-    "unspecified" (load factor 1): middle = (floor + upper edge) / 2, the upper edge the published upper speed scaled
-    by sqrt(m / MALW) plus the gate's additive margin; it scales with sqrt(m); NaN for a type with no published speed."""
-    import math
-    from executor.speed import approach_floor_ias_mps, approach_speeds, unspecified_ias_mps
-    from judge.speed_gate import SPEED_GATE_UPPER_ADDITIVE_MS
+def test_the_speed_ceiling_masks_every_speed_value_above_it_and_unchanged_above_it():
+    """Rule 106 (the user 2026-12-01): under a ceiling of 82.5 m/s every speed value above it is masked and every value
+    at or below it permitted; "unchanged" is permitted while the word in force is at or below the ceiling (80 m/s) and
+    masked while it is above (90 m/s: the ceiling acts on the speed in force too); with no ceiling (NaN: no window, or
+    not on the final) every word is, "unchanged" included."""
+    words_of = column_words(SPEED, WORDS, 1)
+    below, above, free = speed_ceiling_checks(np.array([82.5, 82.5, np.nan]), np.array([80.0, 90.0, 90.0]), WORDS, 1)
+    for k, w in enumerate(words_of):
+        target = None if w == UNCHANGED else WORDS.speed_mps(int(w))
+        assert below[k] == (target is None or target <= 82.5), (w, target)
+        assert above[k] == (target is not None and target <= 82.5), (w, target)
+    assert not below.all() and below[1:].any() and below[0] and not above[0]
+    assert free.all()
 
-    for typecode in ("A320", "B738", "CRJ9"):
-        _, high, malw = approach_speeds(typecode)
-        for mass in (0.8 * malw, malw):
-            upper = high * math.sqrt(mass / malw) + SPEED_GATE_UPPER_ADDITIVE_MS
-            floor = approach_floor_ias_mps(typecode, mass)
-            assert (floor + upper) / 2.0 == pytest.approx(unspecified_ias_mps(typecode, mass), abs=1e-9)
-        assert approach_floor_ias_mps(typecode, 0.81 * malw) == pytest.approx(
-            approach_floor_ias_mps(typecode, 0.9 * malw) * math.sqrt(0.9))
-    assert math.isnan(approach_floor_ias_mps("ZZZZ", 50_000.0))
+
+def test_w6_the_speed_floor_is_the_true_airspeed_at_height_for_ground_words_and_the_published_one_for_air_words():
+    """W6: a ground-referenced speed word (a ground speed flown as the true airspeed) is compared with the floor as the
+    true airspeed at the height; an air-referenced one (an indicated airspeed) with the floor as published."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from executor.speed import ApproachWindow
+    from ts_transformer.campaign.speaking_loop import SpeakingLoop
+    from vocabulary.words import Words
+
+    window = ApproachWindow.of("A320", 60_000.0)
+    height = 3_000.0
+    assert window.floor_tas_mps(height) > window.floor_ias_mps + 5.0      # a step of the speed words apart at least
+    held, said, at = np.array([0]), np.array([True]), np.array([[0.0, 0.0, height]])
+    for frame, expected in (("ground", window.floor_tas_mps(height)), ("air", window.floor_ias_mps)):
+        words = Words(replace(WORDS.spec, words_frame=frame))
+        loop = SimpleNamespace(words=words, approach_windows=[window])
+        mask, floors = SpeakingLoop._speed_floor(loop, held, said, at)
+        np.testing.assert_array_equal(mask[0], speed_floor_checks(np.array([expected]), words, 1)[0])
+        assert floors.tolist() == [expected]                          # the floor itself, for rule 107
+    loop = SimpleNamespace(words=Words(replace(WORDS.spec, words_frame="air")), approach_windows=[window])
+    mask, floors = SpeakingLoop._speed_floor(loop, held, np.array([False]), at)
+    assert mask.all() and np.isnan(floors).all()                       # a flight not saying its row
+
+
+def test_the_speed_ceiling_binds_only_on_the_final_out_of_a_go_around():
+    """Rule 106: a flight that says its row inside the region of its runway in force (`Final.inside`), out of G, is
+    given no speed word above its window's upper edge (as the true airspeed at its height for ground words, as
+    published for air words), and no "unchanged" while its word in force is above the edge; outside the region, in G,
+    before its first word or not saying its row, every word."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from executor.speed import ApproachWindow
+    from ts_transformer.campaign.speaking_loop import SpeakingLoop
+    from vocabulary.grammar import InForce
+    from vocabulary.words import Words
+
+    window = ApproachWindow.of("A320", 60_000.0)
+    height = 300.0
+
+    class Region:
+        def __init__(self, inside):
+            self.answer = inside
+
+        def inside(self, e, n):
+            return np.array(self.answer)
+
+    def ceiling(frame, inside, go_around=False, before=True, says=True, speed=0):
+        words = Words(replace(WORDS.spec, words_frame=frame))
+        in_force = InForce(0, go_around, 0, 0, speed, 0) if before else None
+        loop = SimpleNamespace(words=words, approach_windows=[window], finals=[[Region(inside)]],
+                               speaker=SimpleNamespace(in_force=[in_force]))
+        at = SimpleNamespace(e_m=np.array([0.0]), n_m=np.array([0.0]))
+        mask, ceilings = SpeakingLoop._speed_ceiling(loop, np.array([0]), np.array([says]),
+                                                     np.array([[0.0, 0.0, height]]), at)
+        assert np.isnan(ceilings[0]) == mask[0].all()                 # the ceiling, for rule 107, where it binds
+        return mask[0], words
+
+    for frame, edge in (("ground", window.ceiling_tas_mps(height)), ("air", window.ceiling_ias_mps)):
+        for speed in (0, WORDS.n_speed_levels - 1):                    # 20 m/s, 250 m/s in force
+            got, words = ceiling(frame, True, speed=speed)
+            np.testing.assert_array_equal(got, speed_ceiling_checks(np.array([edge]),
+                                                                    np.array([words.speed_mps(speed)]), words, 1)[0])
+            assert not got.all() and got[0] == (speed == 0)
+            assert SpeakingLoop._speed_ceiling(
+                SimpleNamespace(words=words, approach_windows=[window], finals=[[Region(True)]],
+                                speaker=SimpleNamespace(in_force=[InForce(0, False, 0, 0, speed, 0)])),
+                np.array([0]), np.array([True]), np.array([[0.0, 0.0, height]]),
+                SimpleNamespace(e_m=np.array([0.0]), n_m=np.array([0.0])))[1].tolist() == [edge]
+    for free in (dict(inside=False), dict(inside=True, go_around=True), dict(inside=True, before=False),
+                 dict(inside=True, says=False)):
+        assert ceiling("air", **free)[0].all(), free
+
+
+def test_the_speed_target_part_is_the_part_of_the_band_within_the_floor_margin_and_the_ceiling():
+    """Rule 107 (the user 2026-12-07): the part of a speed class's band, in positions, whose target lies at or above
+    the floor plus `SPEED_FLOOR_MARGIN_MPS` and at or below the ceiling; a bound that does not bind (NaN) leaves its end
+    of the band; a ceiling under the band leaves its bottom point, a floor over it its top; a part the bounds leave
+    empty is the floor's point."""
+    from vocabulary.masks.speed import SPEED_FLOOR_MARGIN_MPS, speed_target_part
+
+    c = WORDS.speed_index(75.0)                                        # the band [72.5, 77.5)
+    step = WORDS.spec.speed_step_mps
+    nan = np.nan
+    floors = np.array([nan, 73.0 - SPEED_FLOOR_MARGIN_MPS, nan, 73.0 - SPEED_FLOOR_MARGIN_MPS, nan, 80.0, 75.0])
+    ceilings = np.array([nan, nan, 76.0, 76.0, 70.0, nan, 74.0])
+    low, high = speed_target_part(np.full(len(floors), c), floors, ceilings, WORDS)
+    expected_low = [0.0, 0.5 / step, 0.0, 0.5 / step, 0.0, 1.0, (75.0 + SPEED_FLOOR_MARGIN_MPS - 72.5) / step]
+    expected_high = [1.0, 1.0, 3.5 / step, 3.5 / step, 0.0, 1.0, expected_low[-1]]
+    np.testing.assert_allclose(low, expected_low)
+    np.testing.assert_allclose(high, expected_high)
+    for k in (1, 2, 3):
+        assert WORDS.band_value(SPEED, c, float(low[k])) >= np.nan_to_num(floors[k] + SPEED_FLOOR_MARGIN_MPS,
+                                                                          nan=-np.inf) - 1e-9
+        assert WORDS.band_value(SPEED, c, float(high[k])) <= np.nan_to_num(ceilings[k], nan=np.inf) + 1e-9
+
+
+def test_rule_107_gives_no_speed_bounds_to_a_row_the_caller_holds_to_unchanged():
+    """Rule 107 (the user 2026-12-01 for rule 106, kept for 107): a row the caller's speed mask holds to "unchanged"
+    alone (a silent aircraft's) gets no bounds, so its speed target is kept; every other row its floor and ceiling; no
+    caller mask: every row its bounds."""
+    from vocabulary.masks.speed import target_bounds
+
+    floors, ceilings = np.array([60.0, 61.0]), np.array([80.0, np.nan])
+    caller = np.array([[True, False, False], [True, True, False]])
+    np.testing.assert_array_equal(target_bounds(floors, ceilings, caller), [[np.nan, np.nan], [61.0, np.nan]])
+    np.testing.assert_array_equal(target_bounds(floors, ceilings, None), [[60.0, 80.0], [61.0, np.nan]])
+
+
+def test_a_row_the_caller_holds_to_unchanged_keeps_it_under_the_speed_ceiling():
+    """Rule 106 joined to the caller's speed mask (`masks.speed.with_silent_rows`): a row the caller permits only
+    "unchanged" (a silent aircraft's) keeps "unchanged" even where the ceiling refuses it (its word in force above the
+    edge); any other row is the two masks together."""
+    from vocabulary.masks.speed import with_silent_rows
+
+    ceiling = np.array([[False, True, True, False], [False, True, True, False]])
+    caller = np.array([[True, False, False, False], [True, True, False, True]])
+    np.testing.assert_array_equal(with_silent_rows(ceiling, caller),
+                                  [[True, False, False, False], [False, True, False, False]])
+    assert not ceiling[0, 0]                                          # the ceiling itself is not changed
+
+
+def test_w6_the_air_motion_reads_each_flight_s_wind_at_its_own_row_s_recorded_time():
+    """W6: under an air-referenced vocabulary each flight held reads its wind at its own row's recorded time: the UTC
+    time of its start (its executor's cycle 0) moved by its own Δ rows from that start, or its row 0's when it has not
+    joined; at its own height; the airspeed is its ground velocity less that wind. A wind that grows 1 m/s an hour
+    east tells the times apart."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from executor.in_wind import FlightWinds
+    from labeller.artefact import STATE_COLUMNS
+    from ts_transformer.campaign.speaking_loop import SpeakingLoop
+    from ts_transformer.tests.support import uniform_wind
+    from vocabulary.words import Words
+
+    field = uniform_wind(0.0, 0.0, "2026-06-01T12:00:00Z")
+    field.east_mps[:, :] = ((field.times_s - field.times_s[0]) / 3600.0)[:, None]
+    start_utc = np.array([field.times_s[100] + 7.0, field.times_s[200] + 11.0], dtype=np.float64)
+    words = Words(replace(WORDS.spec, words_frame="air"))
+    every, start = 2, 5
+    interval_s = every * words.spec.step_s
+    loop = SimpleNamespace(words=words, loop=SimpleNamespace(winds=FlightWinds([field, field], start_utc)),
+                           _slot=np.array([1, 0]), every=every, start=start, given=np.array([2, 0]),
+                           own_row=lambda: np.array([start + 2 + 3, -1]))
+    at = np.zeros((2, len(STATE_COLUMNS)))
+    at[:, STATE_COLUMNS.index("height_m")] = 500.0
+    at[:, STATE_COLUMNS.index("track_deg")] = 90.0
+    at[:, STATE_COLUMNS.index("ground_speed_mps")] = 70.0
+    airspeed, east, north = SpeakingLoop._air_motion(loop, np.array([0, 1]), at)
+    # flight 0 (slot 1, two rows given): 3 Δ rows after its start; flight 1 (slot 0) not joined: its row 0, the start's
+    # row less its start and given rows
+    times = np.array([start_utc[1] + 3 * interval_s, start_utc[0] - start * interval_s])
+    np.testing.assert_allclose(east, (times - field.times_s[0]) / 3600.0, atol=1e-9)
+    np.testing.assert_array_equal(north, 0.0)
+    np.testing.assert_allclose(airspeed, 70.0 - east, atol=1e-9)
+    ground = SimpleNamespace(words=Words(replace(WORDS.spec, words_frame="ground")))
+    assert SpeakingLoop._air_motion(ground, np.array([0, 1]), at) is None

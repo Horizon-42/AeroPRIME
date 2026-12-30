@@ -148,11 +148,9 @@ export function ProfilePlot({
     "SOURCE_BACKED",
     displayLevel,
   );
-  const showDebugFinalSurfaceGeometry = isProcedureElementShown(
-    "PRECISION_SURFACE",
-    "DEBUG_ESTIMATE",
-    displayLevel,
-  );
+  // the masks' W OCS (read from the airport's procedure file) is a protection surface; the segment labels are debug aids
+  const showWOcs = isProcedureElementShown("PRECISION_SURFACE", "SOURCE_BACKED", displayLevel);
+  const showSegmentDebugLabels = displayLevel === "DEBUG";
 
   return (
     <section className="approach-view-plot">
@@ -580,9 +578,9 @@ export function ProfilePlot({
                   {routeLabel(route)}
                 </text>
               ) : null}
-              {showDebugFinalSurfaceGeometry
+              {showWOcs || showSegmentDebugLabels
                 ? assessmentSegments.flatMap((segment, index) => {
-                    const precisionSurfaceEntries = (segment.precisionSurfaces ?? []).map(
+                    const precisionSurfaceEntries = (showWOcs ? segment.precisionSurfaces ?? [] : []).map(
                       (surface, surfaceIndex) => {
                         const surfacePath = plotPointPath(
                           surface.points,
@@ -609,7 +607,7 @@ export function ProfilePlot({
                               <text
                                 x={plotX(surfacePoint.xM) + 6}
                                 y={plotY(mode === "side" ? surfacePoint.zM : surfacePoint.yM) + 12}
-                                className="approach-view-segment-debug-label"
+                                className="approach-view-precision-surface-label"
                                 data-segment-id={segment.segmentId}
                               >
                                 {surface.label}
@@ -620,7 +618,7 @@ export function ProfilePlot({
                       },
                     );
                     const point = segment.points[Math.floor((segment.points.length - 1) / 2)];
-                    if (!point) return precisionSurfaceEntries;
+                    if (!point || !showSegmentDebugLabels) return precisionSurfaceEntries;
                     const textX = plotX(point.xM) + 6;
                     const textY = plotY(mode === "side" ? point.zM : point.yM) - 10;
                     return [

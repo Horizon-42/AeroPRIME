@@ -147,7 +147,7 @@ def _executor_replay(tmp_path: Path, intent_registry: Path, *, recorded: tuple[b
 
 
 def _builder(calls: list[list[str]]):
-    """The comparison builder as `run_executor_publication` runs it: it registers the category it wrote, stamping
+    """The comparison builder as `run_publication` runs it: it registers the category it wrote, stamping
     the experiment block from the records' own config (so `horizonMode` is the executor's)."""
     def run(command, **_kwargs):
         calls.append(command)
@@ -158,7 +158,7 @@ def _builder(calls: list[list[str]]):
         _write_json(out / "comparison_index.json", {"groups": []})
         manifest = out.parent / "categories.json"
         categories = json.loads(manifest.read_text())["categories"] if manifest.exists() else []
-        # the builder upserts: a category built again replaces its entry (`_upsert_category`)
+        # the builder upserts: a category built again replaces its entry (`published_categories.upsert`)
         categories = [category for category in categories if category["key"] != value["--category"]]
         categories.append({"key": value["--category"], "label": value["--category-label"], "dir": out.name, "groups": 2,
                            "constrained": False, "datasetSplit": "val", "resultSource": "experiment",
@@ -286,8 +286,8 @@ def _generation_records(tmp_path: Path, intent_registry: Path, *, split="test", 
                 {"schema_version": "v9", "trajectories": []})
     _write_json(run / "records.json", {
         "schema": publisher.GENERATION_RECORDS_SCHEMA, "smoke": smoke,
-        "readout": {"directory": _READOUT, "split": split, "samples": 2, "procedure_masks": "procedure-masks-v6",
-                    "procedure_rules": "final", "prior": "outputs/learning/POOLED/prior/base"},
+        "readout": {"directory": _READOUT, "split": split, "samples": 2, "mask_contract": "approach-v9",
+                    "prior": "outputs/learning/POOLED/prior/base"},
         "executor": {"directory": "outputs/learning/POOLED/executor/v31", "sha256": _EXECUTOR_SHA},
         "verdict": "the observed flight's runway", "reference": "the observed flight",
         "readouts": readouts, "sentences": sentences})
@@ -331,7 +331,7 @@ def test_generation_records_publish_one_category_per_kind_and_airport_of_the_tes
     assert rows[("Sentences", "pass rate on the observed runway")] == "0.500" and rows[("Sentences", "ADE median (m)")] == "480"
     assert rows[("Landed runway", "pass rate on the runway it landed on")] == "1.000"
     assert rows[("Landed runway", "crossed another runway, graded there (passed)")] == "1 (1)"
-    assert rows[("Readout", "procedure masks")] == "procedure-masks-v6 (final)"
+    assert rows[("Readout", "mask contract")] == "approach-v9"
     # the selection's flights: the denominator the viewer reads, and the flights the runner left out, in words
     assert experiment["flights"] == 2 and rows[("Sentences", "flights (the selection's)")] == "2"
     assert rows[("Sentences", "left out: a faulty observed track")] == "1"

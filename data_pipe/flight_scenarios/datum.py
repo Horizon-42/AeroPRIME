@@ -5,7 +5,7 @@ WHAT RUNS: ``flight_to_msl`` subtracts the flight's runway's CIFP offset,
 05L -32.0 m), from every altitude of the track -- one runway-local constant per flight, not
 a per-point geoid model (EGM96 would give -33.53 m there). Records carry the offset as
 ``source.hae_minus_msl_m``, and the comparison CZML adds exactly that back on the way out; so
-does the Training view (``labeller.training_files.runway_hae_minus_msl_m``).
+does the Training view (``ts_transformer.campaign.training_sets.candidate_hae_minus_msl_m``).
 Nothing here models the geoid.
 
 OpenSky's ``geoaltitude`` -- the only altitude the harvest keeps (``altitude_source:
@@ -47,15 +47,16 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
-# MIRROR of ``trajectory_data_process.harvest.store.ALTITUDE_SOURCE`` (the tag the harvest
-# writes). Not imported: the harvest package imports this module, so a top-level import
-# would cycle; ``tests/test_datum.py`` pins the two equal.
-HAE_ALTITUDE_SOURCE = "opensky_history_geoaltitude_m"
+# The tag the harvest writes on its (ellipsoidal) altitudes (imported since architecture review 2.5: the harvest no
+# longer imports this package).
+from trajectory_data_process.harvest.store import ALTITUDE_SOURCE as HAE_ALTITUDE_SOURCE
+from trajectory_data_process.identity import DEPARTURE, OTHER
+
 # What this module rewrites it to, so the conversion is visible and non-repeatable.
 MSL_ALTITUDE_SOURCE = "opensky_history_geoaltitude_m_to_local_msl_cifp_threshold"
 LEGACY_EGM96_ALTITUDE_SOURCE = "opensky_history_geoaltitude_m_to_msl_egm96"
 # Sources that are ALREADY MSL and must not be converted:
-#   "synthetic" -- ``ts_transformer/data/synthetic.py`` builds waypoints as
+#   "synthetic" -- ``ts_transformer/tests/support_synthetic.py`` builds waypoints as
 #                  ``threshold["elevation_m"] + height``, and threshold elevations are MSL.
 MSL_ALTITUDE_SOURCES = frozenset({MSL_ALTITUDE_SOURCE, "synthetic"})
 
@@ -106,3 +107,25 @@ def flight_to_msl(flight: dict[str, Any]) -> dict[str, Any]:
 def flights_to_msl(flights: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every flight's track converted HAE -> MSL."""
     return [flight_to_msl(f) for f in flights]
+
+
+def recorded_to_msl(flight: dict[str, Any]) -> dict[str, Any]:
+    """A recorded-kind slice (``trajectory_data_process.harvest.recorded_kinds.load_recorded_flights``) converted
+    HAE -> MSL, once: a departure by its runway's CIFP offset (``runway_target``, as an arrival), an ``other`` track by
+    the airport's (``airport_hae_minus_msl_m``: N at the reference point from the nearest CIFP Path Point,
+    ``harvest.airports.airport_hae_minus_msl_m``). The kinds' names are ``trajectory_data_process.identity``'s."""
+    if flight["altitude_source"] != HAE_ALTITUDE_SOURCE:
+        raise ValueError(f"recorded slice {flight['track_key']!r} declares altitude_source "
+                         f"{flight['altitude_source']!r}; a slice is read as the harvest stores it, "
+                         f"{HAE_ALTITUDE_SOURCE!r}, and converted once")
+    if flight["kind"] == DEPARTURE:
+        offset = _runway_offset(flight)
+    elif flight["kind"] == OTHER:
+        offset = float(flight["airport_hae_minus_msl_m"])
+    else:
+        raise ValueError(f"a recorded slice is a departure or an other track, not {flight['kind']!r}")
+    converted = dict(flight)
+    converted["waypoints"] = [[row[0], row[1], row[2], float(row[3]) - offset] for row in flight["waypoints"]]
+    converted["altitude_source"] = MSL_ALTITUDE_SOURCE
+    converted["hae_minus_msl_m"] = offset
+    return converted

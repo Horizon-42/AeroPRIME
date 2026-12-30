@@ -4,9 +4,9 @@ The packages live in lane directories (`simulation/`, `data_pipe/`, `learning/`,
 own names (``import evaluation``, ``from ts_transformer.autopilot import replay``), so the lane directories go on
 ``sys.path``. `geokit` is src-layout: its ``src/`` goes on the path, never ``simulation/`` alone for it.
 
-`optimization/` is NOT a lane on the path here. Its modules are flat top-level names (``traffic``, ``procedure``,
-``collocation``); the name ``traffic`` would hide the installed `traffic` library. Code that imports the optimizer puts
-`OPTIMIZATION` on the path itself.
+`optimization/` is NOT a lane: it is one package, ``optimization`` (``from optimization.traffic import loop``), imported
+from `REPO_ROOT` (architecture review 2.7). Its directory never goes on the path: its ``traffic`` would hide the
+installed `traffic` library.
 
 A script reaches this module by putting `REPO_ROOT` on ``sys.path`` first::
 
@@ -31,8 +31,6 @@ LANES = (
     REPO_ROOT / "learning",
     REPO_ROOT / "apps",
 )
-#: The optimizer's directory: its modules are flat top-level names (see the module docstring).
-OPTIMIZATION = REPO_ROOT / "optimization"
 
 
 def child_env(environ: Mapping[str, str] = os.environ) -> dict[str, str]:

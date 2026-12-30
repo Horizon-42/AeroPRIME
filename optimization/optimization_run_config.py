@@ -17,7 +17,7 @@ DEFAULT_ROLLOUT_DT_S = 0.5
 DEFAULT_MAX_ITERATIONS = 3000
 #: The plant the optimizer solves and replays on (``aerodynamic_model.casadi_lag_dynamics``, the user's decision of
 #: 2026-11-03): stamped into every batch's recipe, so a record solved on another plant is never resumed into a batch
-#: (``scenario_batch._resumable_record`` compares the whole recipe). Before it, every record was the point-mass
+#: (a resume compares the whole recipe). Before it, every record was the point-mass
 #: optimizer's and carries no ``dynamics``.
 DYNAMICS = "first-order-lag/thrust-fraction/openap"
 #: The margin of the terminal speed inside the threshold speed gate's window, as a fraction of the window's width: the
@@ -33,6 +33,11 @@ TERMINAL_SPEED_WINDOW_MARGIN_FRACTION = 0.1
 #: metres of it; the evaluation needs a crossing or an end within 1 m, and 6 of 30 KRDU Solve scenes ended 1.1-2.8 m
 #: short (the user, 2026-11-04). Stamped into the recipe.
 HOLD_TO_THRESHOLD_S = 5.0
+#: The geometry of the constrained final (``procedure.segments``): the LPV cone of the runway's length (the CIFP Runway
+#: record) and the glidepath as a straight line over the curved earth (``final_approach.glidepath``), the judge's own
+#: (architecture review 1.3, 1.4, 2026-11-20; before: the 9023 ft floor and the flat formula, a record without this
+#: field). Stamped into a constrained recipe, so a record solved on the old geometry never resumes.
+FINAL_GEOMETRY = "runway-length-cone/curved-glidepath"
 
 
 def build_optimization_config(
@@ -74,4 +79,5 @@ def build_optimization_config(
     }
     if constrained_iaf:
         config["iaf_selection"] = iaf_selection
+        config["final_geometry"] = FINAL_GEOMETRY
     return config

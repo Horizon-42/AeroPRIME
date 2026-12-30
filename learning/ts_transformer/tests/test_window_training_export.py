@@ -26,6 +26,7 @@ from ts_transformer.tests import test_start
 from ts_transformer.tests.test_grpo_round import _ahead, _round
 from ts_transformer.tests.test_round_loop import _context, _settings
 from ts_transformer.tests.test_window_loop import CPU, DELTA, setup, window_setup  # noqa: F401
+from ts_transformer.tests.support import WAITS_FOR_FRONTEND
 from ts_transformer.campaign.training_procedure import PROCEDURE_FILE
 
 #: The window set the frontend's readers and the backend's test read (`stage_c_fixture`).
@@ -45,7 +46,7 @@ FIXTURE_BASE = {"prior": "fixture/p", "checkpointSha256": "0" * 64,
 def head_of(s):
     """The commanded flight's head as stage A's export gives it (`split_flights`), built here by stage A's functions:
     a synthetic flight has no harvest series, and its observed attitude is the no-airframe one (as stage B's test)."""
-    from labeller import closed_loop
+    from ts_transformer.autopilot import closed_loop
     from ts_transformer.autopilot import replay
     from ts_transformer.campaign import training_sets as stage_a
     from labeller.artefact import load_signals
@@ -101,9 +102,11 @@ def test_a_window_s_sentence_its_end_and_its_traffic(setup):
         probability = np.array(said["wordProbability"], dtype=float)
         assert probability.shape == np.shape(said["words"]) and ((probability > 0.0) & (probability <= 1.0)).all()
         # the envelopes of its words (D135), each judged from the flown row where it was heard: its said row × Δ / 2 s
-        bands = said["envelopes"]["heading"]
+        # (a heading class said, or a heading position alone, which the payload does not hold: a band at every class)
+        bands = [band["row"] for band in said["envelopes"]["heading"]]
         heard = [t * 2 for t, row in enumerate(said["words"]) if row[HEADING] != UNCHANGED]
-        assert bands and [band["row"] for band in bands] == heard[: len(bands)]
+        assert bands and bands == sorted(set(bands)) and all(r % 2 == 0 for r in bands)
+        assert set(heard) & set(range(bands[-1] + 1)) <= set(bands)
     # the lost window's track: the rows flown to the end of the row it ended in, its states there
     assert lost["track"]["rows"] == len(lost["words"]) * 2 + 1
     spy = []
@@ -176,6 +179,7 @@ def test_the_draw_of_each_airport_s_windows(setup):
     assert [asdict(w.start_move) for w in again] == [asdict(w.start_move) for w in windows]
 
 
+@WAITS_FOR_FRONTEND
 def test_the_runner_writes_a_set_beside_the_other_indexes_and_refuses_what_it_cannot_trust(setup, tmp_path,
                                                                                             monkeypatch):
     s = setup
@@ -192,7 +196,7 @@ def test_the_runner_writes_a_set_beside_the_other_indexes_and_refuses_what_it_ca
     monkeypatch.setattr(export, "open_context", lambda *a, **k: context)
     monkeypatch.setattr(export, "chosen_windows", lambda *a, **k: ([ahead], {"pool": 1, "real": 1, "leftOut": {}}))
     monkeypatch.setattr(export, "split_flights", lambda *a, **k: SplitFlights([head_of(s)], s["geometry"], []))
-    monkeypatch.setattr(export, "candidate_hae_minus_msl_m", lambda ends, geometry: _hae(s))
+    monkeypatch.setattr(export, "runway_hae_minus_msl_m", lambda ends, geometry: _hae(s))
     monkeypatch.setattr(export, "repo_relative", lambda path: f"fixture/{path.name}")
     monkeypatch.setattr(export, "git_state", lambda: {"head": "fixture", "dirty": False})
     argv = ["--campaign", str(campaign), "--rounds", "start", "--split", "train",
@@ -252,7 +256,7 @@ def stage_c_fixture(tmp_path, monkeypatch, *, texts=False, more=()):
         patch.setattr(export, "open_context", lambda *a, **k: (opened.update(k), context)[1])
         patch.setattr(export, "chosen_windows", lambda *a, **k: (windows, {"pool": 1, "real": 1, "leftOut": {}}))
         patch.setattr(export, "split_flights", lambda *a, **k: SplitFlights([head_of(s)], s["geometry"], []))
-        patch.setattr(export, "candidate_hae_minus_msl_m", lambda ends, geometry: _hae(s))
+        patch.setattr(export, "runway_hae_minus_msl_m", lambda ends, geometry: _hae(s))
         patch.setattr(export, "repo_relative", lambda path: f"fixture/{path.name}")
         patch.setattr(export, "git_state", lambda: {"head": "fixture", "dirty": False})
         patch.setattr(stage_a_files, "utc_now", lambda: "fixture")   # the one writer's
@@ -300,7 +304,7 @@ def listed_export(tmp_path, monkeypatch, listed, *more):
         patch.setattr(export, "open_context", lambda *a, **k: context)
         patch.setattr(export, "readout_pool", lambda *a: {s["geometry"].code: selection})
         patch.setattr(export, "split_flights", lambda *a, **k: SplitFlights([head_of(s)], s["geometry"], []))
-        patch.setattr(export, "candidate_hae_minus_msl_m", lambda ends, geometry: _hae(s))
+        patch.setattr(export, "runway_hae_minus_msl_m", lambda ends, geometry: _hae(s))
         patch.setattr(export, "repo_relative", lambda path_: f"fixture/{path_.name}")
         patch.setattr(export, "git_state", lambda: {"head": "fixture", "dirty": False})
         patch.setattr(stage_a_files, "utc_now", lambda: "fixture")
@@ -328,6 +332,7 @@ def _the_list(s, **changed):
     return WindowList(**{**values, **changed})
 
 
+@WAITS_FOR_FRONTEND
 def test_a_listed_set_finds_each_window_by_its_identity_and_flies_it_with_the_seed_s_numbers(tmp_path, monkeypatch):
     """D176 (3), the user 2026-10-24: a set of a window list holds the list's windows, each found by its identity among
     the campaign's select windows whatever selection and place the list names (its place 1 among the selection 7, here
@@ -370,6 +375,7 @@ def _not_found(s):
                      windows=(replace(item, place=0), replace(item, place=2, identity={**item.identity, "row0_s": 0.0})))
 
 
+@WAITS_FOR_FRONTEND
 def test_a_listed_window_not_among_the_campaign_s_select_windows_is_left_out_and_named(tmp_path, monkeypatch, capsys):
     """D176 (3), the user 2026-10-24: a list of another selection is taken, its window found by identity, not at the
     place it names (there the pool holds the window ahead); a listed window that is none of the campaign's select windows
@@ -407,22 +413,30 @@ def test_a_window_list_is_refused_by_name(tmp_path, monkeypatch, capsys, listed,
     assert says in capsys.readouterr().err
 
 
+@WAITS_FOR_FRONTEND
 def test_a_drawn_set_says_its_cohort_is_drawn(tmp_path, monkeypatch):
     """Frontend §5.7 (D176): a drawn set's cohort is the form ``drawn`` with the draw's fields, as before."""
     cohort = stage_c_fixture(tmp_path, monkeypatch)["sample"]["cohort"]
     assert cohort["form"] == "drawn" and (cohort["perAirport"], cohort["seed"], cohort["kinds"]) == (1, 1337, ["real"])
 
 
-def test_the_models_speak_under_the_campaign_s_procedure_rules_or_the_ones_asked(tmp_path, monkeypatch):
-    """``--procedure-rules`` (the user, 2026-11-14): the set's models speak under the rules asked, not the campaign's;
-    the set's model names them (``procedureRules``), its settings still say the rules the campaign trained under."""
+@WAITS_FOR_FRONTEND
+def test_the_models_speak_under_the_campaign_s_mask_contract_or_the_one_asked(tmp_path, monkeypatch):
+    """The mask option (the user, 2026-11-14 / 11-21): the set's models speak under the contract asked in place of the
+    campaign's; the set's model names it (``procedureMasks``), its settings still name the one the campaign trained
+    under."""
+    from vocabulary.masks.contracts import DEFAULT_CONTRACT, spoken_contract
+    from ts_transformer.tests.support import V9_NO_SEPARATION
+
     own = stage_c_fixture(tmp_path / "own", monkeypatch)
-    asked = stage_c_fixture(tmp_path / "asked", monkeypatch, more=("--procedure-rules", "full"))
-    assert own["opened"]["procedure_rules"] == "final" and own["sample"]["model"]["procedureRules"] == "final"
-    assert asked["opened"]["procedure_rules"] == "full" and asked["sample"]["model"]["procedureRules"] == "full"
-    assert asked["sample"]["model"]["settings"]["procedure_rules"] == "final"
+    asked = stage_c_fixture(tmp_path / "asked", monkeypatch, more=("--masks", V9_NO_SEPARATION.name))
+    assert own["opened"]["masks"] == DEFAULT_CONTRACT and own["sample"]["model"]["procedureMasks"] == DEFAULT_CONTRACT.name
+    assert asked["opened"]["masks"] == V9_NO_SEPARATION and spoken_contract(asked["sample"]["model"]) == V9_NO_SEPARATION
+    assert "masks" not in asked["sample"]["model"]
+    assert asked["sample"]["model"]["settings"]["mask_contract"] == DEFAULT_CONTRACT.name
 
 
+@WAITS_FOR_FRONTEND
 def test_the_frontend_fixtures_are_what_the_export_writes(tmp_path, monkeypatch):
     """The fixture the frontend's readers are tested on is the export's own output today, the files its writers write (the
     sample by the export, the index by `TrainingFiles.write_set`); a change of the export moves it, and this test says so
@@ -503,7 +517,7 @@ def stage_c_two_fixture(tmp_path, monkeypatch):
         patch.setattr(export, "chosen_windows", lambda *a, **k: ([window], {"pool": 1, "real": 1, "leftOut": {}}))
         patch.setattr(export, "split_flights", lambda *a, **k: SplitFlights([{**head, "datasetId": key} for key in keys],
                                                                              s["geometry"], []))
-        patch.setattr(export, "candidate_hae_minus_msl_m", lambda ends, geometry: _hae(s))
+        patch.setattr(export, "runway_hae_minus_msl_m", lambda ends, geometry: _hae(s))
         patch.setattr(export, "repo_relative", lambda path: f"fixture/{path.name}")
         patch.setattr(export, "git_state", lambda: {"head": "fixture", "dirty": False})
         patch.setattr(stage_a_files, "utc_now", lambda: "fixture")
@@ -544,14 +558,44 @@ def test_a_window_s_traffic_is_on_its_clock_from_its_first_aircraft_s_row_0(tmp_
     s = window_setup(tmp_path, monkeypatch)
     geometry = s["geometry"]
     flight = SimpleNamespace(key="other", start_s=1000.0, step_s=2.0, e_m=np.zeros(40), n_m=np.zeros(40),
-                             height_m=np.full(40, 500.0), runway_index=0, category="M", landing_s=1078.0)
+                             height_m=np.full(40, 500.0), runway_index=0, category="M", landing_s=1078.0,
+                             kind="arrival", departure_runway=None)
     window = SimpleNamespace(step0_s=1010.0, row0_s=1042.0, moved=(), commanded_all=(),
                              scene=SimpleNamespace(geometry=geometry, between=lambda start, end: [flight]))
     (traffic,) = export.traffic_payload(window, 1060.0, _hae(s))
     assert traffic["tS"][0] == 0.0 and traffic["tS"][-1] == 50.0 and len(traffic["eM"]) == 26
-    assert traffic["landingS"] == 68.0
+    assert traffic["landingS"] == 68.0 and traffic["kind"] == "arrival"
 
 
+def test_a_recorded_departure_is_written_with_its_kind_and_departure_runway_and_an_other_track_is_refused(
+        tmp_path, monkeypatch):
+    """The traffic of a campaign at the level ``departures`` (the user, 2026-11-22): a recorded departure is written
+    with its kind, its departure runway (no candidate needed) and that runway's HAE − MSL, and no landing; an arrival
+    with its kind and landing runway; an ``other`` track is refused by name (the level ``all`` is not drawn)."""
+    from types import SimpleNamespace
+
+    s = window_setup(tmp_path, monkeypatch)
+    geometry = s["geometry"]
+    common = dict(start_s=1000.0, step_s=2.0, e_m=np.zeros(10), n_m=np.zeros(10), height_m=np.full(10, 300.0))
+    arrival = SimpleNamespace(key="arr", runway_index=0, category="M", landing_s=1030.0, kind="arrival",
+                              departure_runway=None, **common)
+    departure = SimpleNamespace(key="KXXX:dep_D14", runway_index=-1, category=None, landing_s=float("nan"),
+                                kind="departure", departure_runway="14", **common)
+    other = SimpleNamespace(key="KXXX:over_X", runway_index=-1, category=None, landing_s=float("nan"), kind="other",
+                            departure_runway=None, **common)
+    hae = {**_hae(s), "14": -31.5}
+    window = lambda flights: SimpleNamespace(step0_s=1000.0, row0_s=1000.0, moved=(), commanded_all=(), scene=SimpleNamespace(
+        geometry=geometry, between=lambda start, end: flights))
+    landed, departed = export.traffic_payload(window([arrival, departure]), 1018.0, hae)
+    assert (landed["kind"], landed["runway"], landed["landingS"]) == ("arrival", geometry.candidates[0].ident, 30.0)
+    assert departed["kind"] == "departure" and departed["role"] == "recorded" and departed["shiftS"] is None
+    assert (departed["runway"], departed["haeMinusMslM"], departed["landingS"]) == ("14", -31.5, None)
+    assert departed["heightMslM"] == [300.0] * 10 and departed["category"] is None
+    with pytest.raises(ValueError, match=r"KXXX:over_X: the Training view draws the recorded kinds \('arrival', 'departure'\) only, not a other"):
+        export.traffic_payload(window([other]), 1018.0, hae)
+
+
+@WAITS_FOR_FRONTEND
 def test_a_window_of_two_commanded_aircraft_is_written_with_both_its_silence_and_its_loss_by_pair(tmp_path, monkeypatch):
     """The two-aircraft window as the set holds it (frontend §5.7): both commanded aircraft in the order they join
     (the copy 8 steps, 32 s, after the window's row 0), each with its own sentence; the anchor answers its loss with
@@ -600,7 +644,7 @@ def test_a_taken_over_aircraft_is_flown_from_the_end_of_its_given_rows(monkeypat
 
     seen = {}
 
-    def flown_sentence(flown, j, geometry, reference, said, *args, outcome, end_cycle, last_cycle, crossing):
+    def flown_sentence(flown, j, geometry, reference, said, *args, outcome, end_cycle, last_cycle, crossing, flown_wind):
         seen.update(end_cycle=end_cycle, last_cycle=last_cycle, said=said)
         return {}
 
@@ -608,8 +652,8 @@ def test_a_taken_over_aircraft_is_flown_from_the_end_of_its_given_rows(monkeypat
     monkeypatch.setattr(export, "events", lambda *args: [])
     start, every, given, row_cycles, flown_rows = 4, 2, 3, 2, 10
     heard = np.arange(2 * 7 * 5).reshape(2, 7, 5)                   # the executor's record: 2 flights, 7 steps
-    closed = Stand(geometries=[None], interval_s=4.0, row_cycles=row_cycles, join_ticks=np.array([0]),
-                   spoken=Stand(sentences=lambda: heard))
+    closed = Stand(geometries=[None], interval_s=4.0, row_cycles=row_cycles, join_ticks=np.array([0]), winds=None,
+                   spoken=Stand(sentences=lambda: heard, positions=lambda: np.full(heard.shape, np.nan)))
     loop = Stand(speaking=Stand(loop=closed, start=start, ended=np.array([True])), every=every)
     probability = np.full((given + 5, 5), 0.5)
     probability[:given] = np.nan                                  # given rows: no distribution was drawn
@@ -677,11 +721,20 @@ def test_a_sets_model_says_how_its_campaign_its_start_and_its_base_trained(tmp_p
     base = {"prior": str(prior), "checkpointSha256": file_sha256(prior / "checkpoint.pt"),
             "settings": trained_settings(FIXTURE_RUN_CONFIG)}
     c_model = export.model_training(c_record, prior, STAGES)
-    assert c_model == {"settings": asdict(_settings()), "loss": {"clip": CLIP, "kl_weight": KL_WEIGHT},
+    shown = asdict(_settings())                                   # the level of recorded traffic with them
+    assert c_model == {"settings": shown, "loss": {"clip": CLIP, "kl_weight": KL_WEIGHT},
                        "startCampaign": None, "base": base}
     d_model = export.model_training(d_record, prior, STAGES)
     assert d_model["loss"] == {"clip": CLIP, "kl_weight": 0.001} and d_model["base"] == base
-    assert d_model["startCampaign"] == {"campaign": str(c_dir), "stage": "C", "settings": asdict(_settings()),
+    assert d_model["startCampaign"] == {"campaign": str(c_dir), "stage": "C", "settings": shown,
                                         "loss": {"clip": CLIP, "kl_weight": KL_WEIGHT}}
     with pytest.raises(ValueError, match="a other-v1 campaign"):
         export.model_training({**c_record, "schema": "other-v1"}, prior, STAGES)
+    level = lambda name: {**c_record, "inputs": {"settings": {**c_record["inputs"]["settings"], "recorded_traffic": {
+        "level": name, "artefact": "fixture/recorded_traffic"}}}}
+    # departures are drawn (the user, 2026-11-22), with the level in the settings; `all` is refused by name
+    departures = export.model_training(level("departures"), prior, STAGES)
+    assert departures["settings"]["recorded_traffic"] == {"level": "departures", "artefact": "fixture/recorded_traffic",
+                                                          "judge": "ifr-departures-v1"}     # a record before the field
+    with pytest.raises(SystemExit, match="recorded_traffic 'all' is not built for it"):
+        export.model_training(level("all"), prior, STAGES)

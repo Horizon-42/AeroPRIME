@@ -49,12 +49,16 @@ gets a new ID here and ONE new line in the index.**
   observed baselines, `adsb_kinematics`; declared 1 g otherwise). +20 kt = FSF ALAR BN
   7.1. **Composed into the verdict for ALL subjects (owner decision 2026-08-24).**
   Computed subjects are judged on the crossing model airspeed (`crossing_speed_ms`);
-  observed baselines on the fitted crossing GROUND speed **corrected by the field's
-  METAR headwind** (`simulation/judge/wind.py`, `data/metar/<ICAO>/`, CLI `--metar-root`)
-  into `crossing_airspeed_estimate_ms` (criterion `…_metar_airspeed_estimate`) — or,
-  when no report within 30 min is usable, on the raw ground speed as a STATED PROXY
+  observed baselines on the fitted crossing GROUND speed **turned into the indicated
+  airspeed in the airport's wind field** (2026-11-20, the user; wind design W7: the ground
+  velocity along the runway course less the field's wind at the landing time and the
+  threshold's MSL elevation, TAS → IAS at that height; `simulation/judge/field_wind.py`,
+  `data/wind_field/<ICAO>.npz`, CLI `--wind-field-root`) into
+  `crossing_airspeed_estimate_ms` (criterion `…_wind_field_indicated_airspeed`) — or,
+  where the field knows no wind, on the raw ground speed as a STATED PROXY
   (`…_ground_speed_proxy`; `wind.status` on the row says why, `wind_counts` on the
-  batch). **The verdict is pass/fail against a determinate window** (owner decision
+  batch). Until 2026-11-20 the estimate was the ground speed plus the METAR headwind
+  (criterion `…_metar_airspeed_estimate`); the METAR now serves only EV23. **The verdict is pass/fail against a determinate window** (owner decision
   2026-09-07: no probabilistic or three-valued verdict; v8's `speed_uncertainty_ms` /
   `speed_marginal` are gone); `speed_margin_ms` (signed distance to the nearest bound)
   stays as a plain number; `bounds.reference_sources` carries the table's source ids so
@@ -119,7 +123,7 @@ gets a new ID here and ONE new line in the index.**
 
 - **The evaluation report's schema version has FOUR homes and a green test suite proves nothing
   about them.** Bumping `judge.metrics.REPORT_SCHEMA_VERSION` v4→v5 landed in the producer
-  only; `learning/ts_transformer/data/lateral_eligibility.py` and
+  only; `data_pipe/flight_series/lateral_eligibility.py` and
   `apps/frontend/src/data/evaluationReport.ts` kept their own v4 literals, so the ts pipeline raised
   on every regenerated report and the frontend's `isEvaluationReport` rejected them — surfacing
   `"evaluation report is malformed"` (`EvaluationSummary.tsx`), which is a MISLEADING message:
@@ -258,7 +262,7 @@ bracket precedes it). The row's `speed_ms` / `heading_rad` are the crossing's fo
 
 ### EV18 · `STATE_DECIMALS` / `CONTROL_DECIMALS`
 
-- **`evaluation.record_writer.STATE_DECIMALS` / `CONTROL_DECIMALS` round the VALUES in the timed
+- **`judge.record_writer.STATE_DECIMALS` / `CONTROL_DECIMALS` round the VALUES in the timed
   arrays.** JSON pays for every decimal digit: at full float repr one state row is 185 bytes
   (`"lat":35.766821578167715` — 17 significant digits for a quantity whose ADS-B source
   resolution is metres), and the arrays are ~98 % of a record. Rounding to 1.1 mm position /
@@ -289,7 +293,7 @@ bracket precedes it). The row's `speed_ms` / `heading_rad` are the crossing's fo
 
 ### EV21 · the comparison-CZML builder mirrors the table
 
-- `apps/frontend/python/build_scenario_comparison_czml.py` mirrors the table
+- `apps/publishing/build_scenario_comparison_czml.py` mirrors the table
   (`_DEG_DECIMALS`/`_ALT_DECIMALS`) because that package must not import the modeling tree;
   a test pins the two together, including that neither rounds time. **Change them together.**
 
@@ -301,8 +305,22 @@ bracket precedes it). The row's `speed_ms` / `heading_rad` are the crossing's fo
   (`failed_evaluation_record`) kinds; the subject check is `records.SUBJECTS`. Producers import it: the optimizer batch,
   `ts_transformer/campaign/executor_records.py` (stage A's executor replay), the Solve view's optimizer job (through `scenario_replay`), and the harvest's
   observed records (`state_dict`, unrounded). Stdlib only: a state is read by its attributes. The batch LAYOUT around the
-  records (suffixes, the reference store, the roster row) stays in `optimization/evaluation_export.py`.
+  records (suffixes, the reference store, the roster row) stays in `simulation/judge/record_files.py`.
   Until 2026-11-03 the write side lived there, in the optimizer tree, and the harvest restated the state keys.
+
+### EV27 · a computed record flown in the wind is judged on its flown indicated airspeed (2026-11-20)
+
+Under an air-referenced spec the two-tier executor flies in the airport's wind field (design
+`docs/wind_air_referenced_words.md` W3); its state row keeps the GROUND velocity. The landing judge
+(`landing_judge.landing_verdict`, given the flight's `FlownWind`: its field and the UTC of its cycle 0) computes the
+crossing's true airspeed as the ground velocity less the field's wind at the crossing's time and MSL height (the
+executor's `read_state_in_wind`, mirrored in `flown_airspeed_mps`), converts it to the indicated airspeed at that
+height (`aerodynamic_model.isa.ias_from_tas_mps`; the window's bounds are indicated) and passes it to
+`evaluate_record(flown_airspeed_ms=)`, which judges it in the computed window at the crossing mass under the criterion
+`published_vref_at_crossing_mass_and_n_to_vref_plus_20kt_flown_indicated_airspeed`. Refused: beside
+`ground_speed_wind` (EV23: that one is for a model flown WITHOUT wind), and for an observed record. A record without
+it is judged as before (the crossing state's speed as an airspeed). The observed baseline still reads the METAR's
+headwind (EV3); reading the field's wind there changes published numbers and waits for the user (W7).
 
 ### EV26 · a jet with no published minimum mass takes its class's median ratio (2026-11-14)
 
@@ -341,14 +359,14 @@ definition (`airframe_refusal`, moved from `traffic_windows.commandable` to `fli
 
 ### EV24 · an observed bracket's height is read from the short final line before it (2026-11-14)
 
-The user, 2026-11-14 (after the read in the open items, "observed threshold crossings sit high"): near the ground
+The user, 2026-11-14 (after the read in `notes/open-items.md`, "observed threshold crossings sit high"): near the ground
 the ADS-B geometric altitude often stops updating — in half to 70 % of the direct brackets the sample past the threshold
 repeats the height of the sample before it, on the 7.62 m lattice — so interpolating the pair read the crossing 5–20 m
 high at KMSY, KSTL and KRDU. A direct bracket's graded altitude is now read at the threshold plane from ONE robust line
 fitted over the samples from 1500 m out up to the bracket's before sample (`final_approach.short_line_threshold_height_m`:
 `fit_projected_segment` with `BRACKET_HEIGHT_WINDOW_M = (−1500, 0)`, at least 5 samples over 300 m). Time, lateral
 offset, speed and heading stay interpolated. The record's marker is `short_line_bracket` with `alt_msl_m` (computed in
-`harvest/observed.py`, runway HAE frame, plus the threshold's MSL elevation); `null` when no line is fittable, and then
+`observed_evaluation/observed.py`, runway HAE frame, plus the threshold's MSL elevation); `null` when no line is fittable, and then
 the vertical component is indeterminate with `arrival.NO_BRACKET_HEIGHT_REASON` in the row's reason.
 
 Measured before the change on every direct bracket of the six airports, beyond ±22 m (and the median against brackets
@@ -378,3 +396,20 @@ uses the same `winds`, refuses a computed record at an airport without a table, 
 the two-tier judge inside training (stage C/D rewards) and every published number are unchanged. Its users: the
 position-only baselines (ts C39) and the base model's landing rate read again (`prior_wind_regrade`, ts R86).
 
+
+### EV27 · a computed record flown in the wind is judged on the indicated airspeed it flew (2026-11-20)
+
+Wind design `docs/wind_air_referenced_words.md` W7. An air-referenced executor flies its words in the airport's wind
+field; its crossing's speed is the ground velocity less the field's wind at the crossing (`landing_judge.FlownWind`,
+`flown_airspeed_mps`, the mirror of the executor's C++ `read_state_in_wind`), converted to the indicated airspeed at the
+crossing's MSL height (`aerodynamic_model.isa.ias_from_tas_mps`). `evaluate_record(…, flown_airspeed_ms=)` judges it
+under `…_flown_indicated_airspeed`; it is refused for an observed record and beside `ground_speed_wind` (EV23).
+
+### EV28 · report v10: the observed crossing in the wind field, each field recorded by its SHA-256 (2026-11-20)
+
+The user, 2026-11-20. `terminal-approach-evaluation-v10`: an observed crossing is judged on its indicated airspeed in
+the airport's wind field (`judge.field_wind`; the field knows no wind: the ground-speed proxy, the row says so), and the
+report's `wind_fields` holds every field the batch was given, `{ICAO: {"schema": "wind-field-v1", "sha256": …}}` — the
+SHA-256 of the file `wind.WindField.load` read (null: a field built in memory, tests only). A rebuilt field shows as
+another sha beside the numbers it moved. v9 reports are not read (`READABLE_REPORT_SCHEMA_VERSIONS`, the user
+2026-11-20): they are made again as v10.

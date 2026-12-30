@@ -21,7 +21,7 @@ moved 2.3e-6 m（容差 1e-6 m，moved 的水平容差另定）；闭环读数�
 | `include/autopilot/numeric.hpp` | torch 对 NaN 的语义：`tmin`、`tmax`、`tclamp`、`tsign`、`tremainder`（CPython 的浮点 `%`）、`wrap180`、`radians`、`degrees`、`all_finite` | 原 `single.py` 开头的辅助函数 |
 | `include/autopilot/frame.hpp` | `read_state`、`relative` | `frame.py`、`lateral.relative` |
 | `include/autopilot/plant.hpp` | `isa_density`、`polar`、`max_thrust_share`、`thrust_range`（机体 fleet / openap）、`Plant`（RK4，三个一阶作动器） | 控制路径的 `rollout_control_endpoints`、`aircraft.openap_performance` |
-| `include/autopilot/laws.hpp` | `Lateral`（含 `word_rate`）、`Vertical`（含 `stop_angle`）、`Speed`（含 `unspecified_ias_mps`） | `lateral.py`、`vertical.py`、`speed.py` 的文档 |
+| `include/autopilot/laws.hpp` | `Lateral`（含 `word_rate`）、`Vertical`（读 `reach/reach.hpp` 的 `solve_angle_deg`）、`Speed`（含 `unspecified_ias_mps`） | `lateral.py`、`vertical.py`、`speed.py` 的文档 |
 | `include/autopilot/inverse.hpp` | 反求（控制律读飞机的作动器，D293）：`decays`、`load_ceiling`、`bank_limit_rad`、`stop_bank_rad`、`bank`、`load`、`thrust_fraction`、`steer` | `inverse.py` 的文档 |
 | `include/autopilot/ends.hpp` | 航班在哪里结束 | `ends.py` |
 | `include/autopilot/flight.hpp` | `Flight`：一架飞机的一个周期、保持（halt）、记录 | 原 `single.SingleExecutor` |
@@ -61,8 +61,10 @@ cmake --build simulation/executor/cpp/build -j
 `ValueError`，错误信息带参数名。例外：`Config.time_constants_s` 和 `WordsNow.issued_step` 是定长元组，长度不对时 pybind11
 报 `TypeError`。B 是航班数，C 是候选跑道数（一个批量里补到最宽的机场，补的行是 NaN）。
 
-### `Config` — 每个执行器一个，所有航班共用
+### `Config` — 每架飞机一个
 
+`Batch` 收一个 Config 列表，每架飞机一个（`../variation.py`：给了种子时，每架飞机的滚转率、转弯率上限、纵向加速度上限和三个
+时间常数是它自己抽到的值；不给种子时每架都是规格值）；一个批量里所有飞机的 `cycle_s` 必须相同（同一个时钟），否则拒绝。
 由 Python 侧用 `ExecutorParams` 和 `Words`/`VocabularySpec` 填写。填写前要先调用 `ExecutorParams.check(spec, step_s)`，
 核心不会再检查这些值。
 
@@ -72,14 +74,14 @@ cmake --build simulation/executor/cpp/build -j
 | `bank_rate_deg_s` | `ExecutorParams.bank_rate_deg_s` | 最大滚转率 p |
 | `time_constants_s` | `ExecutorParams.time_constants_s` | (τ_推力, τ_坡度, τ_载荷) |
 | `bank_error_gain` | `ExecutorParams.bank_error_gain` | 坡度上限 ≤ 增益 × 航向误差；0 = 不限（D215） |
-| `heading_lead_s` / `angle_lead_s` / `speed_lead_s` | `VocabularySpec` | 三列的提前量 L、L_γ、L_v |
-| `climb_angle_centre_deg` | `VocabularySpec` | 爬升词的角度 |
+| `step_s` | 句子的行间隔 Δ | 目标在说出后一个 Δ 到期（航向、高度、速度三列） |
+| `descent_angle_max_deg` / `climb_angle_max_deg` | `VocabularySpec` | 高度律解路径角的范围（地面参照，规格满值） |
 | `lined_up_deg` | `VocabularySpec` | 穿越时算作对正的角度（`ends`） |
-| `angle_climb` / `n_descent` | `Words` | 爬升类的编号；下降类数（下降类为 1..n_descent，平飞为 `ANGLE_LEVEL` = 0） |
+| `air_frame` | `ExecutorParams.words_frame == "air"` | 航向和速度词以空气为参照，按风场飞行 |
 
-`time_limit_s`、`reserve_s`、`step_s` 不放在 `Config` 里：前两个按航班或按执行器给出，`step_s` 只在 Python 侧检查时用到。
+`time_limit_s`、`reserve_s` 不放在 `Config` 里：按航班或按执行器给出。
 
-### `Batch(config, *, ...)` — 每架航班一行
+### `Batch(configs, *, ...)` — 每架航班一行
 
 | 参数 | 形状 / dtype | 来源 | 含义 |
 |---|---|---|---|
@@ -105,7 +107,7 @@ cmake --build simulation/executor/cpp/build -j
 | `now()` | — | dict，`Kinematics` 的字段名，每个 [B] f64 | `Executor.now` |
 | `states()` | — | [B, 7] f64 | `Executor.state` |
 | `own_cycle()` / `done()` / `halted()` | — | [B] i64 / bool / bool | 同名 |
-| `done_cycle()` / `time_limit_s()` / `level_captured()` | — | [B] i64 / f64 / bool | 结束的自身周期（没结束：`cycles − 1 − start`）/ 此刻的时间限 / 纵向律是否已捕获高度 |
+| `done_cycle()` / `time_limit_s()` | — | [B] i64 / f64 | 结束的自身周期（没结束：`cycles − 1 − start`）/ 此刻的时间限 |
 | `count` / `cycles` / `len()` | — | int | 已飞的批量周期数 / 排好的批量周期数 / B |
 | `halt(flights)` | [B] bool | — | `Executor.halt` |
 | `extend_time_limit(seconds)` | [B] f64 | — | `Executor.extend_time_limit` |
@@ -117,7 +119,7 @@ cmake --build simulation/executor/cpp/build -j
 
 ### `WordsBatch(*, ...)` / `WordsNow(*, ...)` — 一个周期生效的词
 
-`WordsBatch` 每个字段是 [B] 数组（`issued_step` 是 [B, 5]）；`WordsNow` 是单架航班，每个字段是标量（`issued_step` 是 5 个整数）。
+`WordsBatch` 每个字段是 [B] 数组（`issued_step` 是 [B, 4]）；`WordsNow` 是单架航班，每个字段是标量（`issued_step` 是 4 个整数）。
 字段与 `sentence.WordsNow` 一致。C++ 收到的是已经解码的值，句子查表（`Sentences.at` / `Spoken.at`）留在 Python 侧。
 
 | 字段 | dtype | 含义 |
@@ -125,13 +127,10 @@ cmake --build simulation/executor/cpp/build -j
 | `runway` | i64 | 生效跑道 R，`runways` 里的下标 |
 | `go_around` | bool | 复飞状态 G |
 | `heading_rel_deg` | f64 | 航向词：相对 R 航道的航迹，(−180, 180] |
-| `level_m` | f64 | 高度词：机场标高 E 以上的高度 T（"不改平"时为 NaN） |
-| `no_level_off` | bool | 高度词"不改平" |
-| `angle_class` | i64 | 角度列的类：`ANGLE_LEVEL`、1..n_descent 或 `angle_climb` |
-| `angle_deg` | f64 | 该类的名义路径角，下降为正（平飞为 0） |
-| `speed_mps` | f64 | 地速目标（"未指定"时为 NaN） |
-| `unspecified` | bool | 速度词"未指定" |
-| `issued_step` | i64 [5] | 每列生效的词是在哪一步说出的；按 `COLUMN_RUNWAY`、`HEADING`、`ALTITUDE`、`ANGLE`、`SPEED` 排列 |
+| `level_m` | f64 | 高度目标：机场标高 E 以上的确切高度 T（类和带内位置） |
+| `level_tolerance_m` | f64 | T 所在类的容差（复飞爬升的判据） |
+| `speed_mps` | f64 | 速度目标：地速，空气参照时为指示空速 |
+| `issued_step` | i64 [4] | 每列生效的词是在哪一步说出的；按 `COLUMN_RUNWAY`、`HEADING`、`ALTITUDE`、`SPEED` 排列 |
 
 ### `Single(config, *, ...)` — 一架航班
 

@@ -9,14 +9,14 @@ import math
 import numpy as np
 import pytest
 
-import ts_transformer.data.channels as ch
+import flight_series.channels as ch
 import aerodynamic_model.coordinate_frames as frames
-import ts_transformer.data.series as series_module
+import flight_series.series as series_module
 from aerodynamic_model.common import GeodeticState
-from ts_transformer.data.series import build_series
-from ts_transformer.data.series_settings import SeriesSettings
+from flight_series.series import build_series
+from flight_series.series_settings import SeriesSettings
 from ts_transformer.outputs.dynamics.context import rollout_context
-from ts_transformer.data.synthetic import synthetic_arrivals
+from ts_transformer.tests.support_synthetic import synthetic_arrivals
 from ts_transformer.tests.support_prediction import series as _series
 
 AIRPORT, RUNWAY = "KRDU", "05L"

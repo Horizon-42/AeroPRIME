@@ -62,9 +62,9 @@ from aeroviz_backend import paths
 from aeroviz_backend.http_errors import NotFound, Refused
 from data_roots import HARVEST_ROOT, HELD_OUT_HARVEST_ROOT, PUBLISHED_AIRPORTS_ROOT
 from aircraft.identity import get_default_identity_resolver
-from flight_scenarios.identity import flight_key
+from trajectory_data_process.identity import flight_key
 from flight_scenarios.scenario import airframe_refusal
-from generate_czml import build_czml
+from publishing.generate_czml import build_czml
 from trajectory_data_process.harvest.arrivals import (
     arrival_manifest_path,
     load_arrival_flights,
@@ -444,7 +444,6 @@ def _require_airport(value: str) -> str:
 def _evaluation_summary(payload: dict[str, Any]) -> dict[str, Any] | None:
     total = payload.get("total")
     counts = payload.get("verdict_counts")
-    observed = payload.get("observed")
     lateral = payload.get("lateral_m")
     vertical = payload.get("vertical_m")
     if not _non_negative_int(total) or not isinstance(counts, dict):
@@ -452,11 +451,6 @@ def _evaluation_summary(payload: dict[str, Any]) -> dict[str, Any] | None:
     if not all(
         _non_negative_int(counts.get(key))
         for key in ("pass", "fail", "indeterminate")
-    ):
-        return None
-    if observed is not None and (
-        not isinstance(observed, dict)
-        or not _finite_number(observed.get("event_estimated_rate"))
     ):
         return None
     if lateral is not None and (
@@ -470,7 +464,6 @@ def _evaluation_summary(payload: dict[str, Any]) -> dict[str, Any] | None:
     return {
         "total": total,
         "verdict_counts": counts,
-        "observed": observed,
         "lateral_m": lateral,
         "vertical_m": vertical,
     }

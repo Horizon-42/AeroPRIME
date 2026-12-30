@@ -15,7 +15,7 @@ import numpy as np
 import torch
 
 from traffic_scene.grid import interval_rows
-from judge.landing import TIMEOUT
+from landing_judge import TIMEOUT, FlownWind
 from ts_transformer.autopilot.start import start
 from ts_transformer.campaign import training_flights
 from ts_transformer.campaign.free_generation import FREE_GENERATION_SCHEMA, Stored
@@ -24,6 +24,7 @@ from ts_transformer.campaign.training_sets import (
 )
 from labeller import training_files as stage_a_files
 from vocabulary.airport import AirportGeometry
+from vocabulary.masks.contracts import readout_contract
 from labeller.artefact import STATE_COLUMNS, ClosedLoopSentence, load_signals
 from vocabulary.grammar import column_words
 from vocabulary.signals import FlightSignals
@@ -49,9 +50,10 @@ def blocked_payload(blocked: Mapping[int, np.ndarray], candidates: int, words: W
     return out
 
 
-def step_words(loop: Any, said: Sequence[np.ndarray]) -> list[list[np.ndarray]]:
-    """Each flight of ``loop`` (`autopilot.start.Loop`, from its first predicted step) told its own words ``said`` one
-    instruction step at a time, as free generation told them (`prior_free_generation.speak_and_fly`): a done flight is
+def step_words(loop: Any, said: Sequence[np.ndarray], positions: Sequence[np.ndarray]) -> list[list[np.ndarray]]:
+    """Each flight of ``loop`` (`autopilot.start.Loop`, from its first predicted step) told its own words ``said`` at
+    their positions ``positions`` (each [M, 4], NaN none: `free_generation.Stored.positions`) one instruction step at a
+    time, as free generation told them (`prior_free_generation.speak_and_fly`): a done flight is
     halted and told "unchanged" from then on; a flight must be done at its last word row, or it is refused. Each
     flight's flown 2 s rows, from its first predicted step's state, to the end of the row it was done in."""
     count = len(said)
@@ -60,7 +62,8 @@ def step_words(loop: Any, said: Sequence[np.ndarray]) -> list[list[np.ndarray]]:
     while alive.any():
         # a flight still flying has a word for this row: one not done at its last word was refused there (below)
         row = np.stack([said[b][t] if t < len(said[b]) else np.full(len(COLUMNS), UNCHANGED) for b in range(count)])
-        rows, done = loop.step(row)
+        at = np.stack([positions[b][t] if t < len(said[b]) else np.full(len(COLUMNS), np.nan) for b in range(count)])
+        rows, done = loop.step(row, at)
         for b in np.flatnonzero(alive):
             flown[b] += list(rows[b])
         wrong = [b for b in np.flatnonzero(alive) if done[b] != (t == len(said[b]) - 1)]
@@ -100,7 +103,7 @@ def fly_again(instructions: Path, executor: Path, split: str, interval_s: float,
     by_index = {s.index: s for s in stored}
     every = interval_rows(interval_s, words.spec.step_s)
     first = sentences[order[0]].rows.start
-    flown = step_words(loop, [by_index[i].words for i in order])
+    flown = step_words(loop, [by_index[i].words for i in order], [by_index[i].positions for i in order])
     ended = np.ceil((loop.executor.done_cycle.cpu().numpy() + 1) / loop.row_cycles).astype(int)
     executed = loop.executor.flown()
     aero = loop.executor.inputs.aero_params.cpu().numpy()
@@ -121,10 +124,12 @@ def fly_again(instructions: Path, executor: Path, split: str, interval_s: float,
                              f"{item.row['outcome']} ({item.row['timed_out']}, {item.row['go_arounds']})")
         # the flight to its outcome on the 2 s rows from the first predicted step, as stage A's Training set draws a
         # replay; its track unrounded: the live segment is checked against it within the executor's bound
-        block = flown_sentence(executed, b, geometry, signals[index], item.words, interval_s, aero[b], words,
+        block = flown_sentence(executed, b, geometry, signals[index], item.words,
+                               item.positions, interval_s, aero[b], words,
                                outcome=outcome.outcome, end_cycle=outcome.end_row,
                                last_cycle=training_flights.last_state_cycle(outcome.outcome, outcome.end_row),
-                               crossing=training_flights.crossing_payload(outcome, executed, b, geometry))
+                               crossing=training_flights.crossing_payload(outcome, executed, b, geometry),
+                               flown_wind=FlownWind.of(loop.winds, b))
         out[index] = {
             "sample": item.sample, "rows": len(item.words), "words": item.words.astype(int).tolist(),
             "events": events(item.words, None, geometry, words),
@@ -187,7 +192,7 @@ def model_block(readout: dict[str, Any], prior_dir: str, settings: dict[str, Any
     return {"prior": prior_dir, "run": readout["prior_run"], "checkpointSha256": readout["checkpoint_sha256"],
             "selection": readout["selection"], "rowIntervalS": float(readout["row_interval_s"]),
             "temperature": readout["temperature"], "mostGoArounds": readout["most_go_arounds"],
-            "procedureMasks": readout["procedure_masks"], "settings": settings}
+            "procedureMasks": readout_contract(readout).name, "settings": settings}
 
 
 def source_block(readout_dir: str, readout: dict[str, Any], words: Words, opened: dict[str, Any], git: dict[str, Any],

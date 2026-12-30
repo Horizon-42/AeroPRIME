@@ -19,7 +19,7 @@ outcome once it is decided; the aircraft is then rolled no further and leaves ev
 recorded aircraft leaves at its last row before the threshold. One that reaches its limit leaves after its last row.
 
 **The outcome while rolling** (`Ends`, the read's ``ended``): after each rolled step the position-only judge
-(`baseline_judge.judge_track`, the window judge's landing judge on the states it derives) reads the rows from two rows
+(`track_judge.judge_track`, the window judge's landing judge on the states it derives) reads the rows from two rows
 before the first row not yet decided, with the two rows before them (a velocity is a central difference of the
 positions, a load factor one of the velocities: two rows on each side give a row the states and load factors of the
 whole track), its clock moved to the first row read. An event at a row before the last is decided: its states, and the
@@ -40,11 +40,11 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from judge.landing import TIMEOUT
+from landing_judge import TIMEOUT
 from traffic_windows.recorded import Recorded
+from track_judge import Judged, judge_track
 from ts_transformer.baselines.config import BaselineConfig
 from ts_transformer.baselines.frame import decode, encode
-from ts_transformer.campaign.baseline_judge import Judged, judge_track
 from vocabulary.spec import VocabularySpec
 
 from evaluation.windows.flights import Flyer, Landing, RunwayFields, WindowFlight

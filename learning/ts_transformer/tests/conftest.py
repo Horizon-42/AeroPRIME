@@ -19,3 +19,10 @@ if str(_REPO_ROOT) not in sys.path:
 import import_roots  # noqa: E402
 
 import_roots.install()
+
+
+from ts_transformer.tests.support import (  # noqa: E402,F401
+    test_airports_have_no_terrain,
+    test_contracts_are_named,
+    test_airports_have_synthetic_finals,
+)

@@ -112,25 +112,16 @@ def test_an_optimized_aircraft_lands_by_the_evaluations_verdict():
         optimizer_job.landing(untyped, contexts)
 
 
-def test_the_thread_pools_a_job_pins_are_the_batchs():
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "optimization"))
-    from scenario_batch import SOLVER_THREAD_ENV
-    from aeroviz_backend.solve import optimizer_jobs
-
-    assert optimizer_jobs.SOLVER_THREAD_ENV == SOLVER_THREAD_ENV
-
-
 def _flown(monkeypatch, out, mode, starts, settings, *, scenarios=None):
     """The solves a job asks for, stopped where they are called (each one's scenario, traffic and solve options), and
     the scenarios' own start: a spec of ``mode`` whose commanded aircraft start where ``starts`` say (None: taken over)
-    and whose window (`traffic.layer_window.OptimizerWindow`, its JSON form stubbed) has ``scenarios`` commanded
+    and whose window (`optimization.traffic.layer_window.OptimizerWindow`, its JSON form stubbed) has ``scenarios`` commanded
     scenarios (default: one an aircraft)."""
     import dataclasses
     from types import SimpleNamespace
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "optimization"))
-    import traffic.layer_window
-    import traffic.loop
+    import optimization.traffic.layer_window
+    import optimization.traffic.loop
     from aerodynamic_model.common import GeodeticState
 
     @dataclasses.dataclass(frozen=True)
@@ -142,7 +133,7 @@ def _flown(monkeypatch, out, mode, starts, settings, *, scenarios=None):
     count = len(starts) if scenarios is None else scenarios
     window = SimpleNamespace(scenarios=tuple(Scenario({"flight_key": f"A{k}_23R_a_20260508T121000Z"}, own)
                                              for k in range(count)), traffic="the window's traffic", scene_keys={})
-    monkeypatch.setattr(traffic.layer_window.OptimizerWindow, "from_json", classmethod(lambda _cls, _data: window))
+    monkeypatch.setattr(optimization.traffic.layer_window.OptimizerWindow, "from_json", classmethod(lambda _cls, _data: window))
     asked = []
 
     class Stop(Exception):
@@ -152,7 +143,7 @@ def _flown(monkeypatch, out, mode, starts, settings, *, scenarios=None):
         asked.append((scenario, traffic_, solve_options))
         raise Stop
 
-    monkeypatch.setattr(traffic.loop, "fly_in_traffic", fly_in_traffic)
+    monkeypatch.setattr(optimization.traffic.loop, "fly_in_traffic", fly_in_traffic)
     t0 = 1778241620.0                                              # 2026-05-08T12:00:20Z, a select day
     spec = {"airport": "KRDU", "mode": mode, "anchor": "KRDU:A0_23R_a_20260508T121000Z", "spanS": 600.0,
             "t0Utc": t0, "step0Utc": t0 - 16.0, "settings": settings, "window": {"stubbed": True},

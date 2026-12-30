@@ -1,6 +1,6 @@
 # geokit — shared geodesy / units
 
-Pure geodesy + unit constants, imported by every lane. The single source for every length/angle conversion in the
+Geodesy + unit constants, imported by every lane. The single source for every length/angle conversion in the
 repo — never redefine one downstream. The unit helpers are `kt_to_ms`, `ms_to_kt`, `nm_to_m`; every other factor is a
 constant in `geokit.constants` (`FT_M`, `FT_MIN_MS`, …). The helpers no caller used were deleted 2026-11-15.
 
@@ -14,6 +14,8 @@ constant in `geokit.constants` (`FT_M`, `FT_MIN_MS`, …). The helpers no caller
   mirror is generated (`apps/frontend/src/generated/geoConstants.json`). The `hermiteSimpsonNormalizedFullTransport`
   scheme's decision state IS these threshold-anchored NE metres — an exact affine change of variables; the defect
   still evaluates the exact geodetic RHS (only the `localEnu` scheme family approximates dynamics in a flat frame).
-- `geokit.wgs84_curvature_radii` is the **numeric** single source for the tangent scales (`R_M+h`, `(R_N+h)·cosφ`);
-  the casadi RHS in `simulation/aerodynamic_model` and its mirror comment are the symbolic twin. The
+- **`geokit.ecef`** (numpy, the user 2026-11-20, architecture review 3.2): `ecef_m`, `local_enu_rotation` and
+  `curvature_radii` on arrays, the one numeric form of each; the rest of geokit stays plain `math`.
+- `geokit.wgs84_curvature_radii` is the **numeric** single source for the tangent scales (`R_M+h`, `(R_N+h)·cosφ`;
+  `geokit.ecef.curvature_radii` is its numpy twin for arrays); the casadi RHS in `simulation/aerodynamic_model` and its mirror comment are the symbolic twin. The
   velocity/chart-derivative seam that depends on it: `data_pipe/flight_scenarios/CLAUDE.md`.

@@ -47,9 +47,8 @@ RowJudge::RowJudge(SeparationRules rules, Own own, std::vector<double> final, st
       words_(std::move(words)),
       words_of_bits_((partners_.count * partners_.times + 63) / 64),
       speeds_(words_.speed_mps.size()),
-      angles_(words_.slope.size()),
       lateral_(words_.track_deg.size() * speeds_),
-      vertical_(words_.level_m.size() * angles_ * speeds_),
+      vertical_(words_.level_m.size() * speeds_),
       any_partner_(partners_.count > 0) {}
 
 // ---- `established_at` (`vocabulary/established.py`) at one point of the runway in force: the track within the angle
@@ -94,7 +93,7 @@ Partners Scene::predict(const PartnersNow& now) const {
         bool present_before = true;
         for (std::size_t k = 0; k < times; ++k) {
             const std::size_t at = j * times + k;
-            const double run = ramp_distance(times_s[k], speed0, target, accel_mps2);
+            const double run = ramp_distance(times_s[k], speed0, target, now.accel_mps2[j]);
             p.e_m[at] = now.e_m[j] + run * std::sin(track);
             p.n_m[at] = now.n_m[j] + run * std::cos(track);
             p.height_m[at] = now.height_m[j] + now.vertical_mps[j] * times_s[k];
@@ -115,7 +114,7 @@ Partners Scene::predict(const PartnersNow& now) const {
 }
 
 Partners Partners::take(const std::vector<std::size_t>& index) const {
-    if (!required_m.empty() || !wake_m.empty() || !between.empty())
+    if (!required_m.empty() || !wake_m.empty() || !between.empty() || !timed.empty())
         throw std::logic_error("a prediction is taken before its rules are filled");
     Partners p;
     p.count = index.size();
@@ -143,7 +142,8 @@ Partners Partners::take(const std::vector<std::size_t>& index) const {
 }
 
 Partners Partners::kept(const std::vector<std::size_t>& index) const {
-    if (required_m.size() != 8 * count || wake_m.size() != count || between.size() != count)
+    if (required_m.size() != 8 * count || wake_m.size() != count || between.size() != count * count ||
+        timed.size() != count || timed_required_m.size() != 2 * count * times || over_lost.size() != count * times)
         throw std::logic_error("partners are kept after their rules are filled");
     Partners p;
     p.count = index.size();
@@ -163,10 +163,18 @@ Partners Partners::kept(const std::vector<std::size_t>& index) const {
     rows(crossed, p.crossed, times);
     rows(threshold_m, p.threshold_m, 1);
     rows(wake_m, p.wake_m, 1);
-    rows(between, p.between, 1);
+    for (const std::size_t j : index)               // the leaders' rows and the partners' columns kept
+        for (const std::size_t m : index) p.between.push_back(between[j * count + m]);
     rows(required_m, p.required_m, 8);
     rows(heights_count, p.heights_count, 8);
     rows(answered, p.answered, 8);
+    rows(timed, p.timed, 1);
+    rows(timed_required_m, p.timed_required_m, 2 * times);
+    rows(timed_heights, p.timed_heights, 2 * times);
+    rows(timed_answered, p.timed_answered, 2 * times);
+    rows(timed_before, p.timed_before, 2 * times);
+    rows(over_lost, p.over_lost, times);
+    p.as_judged = as_judged;
     return p;
 }
 
@@ -176,8 +184,8 @@ bool Scene::established(std::int64_t runway, double e_m, double n_m, double trac
 }
 
 // ---- one row's judge: the targets of the words for this aircraft. "Unchanged" (index 0) is the word in force; a
-// heading class's track is the runway's course plus its angle; a speed without a target (NaN: "unspecified" without a
-// published speed) is the present ground speed held.
+// heading class's track is the runway's course plus its angle; "unchanged" before the first row (no speed word in force
+// yet: NaN; the first row says one, rule 1) is the present speed held.
 RowJudge RowJudge::of(std::shared_ptr<const Scene> shared, const OwnRow& own, Partners partners) {
     const Scene& scene = *shared;
     const RunwayFrame& frame = scene.runways.at(static_cast<std::size_t>(own.runway));
@@ -187,30 +195,57 @@ RowJudge RowJudge::of(std::shared_ptr<const Scene> shared, const OwnRow& own, Pa
     };
     for (double& track : words.track_deg) track = remainder_like_numpy(frame.course_deg + track, 360.0);
     in_force(words.track_deg, own.heading, "heading");
-    words.speed_mps.at(table_index(scene.speed_unspecified, words.speed_mps.size(), "speed")) = own.unspecified_mps;
+    // Under air a heading class is a compass heading (the same numbers) and a speed word an indicated airspeed: flown
+    // as the true airspeed at the present height (`OwnAir::tas_per_ias`).
+    if (own.air)
+        for (std::size_t i = 1; i < words.speed_mps.size(); ++i) words.speed_mps[i] *= own.air->tas_per_ias;
     in_force(words.speed_mps, own.speed, "speed");
+    // the velocity the words are flown from: the ground velocity, or under air the air velocity (the ground velocity
+    // less the wind)
+    const double track0 = own.track_deg * DEG;
+    const double air_e = own.ground_speed_mps * std::sin(track0) - (own.air ? own.air->wind_e_mps : 0.0);
+    const double air_n = own.ground_speed_mps * std::cos(track0) - (own.air ? own.air->wind_n_mps : 0.0);
+    const double flown_mps = own.air ? std::hypot(air_e, air_n) : own.ground_speed_mps;
     for (double& speed : words.speed_mps)
-        if (!std::isfinite(speed)) speed = own.ground_speed_mps;
+        if (!std::isfinite(speed)) speed = flown_mps;
     in_force(words.level_m, own.altitude, "altitude");
-    in_force(words.slope, own.angle, "angle");
-    const Own o{own.e_m,           own.n_m,         own.height_m,           own.track_deg,
-                own.ground_speed_mps, scene.accel_mps2, scene.turn_rate_deg_s, scene.elevation_m,
-                frame.course_deg,  frame.threshold_clock_m, own.go_around};
+    // The largest turn rate at the present speed (the ground speed; under air the true airspeed): the bank's limit,
+    // g tan(phi_max) / V, where there is one.
+    const double turn_rate = own.bank_turn_deg_m_s2 > 0.0
+                                 ? minimum(own.turn_rate_deg_s, own.bank_turn_deg_m_s2 / flown_mps)
+                                 : own.turn_rate_deg_s;
+    Own o{own.e_m,           own.n_m,         own.height_m,           own.track_deg,
+          own.ground_speed_mps, own.accel_mps2, turn_rate, scene.elevation_m,
+          frame.course_deg,  frame.threshold_clock_m, own.go_around};
+    if (own.air) {
+        o.air = true;
+        o.airspeed_mps = flown_mps;
+        o.wind_e_mps = own.air->wind_e_mps;
+        o.wind_n_mps = own.air->wind_n_mps;
+        o.heading_deg = std::atan2(air_e, air_n) / DEG;   // the direction of the air velocity
+    }
     // The reach: under any words the aircraft is at most v_max · t from where it is now at
     // time t (its ground speed never passes the larger of the present one and the words' targets). A partner that,
     // at every judged time it is present, is at least its largest answered minimum plus that distance (and 1 m)
     // away can lose no separation the row answers for under any words: it is left out. A partner the wake rule reads
     // (a wake minimum behind it, or one that can stand between) is kept. The masks are the same; the work less.
     const bool any_partner = partners.count > 0;
-    double fastest = own.ground_speed_mps;
+    // (under air: the larger of the present true airspeed and the targets, plus the wind's speed — the ground speed
+    // never passes it)
+    double fastest = flown_mps;
     for (const double speed : words.speed_mps) fastest = maximum(fastest, speed);
+    if (own.air) fastest += std::hypot(o.wind_e_mps, o.wind_n_mps);
     std::vector<std::size_t> near;
-    const std::size_t times = partners.times;
-    for (std::size_t j = 0; j < partners.count; ++j) {
+    const std::size_t times = partners.times, count = partners.count;
+    for (std::size_t j = 0; j < count; ++j) {
         double required = -1.0;
         for (std::size_t r = 0; r < 8; ++r)
             if (partners.answered[j * 8 + r]) required = maximum(required, partners.required_m[j * 8 + r]);
-        bool keep = partners.between[j] || !std::isnan(partners.wake_m[j]) || !std::isfinite(required);
+        // a leader with a wake minimum, a partner that can stand between such a leader and the commanded aircraft, and a
+        // departure (its rules by time: a minimum on the commanded aircraft's place, the threshold rules) are kept
+        bool keep = partners.timed[j] || !std::isnan(partners.wake_m[j]) || !std::isfinite(required);
+        for (std::size_t l = 0; !keep && l < count; ++l)
+            keep = !std::isnan(partners.wake_m[l]) && partners.between[l * count + j];
         for (std::size_t k = 0; !keep && required >= 0.0 && k < times; ++k) {
             const std::size_t at = j * times + k;
             if (!partners.present[at]) continue;
@@ -222,7 +257,9 @@ RowJudge RowJudge::of(std::shared_ptr<const Scene> shared, const OwnRow& own, Pa
     RowJudge judge(scene.rules, o, frame.final, scene.times_s,
                    near.size() == partners.count ? std::move(partners) : partners.kept(near), std::move(words));
     judge.any_partner_ = any_partner;
-    judge.grammar_ = InForce{false, own.in_force_runway, own.in_force_go_around, own.altitude, own.angle};
+    judge.grammar_ = InForce{false, own.in_force_runway, own.in_force_go_around, own.heading, own.altitude,
+                             own.speed, own.heading_runway};
+    judge.reach_ = Reach{own.reach_lower_m, own.reach_upper_m, own.reach_angle_lowest_deg, own.reach_angle_steepest_deg};
     // the order of restriction: speed first for an aircraft established on its final now, out of a go-around
     judge.speed_first_ = !own.go_around && scene.established(own.runway, own.e_m, own.n_m, own.track_deg);
     judge.scene_ = std::move(shared);
@@ -242,18 +279,23 @@ RowJudge RowJudge::of(std::shared_ptr<const Scene> shared, const OwnRow& own, Pa
 //   b ≠ 0:  ∫ (v + q u) sin(θ + b u) du = −[(v + qL) cos θ₁ − v cos θ] / b + q (sin θ₁ − sin θ) / b²
 //           ∫ (v + q u) cos(θ + b u) du =  [(v + qL) sin θ₁ − v sin θ] / b + q (cos θ₁ − cos θ) / b²,  θ₁ = θ + bL
 //   b = 0:  sin θ · (vL + qL²/2) and cos θ · (vL + qL²/2).
-// b is 0 or ±ω (3.5°/s for the formal spec), never small, so the division by b² loses nothing.
+// b is 0 or ±ω (a few °/s: the turn rate, or the bank's at the speed), never small, so the division by b² loses nothing.
+// Under an air-referenced vocabulary (`Own::air`) the same integral is the air's: the heading turns from heading₀ and
+// the true airspeed moves from its present value, and the wind, held over the horizon, adds (w_e t, w_n t); the track
+// at t is the ground velocity's direction.
 RowJudge::Path RowJudge::path(std::int64_t heading, std::int64_t speed) const {
     const std::size_t h = table_index(heading, words_.track_deg.size(), "heading");
     const std::size_t s = table_index(speed, speeds_, "speed");
     const double rate = own_.turn_rate_deg_s;
-    const double turn = wrap180(words_.track_deg[h] - own_.track_deg);
+    const double direction0 = own_.air ? own_.heading_deg : own_.track_deg;
+    const double turn = wrap180(words_.track_deg[h] - direction0);
     const double side = sign(turn), size = std::abs(turn);
     const double turn_end_s = size / rate;
-    const double target = words_.speed_mps[s], speed0 = own_.ground_speed_mps, accel = own_.accel_mps2;
+    const double target = words_.speed_mps[s], accel = own_.accel_mps2;
+    const double speed0 = own_.air ? own_.airspeed_mps : own_.ground_speed_mps;
     const double ramp_end_s = std::abs(target - speed0) / accel;
     const double change = sign(target - speed0) * accel;
-    auto track_at = [&](double t) { return own_.track_deg + side * minimum(rate * t, size); };
+    auto track_at = [&](double t) { return direction0 + side * minimum(rate * t, size); };
     auto speed_at = [&](double t) { return t < ramp_end_s ? speed0 + change * t : target; };
 
     // Move the position from `from` to `to`, two times between which neither the turn nor the change of speed ends.
@@ -293,9 +335,14 @@ RowJudge::Path RowJudge::path(std::int64_t heading, std::int64_t speed) const {
         }
         advance(at, t);
         at = t;
-        out.e_m[k] = e;
-        out.n_m[k] = n;
-        out.track_deg[k] = track_at(t);
+        out.e_m[k] = e + own_.wind_e_mps * t;   // the wind is 0 under ground
+        out.n_m[k] = n + own_.wind_n_mps * t;
+        if (own_.air) {
+            const double theta = track_at(t) * DEG, v = speed_at(t);
+            out.track_deg[k] = std::atan2(v * std::sin(theta) + own_.wind_e_mps, v * std::cos(theta) + own_.wind_n_mps) / DEG;
+        } else {
+            out.track_deg[k] = track_at(t);
+        }
     }
     return out;
 }
@@ -325,21 +372,40 @@ const RowJudge::Lateral& RowJudge::lateral(std::int64_t heading, std::int64_t sp
         mine[k] = !own_.go_around && established_at(f, own_.course_deg, rules_, e[k], n[k], way.track_deg[k]);
     }
 
-    // Each partner at each time: which of its eight rules binds (own established, its established, own ahead; a NaN
-    // position on the clock is not ahead), whether the pair is closer than that rule's minimum and answered for, and
-    // whether the heights count there.
+    // Each partner at each time: which rule binds — of its eight cases (own established, its established, own ahead;
+    // a NaN position on the clock is not ahead), or a departure's by the time and own established — whether the pair
+    // is closer than that rule's minimum (or, on M3, the commanded aircraft closer to its threshold) and answered for,
+    // and whether the heights count there.
+    // Under rule 104 only the times before the commanded aircraft's crossing (`Partners::as_judged`).
+    const std::size_t over = crossing(along), judged = partners_.as_judged ? over : times;
     Lateral answer;
     answer.close.assign(words_of_bits_, 0);
-    for (std::size_t k = 0; k < times; ++k) {
+    for (std::size_t k = 0; k < judged; ++k) {
         for (std::size_t j = 0; j < count; ++j) {
             const std::size_t at = j * times + k;
             if (!partners_.present[at]) continue;
-            const std::size_t index = 4 * mine[k] + 2 * partners_.established[at] + (along[k] >= partners_.along_m[at]);
-            const std::size_t rule = j * 8 + index;
-            if (!partners_.answered[rule]) continue;
+            double required;
+            bool heights;
+            if (partners_.timed[j]) {
+                const std::size_t rule = 2 * at + mine[k];
+                if (!partners_.timed_answered[rule]) continue;
+                required = partners_.timed_required_m[rule];
+                if (partners_.timed_before[rule]) {         // M3: the commanded aircraft's distance before its threshold
+                    if (own_.threshold_clock_m - along[k] < required) answer.flat = true;
+                    continue;
+                }
+                heights = partners_.timed_heights[rule];
+            } else {
+                const std::size_t index = 4 * mine[k] + 2 * partners_.established[at] +
+                                          (along[k] >= partners_.along_m[at]);
+                const std::size_t rule = j * 8 + index;
+                if (!partners_.answered[rule]) continue;
+                required = partners_.required_m[rule];
+                heights = partners_.heights_count[rule];
+            }
             const double distance = std::hypot(partners_.e_m[at] - e[k], partners_.n_m[at] - n[k]);
-            if (!(distance < partners_.required_m[rule])) continue;
-            if (partners_.heights_count[rule]) {
+            if (!(distance < required)) continue;
+            if (heights) {
                 const std::size_t bit = k * count + j;  // time major, as the vertical answer
                 answer.close[bit / 64] |= 1ull << (bit % 64);
             } else {
@@ -347,25 +413,47 @@ const RowJudge::Lateral& RowJudge::lateral(std::int64_t heading, std::int64_t sp
             }
         }
     }
-    answer.flat = answer.flat || wake_lost(along, mine);
+    answer.flat = answer.flat || wake_lost(along, mine, judged) || over_lost(over);
     slot.emplace(std::move(answer));
     return *slot;
 }
 
-// ---- `RowCheck._wake_lost`: at the first time after a partner crosses its threshold, the commanded aircraft,
-// established on a runway separated as one and with no established partner between, is closer than the wake minimum
-// behind that threshold on the approach clock.
-bool RowJudge::wake_lost(const std::vector<double>& along, const std::vector<std::uint8_t>& mine) const {
+// ---- The commanded aircraft's crossing: the first judged time its path is past its threshold (before it now, out of a
+// go-around), the number of times without one.
+std::size_t RowJudge::crossing(const std::vector<double>& along) const {
+    const std::size_t times = partners_.times;
+    if (own_.go_around || !(course_frame(final_.data(), own_.e_m, own_.n_m).before_m > 0.0)) return times;
+    for (std::size_t k = 0; k < times; ++k)
+        if (!(own_.threshold_clock_m - along[k] > 0.0)) return k;
+    return times;
+}
+
+// ---- J14, J15 (`Partners::over_lost`): at the crossing ``over``, against each departure present then.
+bool RowJudge::over_lost(std::size_t over) const {
+    const std::size_t times = partners_.times, count = partners_.count;
+    if (over >= times) return false;
+    for (std::size_t j = 0; j < count; ++j)
+        if (partners_.timed[j] && partners_.present[j * times + over] && partners_.over_lost[j * times + over])
+            return true;
+    return false;
+}
+
+// ---- J13 (`RowCheck._wake_lost`): at the first time after a partner crosses its threshold, the commanded aircraft,
+// established on a runway separated as one with the partner's and with no established partner between (one on a
+// runway separated as one with the LEADER's, judge_rules.md §2.1), is closer than the wake minimum behind that
+// threshold on the approach clock.
+bool RowJudge::wake_lost(const std::vector<double>& along, const std::vector<std::uint8_t>& mine,
+                         std::size_t judged) const {
     const std::size_t times = partners_.times, count = partners_.count;
     for (std::size_t j = 0; j < count; ++j) {
         if (std::isnan(partners_.wake_m[j])) continue;   // no wake minimum behind it for this aircraft
         const double threshold = partners_.threshold_m[j];
-        for (std::size_t k = 0; k < times; ++k) {
+        for (std::size_t k = 0; k < judged; ++k) {
             if (!partners_.crossed[j * times + k]) continue;
             bool short_ = mine[k] && along[k] < threshold && threshold - along[k] < partners_.wake_m[j];
             for (std::size_t m = 0; short_ && m < count; ++m) {
                 const std::size_t at = m * times + k;
-                if (m != j && partners_.present[at] && partners_.established[at] && partners_.between[m] &&
+                if (m != j && partners_.present[at] && partners_.established[at] && partners_.between[j * count + m] &&
                     partners_.along_m[at] < threshold && along[k] < partners_.along_m[at])
                     short_ = false;                            // a partner between: not the next behind
             }
@@ -375,27 +463,20 @@ bool RowJudge::wake_lost(const std::vector<double>& along, const std::vector<std
     return false;
 }
 
-// ---- `RowCheck._judge_vertical` for one (altitude, angle, speed): the height at each judged time, closer than the
-// vertical minimum to each partner.
-const std::vector<std::uint64_t>& RowJudge::vertical(std::int64_t altitude, std::int64_t angle, std::int64_t speed) {
+// ---- `RowCheck._judge_vertical` for one (altitude, speed): the height at each judged time, closer than the vertical
+// minimum to each partner. The level is reached at the first judged time (one step: the executor reaches an altitude
+// target one step after it is said) and held.
+const std::vector<std::uint64_t>& RowJudge::vertical(std::int64_t altitude, std::int64_t speed) {
     const std::size_t a = table_index(altitude, words_.level_m.size(), "altitude");
-    const std::size_t f = table_index(angle, angles_, "angle");
     const std::size_t s = table_index(speed, speeds_, "speed");
-    std::optional<std::vector<std::uint64_t>>& slot = vertical_[(a * angles_ + f) * speeds_ + s];
+    std::optional<std::vector<std::uint64_t>>& slot = vertical_[a * speeds_ + s];
     if (slot.has_value()) return *slot;
 
-    const double level = words_.level_m[a], slope = words_.slope[f];
-    const double target = words_.speed_mps[s], speed0 = own_.ground_speed_mps, accel = own_.accel_mps2;
-    const double z0 = own_.height_m - own_.elevation_m;
+    const double level = words_.level_m[a];
     const std::size_t times = times_s_.size(), count = partners_.count;
     std::vector<std::uint64_t> close(words_of_bits_, 0);
     for (std::size_t k = 0; k < times; ++k) {
-        const double run = ramp_distance(times_s_[k], speed0, target, accel);
-        // Down (or up) the angle until the level; no level-off: the angle only; the level angle: z0.
-        const double free = z0 - run * slope;
-        double z = std::isnan(level) ? free : z0;
-        if (slope > 0.0 && z0 > level) z = maximum(free, level);
-        else if (slope < 0.0 && z0 < level) z = minimum(free, level);
+        const double z = level;
         const double height = z + own_.elevation_m;
         for (std::size_t j = 0; j < count; ++j) {
             if (std::abs(height - partners_.height_m[j * times + k]) < rules_.vertical_min_m) {
@@ -410,11 +491,11 @@ const std::vector<std::uint64_t>& RowJudge::vertical(std::int64_t altitude, std:
 
 // ---- the questions
 bool RowJudge::conflict() {
-    return speed_first_ && lost(UNCHANGED, UNCHANGED, UNCHANGED, UNCHANGED);
+    return speed_first_ && lost(UNCHANGED, UNCHANGED, UNCHANGED);
 }
 
-bool RowJudge::go_around_due(const bool* later_heading, const bool* later_altitude, const bool* later_angle,
-                             const bool* later_speed, double height_m) {
+bool RowJudge::go_around_due(const bool* later_heading, const bool* later_altitude, const bool* later_speed,
+                             double height_m) {
     if (!speed_first_) return false;
     const double* f = final_.data();
     const double before = course_frame(f, own_.e_m, own_.n_m).before_m;  // `relative_to_runway(...).before_threshold_m`
@@ -424,30 +505,29 @@ bool RowJudge::go_around_due(const bool* later_heading, const bool* later_altitu
     // Due wherever the heading column's search under the runway word "unchanged" finds no safe row: in a conflict
     // outside the cutoff no lawful speed that saves it (no hold possible), else no tier of the order speed first. The
     // search is run again at the heading column (the same answer).
-    heading_column(later_heading, later_altitude, later_angle, later_speed, UNCHANGED, height_m);
+    heading_column(later_heading, later_altitude, later_speed, UNCHANGED, height_m);
     return tier_ == TIER_NONE;
 }
 
-bool RowJudge::lost(std::int64_t heading, std::int64_t altitude, std::int64_t angle, std::int64_t speed) {
+bool RowJudge::lost(std::int64_t heading, std::int64_t altitude, std::int64_t speed) {
     const Lateral& side = lateral(heading, speed);
     if (side.flat) return true;
-    const std::vector<std::uint64_t>& up = vertical(altitude, angle, speed);
+    const std::vector<std::uint64_t>& up = vertical(altitude, speed);
     for (std::size_t w = 0; w < words_of_bits_; ++w)
         if (side.close[w] & up[w]) return true;
     return false;
 }
 
 std::vector<std::uint8_t> RowJudge::some_safe(const std::vector<std::int64_t>& headings,
-                                              const std::vector<std::int64_t>& pairs,
+                                              const std::vector<std::int64_t>& altitudes,
                                               const std::vector<std::int64_t>& speeds) {
     std::vector<std::uint8_t> safe(headings.size(), 0);
-    const std::size_t count = pairs.size() / 2;
     std::size_t open = headings.size();
     for (std::size_t s = 0; s < speeds.size() && open > 0; ++s) {
         for (std::size_t h = 0; h < headings.size(); ++h) {
             if (safe[h]) continue;
-            for (std::size_t p = 0; p < count; ++p) {
-                if (!lost(headings[h], pairs[2 * p], pairs[2 * p + 1], speeds[s])) {
+            for (const std::int64_t altitude : altitudes) {
+                if (!lost(headings[h], altitude, speeds[s])) {
                     safe[h] = 1;
                     --open;
                     break;
@@ -458,15 +538,14 @@ std::vector<std::uint8_t> RowJudge::some_safe(const std::vector<std::int64_t>& h
     return safe;
 }
 
-std::vector<std::uint8_t> RowJudge::pairs_safe(std::int64_t heading, const std::vector<std::int64_t>& pairs,
-                                               const std::vector<std::int64_t>& speeds) {
-    const std::size_t count = pairs.size() / 2;
-    std::vector<std::uint8_t> safe(count, 0);
-    std::size_t open = count;
+std::vector<std::uint8_t> RowJudge::altitudes_safe(std::int64_t heading, const std::vector<std::int64_t>& altitudes,
+                                                   const std::vector<std::int64_t>& speeds) {
+    std::vector<std::uint8_t> safe(altitudes.size(), 0);
+    std::size_t open = altitudes.size();
     for (std::size_t s = 0; s < speeds.size() && open > 0; ++s) {
-        for (std::size_t p = 0; p < count; ++p) {
+        for (std::size_t p = 0; p < altitudes.size(); ++p) {
             if (safe[p]) continue;
-            if (!lost(heading, pairs[2 * p], pairs[2 * p + 1], speeds[s])) {
+            if (!lost(heading, altitudes[p], speeds[s])) {
                 safe[p] = 1;
                 --open;
             }
@@ -475,10 +554,10 @@ std::vector<std::uint8_t> RowJudge::pairs_safe(std::int64_t heading, const std::
     return safe;
 }
 
-std::vector<std::uint8_t> RowJudge::speeds_safe(std::int64_t heading, std::int64_t altitude, std::int64_t angle,
+std::vector<std::uint8_t> RowJudge::speeds_safe(std::int64_t heading, std::int64_t altitude,
                                                 const std::vector<std::int64_t>& speeds) {
     std::vector<std::uint8_t> safe(speeds.size(), 0);
-    for (std::size_t s = 0; s < speeds.size(); ++s) safe[s] = !lost(heading, altitude, angle, speeds[s]);
+    for (std::size_t s = 0; s < speeds.size(); ++s) safe[s] = !lost(heading, altitude, speeds[s]);
     return safe;
 }
 
@@ -493,51 +572,12 @@ std::size_t RowJudge::width(int column) const {
         column_width(scene_->vocabulary, column, static_cast<std::int64_t>(scene_->runways.size())));
 }
 
-std::vector<std::int64_t> RowJudge::pairs_after(std::int64_t runway_word, std::int64_t heading,
-                                                const std::vector<std::int64_t>& altitudes, const bool* later_angle,
-                                                const bool* later_speed, double height_m) const {
-    std::vector<std::int64_t> pairs;
-    const std::size_t count = altitudes.size();
-    if (count == 0) return pairs;
-    // The grammar's mask of the angle column for one row per altitude word (`grammar.column_mask`): the aircraft's
-    // words in force, its height and its airport's candidates in every row, the speed column among `later_speed`.
-    const std::int64_t candidates = static_cast<std::int64_t>(scene_->runways.size());
-    const std::vector<std::uint8_t> first(count, 0), go_around(count, grammar_.go_around ? 1 : 0);
-    const std::vector<std::int64_t> runway(count, grammar_.runway), altitude(count, grammar_.altitude),
-        angle(count, grammar_.angle), candidate_counts(count, candidates);
-    const std::vector<double> height(count, height_m);
-    const InForceBatch in_force{reinterpret_cast<const bool*>(first.data()), runway.data(),
-                                reinterpret_cast<const bool*>(go_around.data()), altitude.data(), angle.data(), count};
-    std::vector<std::int64_t> said(count * 3);
-    for (std::size_t i = 0; i < count; ++i) {
-        said[i * 3] = runway_word;
-        said[i * 3 + 1] = heading;
-        said[i * 3 + 2] = altitudes[i];
-    }
-    const std::size_t speeds = width(SPEED), angles = width(ANGLE);
-    std::vector<std::uint8_t> speed_rows(count * speeds);
-    for (std::size_t i = 0; i < count; ++i)
-        for (std::size_t j = 0; j < speeds; ++j) speed_rows[i * speeds + j] = later_speed[j] ? 1 : 0;
-    ColumnMasks later;
-    later[SPEED] = Matrix<const bool>{reinterpret_cast<const bool*>(speed_rows.data()), count, speeds};
-    const BoolMatrix mask = column_mask(scene_->vocabulary, in_force, Matrix<const std::int64_t>{said.data(), count, 3},
-                                        ANGLE, height.data(), candidate_counts.data(), later);
-    for (std::size_t i = 0; i < count; ++i)
-        for (std::size_t j = 0; j < angles; ++j)
-            if (mask(i, j) && later_angle[j]) {
-                pairs.push_back(altitudes[i]);
-                pairs.push_back(column_word(ANGLE, static_cast<std::int64_t>(j)));
-            }
-    return pairs;
-}
-
 std::vector<std::int64_t> RowJudge::later_speeds() const {
     return speed_free_ ? heading_speeds_ : std::vector<std::int64_t>{UNCHANGED};
 }
 
 std::vector<std::uint8_t> RowJudge::heading_column(const bool* permitted, const bool* later_altitude,
-                                                   const bool* later_angle, const bool* later_speed,
-                                                   std::int64_t runway_word, double height_m) {
+                                                   const bool* later_speed, std::int64_t runway_word, double height_m) {
     const std::size_t headings = width(HEADING);
     std::vector<std::uint8_t> out(headings, 1);
     held_ = false;
@@ -552,36 +592,38 @@ std::vector<std::uint8_t> RowJudge::heading_column(const bool* permitted, const 
     heading_speeds_.clear();
     for (std::size_t j = 0; j < width(SPEED); ++j)
         if (later_speed[j]) heading_speeds_.push_back(column_word(SPEED, static_cast<std::int64_t>(j)));
-    // The (altitude, angle) words the grammar and the other masks permit together after the runway word (the grammar
-    // does not read the heading word: "unchanged" stands for it).
+    // The altitude words the grammar (within the row's reach) and the other masks permit after the runway word
+    // ("unchanged" stands for the heading word: rule 7's heading part reads no other column, and the speaker's grammar
+    // mask refuses the heading in force).
     const std::int64_t candidates = static_cast<std::int64_t>(scene_->runways.size());
     const std::uint8_t first = 0, go_around = grammar_.go_around ? 1 : 0;
     const InForceBatch in_force{reinterpret_cast<const bool*>(&first), &grammar_.runway,
-                                reinterpret_cast<const bool*>(&go_around), &grammar_.altitude, &grammar_.angle, 1};
+                                reinterpret_cast<const bool*>(&go_around), &grammar_.heading, &grammar_.altitude,
+                                &grammar_.speed, &grammar_.heading_runway, 1};
     const std::int64_t said[2] = {runway_word, UNCHANGED};
     ColumnMasks later;
-    later[ANGLE] = Matrix<const bool>{later_angle, 1, width(ANGLE)};
     later[SPEED] = Matrix<const bool>{later_speed, 1, width(SPEED)};
     const BoolMatrix lawful = column_mask(scene_->vocabulary, in_force, Matrix<const std::int64_t>{said, 1, 2},
-                                          ALTITUDE, &height_m, &candidates, later);
+                                          ALTITUDE,
+                                          ReachBatch{&reach_.lower, &reach_.upper, &reach_.angle_lowest,
+                                                     &reach_.angle_steepest},
+                                          &candidates, later);
     std::vector<std::int64_t> altitudes;
     for (std::size_t j = 0; j < width(ALTITUDE); ++j)
         if (lawful(0, j) && later_altitude[j]) altitudes.push_back(column_word(ALTITUDE, static_cast<std::int64_t>(j)));
-    const std::vector<std::int64_t> pairs =
-        pairs_after(runway_word, UNCHANGED, altitudes, later_angle, later_speed, height_m);
 
-    std::vector<std::int64_t> asked, unchanged_pairs, unchanged_speeds;
+    std::vector<std::int64_t> asked, unchanged_altitudes, unchanged_speeds;
     for (std::size_t j = 0; j < headings; ++j)
         if (permitted[j]) asked.push_back(column_word(HEADING, static_cast<std::int64_t>(j)));
-    for (std::size_t p = 0; p + 1 < pairs.size(); p += 2)
-        if (pairs[p] == UNCHANGED && pairs[p + 1] == UNCHANGED) unchanged_pairs.insert(unchanged_pairs.end(), {UNCHANGED, UNCHANGED});
+    for (const std::int64_t a : altitudes)
+        if (a == UNCHANGED) unchanged_altitudes.push_back(UNCHANGED);
     for (std::int64_t s : heading_speeds_)
         if (s == UNCHANGED) unchanged_speeds.push_back(s);
     if (conflict()) {
         // held — only the heading "unchanged", where some speed keeps the row of "unchanged" others (lawful)
         // from being lost; the tier "speed". No such speed: no tier (nothing masked).
-        const bool safe = permitted[0] && !unchanged_pairs.empty() &&
-                          some_safe({UNCHANGED}, unchanged_pairs, heading_speeds_)[0];
+        const bool safe = permitted[0] && !unchanged_altitudes.empty() &&
+                          some_safe({UNCHANGED}, unchanged_altitudes, heading_speeds_)[0];
         std::fill(out.begin(), out.end(), 0);
         if (!safe) {
             tier_ = TIER_NONE;
@@ -606,7 +648,7 @@ std::vector<std::uint8_t> RowJudge::heading_column(const bool* permitted, const 
         if (tried[vertical][speed]) continue;
         tried[vertical][speed] = true;
         const std::vector<std::uint8_t> safe =
-            some_safe(asked, vertical ? pairs : unchanged_pairs, speed ? heading_speeds_ : unchanged_speeds);
+            some_safe(asked, vertical ? altitudes : unchanged_altitudes, speed ? heading_speeds_ : unchanged_speeds);
         bool any = false;
         for (std::uint8_t s : safe) any = any || s;
         if (!any) continue;
@@ -635,46 +677,29 @@ static bool masks_nothing(int tier) {
     return tier == TIER_NONE || tier == TIER_NOT_JUDGED;
 }
 
-std::vector<std::uint8_t> RowJudge::altitude_column(std::int64_t heading, const bool* permitted,
-                                                    const bool* later_angle, const bool* later_speed,
-                                                    std::int64_t runway_word, double height_m) {
+std::vector<std::uint8_t> RowJudge::altitude_column(std::int64_t heading, const bool* permitted) {
     const std::size_t altitudes = width(ALTITUDE);
     if (masks_nothing(tier_)) return std::vector<std::uint8_t>(altitudes, 1);
-    if (held_) return only_unchanged(altitudes);   // the heading column found (unchanged, unchanged) lawful and safe
+    if (held_) return only_unchanged(altitudes);   // the heading column found "unchanged" lawful and safe
+    // An altitude word is permitted when it (and, where the tier frees it, some speed) keeps the row from being lost;
+    // `permitted` holds the grammar's and the other masks' answer.
     std::vector<std::int64_t> asked;
     for (std::size_t j = 0; j < altitudes; ++j)
         if (permitted[j]) asked.push_back(column_word(ALTITUDE, static_cast<std::int64_t>(j)));
-    // An altitude word is permitted when some lawful angle after it (and, where the tier frees it, some speed) keeps
-    // the row from being lost.
-    const std::vector<std::int64_t> pairs = pairs_after(runway_word, heading, asked, later_angle, later_speed, height_m);
-    const std::vector<std::uint8_t> safe = pairs_safe(heading, pairs, later_speeds());
+    const std::vector<std::uint8_t> safe = altitudes_safe(heading, asked, later_speeds());
     std::vector<std::uint8_t> out(altitudes, 0);
     for (std::size_t p = 0; p < safe.size(); ++p)
-        if (safe[p]) out[static_cast<std::size_t>(pairs[2 * p] + 1)] = 1;
+        if (safe[p]) out[static_cast<std::size_t>(asked[p] + 1)] = 1;
     return out;
 }
 
-std::vector<std::uint8_t> RowJudge::angle_column(std::int64_t heading, std::int64_t altitude, const bool* permitted) {
-    const std::size_t angles = width(ANGLE);
-    if (masks_nothing(tier_)) return std::vector<std::uint8_t>(angles, 1);
-    if (held_) return only_unchanged(angles);
-    std::vector<std::int64_t> pairs;
-    for (std::size_t j = 0; j < angles; ++j)
-        if (permitted[j]) pairs.insert(pairs.end(), {altitude, column_word(ANGLE, static_cast<std::int64_t>(j))});
-    const std::vector<std::uint8_t> safe = pairs_safe(heading, pairs, later_speeds());
-    std::vector<std::uint8_t> out(angles, 0);
-    for (std::size_t p = 0; p < safe.size(); ++p) out[static_cast<std::size_t>(pairs[2 * p + 1] + 1)] = safe[p];
-    return out;
-}
-
-std::vector<std::uint8_t> RowJudge::speed_column(std::int64_t heading, std::int64_t altitude, std::int64_t angle,
-                                                 const bool* permitted) {
+std::vector<std::uint8_t> RowJudge::speed_column(std::int64_t heading, std::int64_t altitude, const bool* permitted) {
     const std::size_t speeds = width(SPEED);
     if (masks_nothing(tier_)) return std::vector<std::uint8_t>(speeds, 1);
     std::vector<std::int64_t> asked;
     for (std::size_t j = 0; j < speeds; ++j)
         if (permitted[j]) asked.push_back(column_word(SPEED, static_cast<std::int64_t>(j)));
-    const std::vector<std::uint8_t> safe = speeds_safe(heading, altitude, angle, asked);
+    const std::vector<std::uint8_t> safe = speeds_safe(heading, altitude, asked);
     std::vector<std::uint8_t> out(speeds, 0);
     for (std::size_t s = 0; s < safe.size(); ++s) out[static_cast<std::size_t>(asked[s] + 1)] = safe[s];
     return out;

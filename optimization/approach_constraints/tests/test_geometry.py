@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from approach_constraints import geometry as geo
+from optimization.approach_constraints import geometry as geo
 
 A = np.array([0.0, 0.0])
 B = np.array([10.0, 0.0])      # leg points due-north (+n) by 10 m

@@ -11,9 +11,9 @@ import pytest
 
 from flight_scenarios import NoAircraftDynamics  # noqa: E402
 from flight_scenarios.runway_target import find_threshold  # noqa: E402
-from ts_transformer.data.series import build_series
-from ts_transformer.data.series_settings import SeriesSettings
-from ts_transformer.data.synthetic import synthetic_arrivals  # noqa: E402
+from flight_series.series import build_series
+from flight_series.series_settings import SeriesSettings
+from ts_transformer.tests.support_synthetic import synthetic_arrivals  # noqa: E402
 
 AIRPORT, RUNWAY = "KRDU", "05L"
 

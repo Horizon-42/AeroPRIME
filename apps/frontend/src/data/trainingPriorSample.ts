@@ -55,6 +55,7 @@ import {
   type TrainingTrack,
   type TrainingVocabulary,
   type TrainingWordProbability,
+  TRAINING_UNCHANGED,
   wordUnreached,
 } from "./trainingSample";
 
@@ -298,7 +299,8 @@ function parseBlocked(
     blocked.fail(`blocked is listed by [${names.join(", ")}], expected [${columns.join(", ")}]`);
   }
   // the words of a column: a heading is a class of the step (MIRROR of `Words.n_heading`); an altitude is a level or
-  // "no level-off"; an angle is a class
+  // "no level-off"; an angle is a class; the altitude column may also block "unchanged" (`TRAINING_UNCHANGED`: a due
+  // level-off, rule 12, or a go-around under the missed approach altitude, rule 13)
   const words: Record<TrainingPriorBlockedColumn, number> = {
     heading: Math.round(360 / vocabulary.headingStepDeg), altitude: vocabulary.noLevelOff + 1,
     angle: vocabulary.angleClasses.length,
@@ -307,8 +309,9 @@ function parseBlocked(
     const list = blocked.list(column);
     if (list.length !== rows) blocked.fail(`${column} holds ${list.length} rows, expected one per word row (${rows})`);
     return list.map((row, index) => {
-      if (!Array.isArray(row) || !row.every((value) => Number.isInteger(value) && value >= 0 && value < words[column])) {
-        blocked.fail(`${column}[${index}] is not a list of ${column} words (0 to ${words[column] - 1})`);
+      if (!Array.isArray(row) || !row.every((value) => Number.isInteger(value)
+          && ((column === "altitude" && value === TRAINING_UNCHANGED) || (value >= 0 && value < words[column])))) {
+        blocked.fail(`${column}[${index}] is not a list of ${column} words (0 to ${words[column] - 1}, or unchanged)`);
       }
       return row as number[];
     });
@@ -333,11 +336,11 @@ function parseSentence(
   const words = parseGrid(reader, "words");
   if (reader.count("rows", 1) !== words.length) reader.fail(`rows is ${reader.raw("rows")}, but words holds ${words.length}`);
   // the closed-loop reading adds no word to what the prior said
-  const events = parseEvents(reader, words, candidates, false);
+  const events = parseEvents(reader, words, candidates, false, vocabulary.wordsFrame);
   const wordProbability = parseWordProbability(reader, words);
   if (wordProbability?.some((row) => row === null)) reader.fail("wordProbability has a given row, but the prior is given no word");
   const block = parseFlownBlock(reader, TRAINING_OUTCOMES, candidates, cycleS, stepS, firstRow + flownFromRow,
-    head.haeMinusMslM, head.observed);
+    head.haeMinusMslM, head.observed, vocabulary.wordsFrame);
   const rowsSaid = words.length;
   return {
     sample, words, events, wordProbability, firstRow, startRow, flownFromRow, outcome: block.outcome as TrainingOutcome,

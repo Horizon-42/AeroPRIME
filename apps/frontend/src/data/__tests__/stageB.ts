@@ -44,6 +44,6 @@ export function stageBSelection(sample: TrainingPriorSample = stageBSample(), wh
 export function priorRequestOf(answer: Record<string, any>, selection: TrainingSelection): TrainingAutopilotRequest {
   return {
     airport: answer.airport, setId: answer.setId, flightKey: selection.flight.flightKey, rowIntervalS: answer.rowIntervalS,
-    column: "heading", row: answer.segment.row,
+    column: "heading", row: answer.segment.row, windOn: answer.wind.on,
   };
 }

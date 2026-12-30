@@ -3,9 +3,10 @@
 import math
 
 import numpy as np
+import pytest
 
-from approach_constraints import vertical
-from approach_constraints.segments import LpvFinalSpec, StepDown
+from optimization.approach_constraints import vertical
+from optimization.approach_constraints.segments import LpvFinalSpec, StepDown
 
 
 def _lpv():
@@ -16,6 +17,7 @@ def _lpv():
         course_width_m=106.7,
         tdze_m=120.0,
         tch_m=15.24,
+        radius_m=6_380_000.0,
         gpa_deg=3.0,
         below_m=15.0,
         above_m=30.0,
@@ -25,10 +27,13 @@ def _lpv():
 def test_glidepath_altitude():
     lpv = _lpv()
     assert np.isclose(vertical.glidepath_altitude(0.0, lpv), 120.0 + 15.24)
+    # a straight line in space: d²/(2R) above the flat formula (8 cm at 1 km, 31 m at 20 km)
     assert np.isclose(
         vertical.glidepath_altitude(1000.0, lpv),
-        120.0 + 15.24 + 1000.0 * math.tan(math.radians(3.0)),
+        120.0 + 15.24 + 1000.0 * math.tan(math.radians(3.0)) + 1000.0 ** 2 / (2.0 * 6_380_000.0),
     )
+    flat = 120.0 + 15.24 + 20_000.0 * math.tan(math.radians(3.0))
+    assert vertical.glidepath_altitude(20_000.0, lpv) - flat == pytest.approx(31.3, abs=0.1)
 
 
 def test_glidepath_window_on_path_is_satisfied():

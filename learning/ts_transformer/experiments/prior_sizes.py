@@ -46,7 +46,8 @@ from ts_transformer.campaign.prior_choice import (
 )
 from io_utils import utc_now, write_json_atomic
 from ts_transformer.prior.source import artefact_identity
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from ts_transformer.repo_layout import git_state
+from data_roots import repo_path
 
 #: The format of a size campaign's ``campaign.json``: `prior_campaign`'s record and the configurations it runs.
 SIZES_SCHEMA = "ts-prior-sizes-v1"
@@ -131,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if len(set(args.configurations)) != len(args.configurations):
         parser.error(f"--configurations {args.configurations} names a configuration twice")
-    instructions, executor, campaign, beside = (path if path.is_absolute() else REPO_ROOT / path
+    instructions, executor, campaign, beside = (repo_path(path)
                                                 for path in (args.instructions, args.executor, args.out, args.beside))
     there = beside_record(beside)
     differ = beside_inputs(there, instructions, executor, args.row_interval_s)

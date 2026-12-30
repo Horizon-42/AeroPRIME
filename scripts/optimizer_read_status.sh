@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Status of the optimizer's test reads: the chain that runs them (its unit and its log; the single-aircraft read's
-# progress is in that log), then one multi-aircraft read (`optimization/traffic_optimization.py read`): is it running,
+# progress is in that log), then one multi-aircraft read (`./py -m optimization.traffic_optimization read`): is it running,
 # how many windows are flown, the rate and a rough time left, the outcomes so far, the ledger claim and the log's tail.
 #
 #   scripts/optimizer_read_status.sh [<read dir>]      # default: the re-run's read of the real list (2026-11-16)
@@ -23,7 +23,7 @@ fi
 [ -f "$OUT/config.json" ] || { echo -e "\n$OUT has no config.json yet: the read has not started"; exit 0; }
 
 echo "== process"
-ps -eo pid,etime,pcpu,rss,args | grep "[t]raffic_optimization.py read" | cut -c1-160 || echo "not running"
+ps -eo pid,etime,pcpu,rss,args | grep -E "[t]raffic_optimization(\.py)? read" | cut -c1-160 || echo "not running"
 echo "solver workers: $(ps -eo args | grep -c '[t]raffic_optimization' || true)"
 
 python3 - "$OUT" <<'EOF'

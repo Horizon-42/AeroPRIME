@@ -25,11 +25,13 @@ if TYPE_CHECKING:
 
 
 # ---- the selection readout
-def readout_numbers(seed: int, place: int, draw: int = 0) -> np.random.Generator:
+def readout_numbers(seed: int, place: int, draw: int = 0, member: int | None = None) -> np.random.Generator:
     """The random numbers of the selection readout's window ``place``: the same every round (the readout compares the
     rounds' models on the same windows and numbers). Draw 0 is the readout's; the ceiling readout (`campaign_ceiling`)
-    reads each window again with draws 1, 2, …."""
-    return np.random.default_rng([seed, 1 << 30, place] if draw == 0 else [seed, 1 << 30, place, draw])
+    reads each window again with draws 1, 2, …. ``member``: stage D's commanded aircraft of the window (its own
+    numbers, `multi_readout.readout_numbers`); None: stage C's one aircraft. The one key scheme of both stages."""
+    return np.random.default_rng([seed, 1 << 30, place, *(() if member is None else (member,)),
+                                  *(() if draw == 0 else (draw,))])
 
 
 def selection_windows(context: Context, settings: Settings, split: str = "select") -> list[Window]:
@@ -73,8 +75,10 @@ def selection_read(model: Prior, context: Context, windows: Sequence[Window], se
 def read_batch(model: Prior, context: Context, windows: Sequence[Window], places: Sequence[int], settings: Settings,
                split: str, draw: int = 0) -> list[WindowResult]:
     """A batch of the selection readout (the windows at ``places``): their first pass, each with its own numbers
-    (`readout_numbers` of ``draw``), its ends."""
-    return batch_loop(model, context, split, [windows[p] for p in places]).run(
+    (`readout_numbers` of ``draw``), its ends, each with its margin shortfall under the campaign's
+    ``shortfall_margin`` (none at 0; it changes no end)."""
+    return batch_loop(model, context, split, [windows[p] for p in places],
+                      shortfall_margin=settings.shortfall_margin).run(
         [readout_numbers(settings.select_seed, p, draw) for p in places])
 
 

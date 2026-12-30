@@ -13,7 +13,7 @@ EACH COMMANDED AIRCRAFT the model flies is its states on the 2 s data rows from 
 and a taken-over aircraft's first predicted step t0, its own for one that joins later; `WindowResult.states` from its
 Δ row ``start + given``): ``positions`` east, north, height MSL in the airport frame (in a moved window, as it was
 flown), ``states`` and ``load_factor`` as the position-only judge derives them from those positions with its rows
-before the start (`baseline_judge.track_states`; its mass its flight scenario's). Its ``extra`` holds the two-tier
+before the start (`track_judge.track_states`; its mass its flight scenario's). Its ``extra`` holds the two-tier
 model's own verdict and what it said: ``outcome``, ``reward``, ``go_arounds``, ``given`` (its labelled words before
 t0), the loss of separation it answers for (``loss_kind``, ``other``, ``loss_step``: none but for a lost one), its
 ``words`` (`vocabulary` columns, a Δ row each, from its start) and the runway and go-around in force before each Δ row
@@ -46,7 +46,7 @@ from evaluation.windows.tracks import NO_WIND, TWO_TIER, AircraftTrack, TrackWin
 from io_utils import write_json_atomic
 from labeller.test_reads import spend_test_read
 from traffic_scene.grid import OBSERVATION_S, interval_rows
-from ts_transformer.campaign.baseline_judge import track_states
+from track_judge import track_states
 from ts_transformer.campaign.multi_list_read import (
     NOT_FLOWN, READ_SCHEMA, ListRead, add_read_arguments, checked_read_arguments, read_list, test_shares,
 )
@@ -88,7 +88,7 @@ def track_windows(read: ListRead) -> list[TrackWindow]:
             positions = states[first * every:, :3]
             executor_states, load_factor = track_states(states[:first * every, :3], positions, geometry, masses[i],
                                                         step_s)
-            in_force = words_in_force(states, end.words, start, context.words, geometry, every)[first:]
+            in_force = words_in_force(end.words, end.positions, start, context.words, geometry)[first:]
             aircraft.append(AircraftTrack(record.key, True, positions, executor_states, load_factor, {
                 "outcome": end.outcome, "reward": end.reward, "go_arounds": end.go_arounds, "given": int(end.given),
                 "loss_kind": None if end.loss is None else end.loss.kind, "other": end.other,

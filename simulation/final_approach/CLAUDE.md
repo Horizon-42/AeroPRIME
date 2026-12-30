@@ -33,6 +33,16 @@ asks *how good* (absolute).**
   payload second**, so a stale artifact reports as stale ("run --reclassify-existing") instead of complaining about a
   field that was fine for the data it was measured against.
 
+- **The published glidepath's height is one formula** (`glidepath.glidepath_height_m`: TCH + d·tan θ + d²/(2R), R
+  `curvature_radius_m` along the course; + and × only, so the optimizer's casadi window reads it too): the landing
+  judge, the procedure masks, the corrector, the prior's inputs (through `vocabulary.airport.published_glidepath_height_m`)
+  and the optimizer's glidepath window (architecture review 1.4, 2026-11-20).
+- **A departure runway is the arrival's assignment mirrored** (`depart.assign_departure_runway`, the user 2026-11-20):
+  the track reversed in time with along negated goes through the SAME fitter (first outbound straight run after
+  lift-off, stops on a reversal or a turn), one arg-min over every frame by median cross-track, direction picks the
+  end; outcomes `departed` / `ambiguous` / `unassignable` / `not_departure`, facts only. Audit:
+  `./py -m trajectory_data_process.departure_audit` (design `docs/data_pipe/traffic_windows/recorded_traffic_kinds.md`).
+
 ## Gotchas (recurring, verified)
 
 - **A landing is assigned to ONE runway by an arg-min over ALL thresholds at once, never a per-threshold test plus a

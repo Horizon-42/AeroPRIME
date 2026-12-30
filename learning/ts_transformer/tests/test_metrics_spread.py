@@ -8,7 +8,7 @@ import math
 import numpy as np
 import pytest
 
-import ts_transformer.data.channels as ch
+import flight_series.channels as ch
 from ts_transformer.geometry.metrics import raw_kinematic_metrics
 
 

@@ -15,16 +15,16 @@ import math
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from aerodynamic_model.casadi_lag_dynamics import TIME_CONSTANTS_S, Actuators, LagState, parameters, start_actuators
+from aerodynamic_model.casadi_lag_dynamics import TIME_CONSTANTS_S, Actuators, LagState, start_actuators
 from aerodynamic_model.common import GeodeticState
 from aerodynamic_model.rollout import RolloutSample, rollout_piecewise_constant
 from aircraft.openap_performance import openap_airframe
-from approach_constraints.frame import TargetFrame
-from collocation.components import altitude_floor_m
-from executor._executor_cpp import Plant
+from optimization.approach_constraints.frame import TargetFrame
+from optimization.collocation.components import altitude_floor_m
+from executor.airframe_plant import airframe_plant
 from judge.arrival import TERMINAL_PLANE_TOLERANCE_M
-from evaluation.record_writer import STATE_DECIMALS
-from optimization_run_config import DEFAULT_ROLLOUT_DT_S, HOLD_TO_THRESHOLD_S
+from judge.record_writer import STATE_DECIMALS
+from optimization.optimization_run_config import DEFAULT_ROLLOUT_DT_S, HOLD_TO_THRESHOLD_S
 
 # The replay ground guard sits this far BELOW the NLP's altitude floor. The guard exists
 # to truncate DIVERGED replays (tens of metres to kilometres below the floor); but
@@ -82,18 +82,18 @@ class ScenarioOptimization:
     final_time_s: float
     optimizer_states: list[StateSample]
     simulator_states: list[StateSample]
-    # The neutral evaluation-input record (evaluation.record_writer.evaluation_record) —
+    # The neutral evaluation-input record (judge.record_writer.evaluation_record) —
     # written to its own *_eval.json by the batch, NOT part of the states file.
     evaluation: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         # Both arrays go out at the record contract's serialized precision (0.56 mm worst
-        # case, 30% smaller — see evaluation.record_writer.STATE_DECIMALS). `simulator_states` is
+        # case, 30% smaller — see judge.record_writer.STATE_DECIMALS). `simulator_states` is
         # also what the eval record's `states_ref` resolves to, so the two views of the
         # rollout have to be written the same way or they would disagree in the last digits.
         return {
             "source": self.source,
-            # The plan's horizon. `t` is deliberately NOT quantized (see evaluation.record_writer.STATE_DECIMALS);
+            # The plan's horizon. `t` is deliberately NOT quantized (see judge.record_writer.STATE_DECIMALS);
             # the eval record's `final_time_s` is the replay's last sample, later than this when the replay flew on
             # to the threshold plane (`HOLD_TO_THRESHOLD_S`) or earlier when the guard cut it.
             "final_time_s": self.final_time_s,
@@ -143,9 +143,8 @@ class ExecutorPlant:
     """
 
     def __init__(self, airframe: Any, origin: GeodeticState) -> None:
-        p = parameters(airframe)
-        self._plant = Plant(aero=p[:6], frame=[origin.latitude, origin.longitude, origin.altitude, 0.0],
-                            max_thrust_n=p[6], time_constants_s=list(TIME_CONSTANTS_S))
+        self._plant = airframe_plant(airframe, origin.latitude, origin.longitude, origin.altitude, TIME_CONSTANTS_S,
+                                     thrust_up_time_constant_s=TIME_CONSTANTS_S[0])   # the optimizer's one thrust lag
 
     def step(self, state: LagState, command: Actuators, dt: float) -> LagState:
         g, a = state.state, state.actuators
@@ -208,7 +207,7 @@ def rollout_controls(
     leaves the envelope; ``require_usable_rollout`` refuses an empty one). Returns one sample per
     rollout sample: its geodetic state, and as its control the ACTUAL actuators at the start of
     the step that produced it (``Actuators``) — what the executor's records carry, so the
-    evaluation reads the same load factor at a crossing (``judge.landing.landing_verdict``). ``segment_durations``
+    evaluation reads the same load factor at a crossing (``landing_judge.landing_verdict``). ``segment_durations``
     (one per control) drives the multiphase non-uniform schedule; ``None`` = equal segments.
     ``min_altitude_m`` truncates a replay that descends below it — REQUIRED: solve
     replays pass ``rollout_guard_altitude_m(target)``; a target-less replay states

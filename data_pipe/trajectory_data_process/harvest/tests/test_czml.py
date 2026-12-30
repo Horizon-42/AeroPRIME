@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from flight_scenarios.identity import flight_key
+from trajectory_data_process.identity import flight_key
 from geokit import haversine_m
 from trajectory_data_process.harvest.czml import _extrapolated_waypoints, render_observed_czml
 from trajectory_data_process.harvest.store import ALTITUDE_DATUM, ALTITUDE_SOURCE, HarvestPaths

@@ -3,27 +3,47 @@ closed loop and the edge features, each by what it reads, flies and computes (`e
 
 The runners do not run these checks (the user, 2026-11-16: a check of the code runs where the code is checked, not in
 every run); they run here, by the `conformance` runner and at the start of a campaign. The test reads the live
-artefacts and writes nothing. About a minute on one CPU.
+artefacts and writes nothing. About a minute on one CPU for each set.
 """
 
 from __future__ import annotations
 
+import pytest
+
 from ts_transformer.experiments import conformance
 from ts_transformer.repo_layout import REPO_ROOT
+from ts_transformer.tests import support
 
 POOLED = REPO_ROOT / "outputs/learning/POOLED"
-#: The formal artefact, executor spec and census that the current campaigns read (stage D since 2026-11-01). A new
-#: artefact, spec or census that a campaign reads replaces them here.
-INSTRUCTIONS = POOLED / "instruction_language/v24_20261101"
-EXECUTOR = POOLED / "executor/v31_20261101"
-EDGES = POOLED / "post/windows_ifr_v24_20261101/conformance/edges.npz"
+#: The formal artefacts, executor specs and censuses that the current campaigns read: stage D's since 2026-11-01, and
+#: the in-service relabel's (v28/v36, 2026-11-24: W8's air-referenced words with the in-service flying limits) with the
+#: departures' census under `ifr-departures-v4` and its edge reference (`edges_v3.npz`, with each departure's first
+#: turn; the v3 census's `edges_v2.npz` is read by no code since). A new artefact, spec or census that a campaign reads is added here; one that no campaign
+#: reads any more is removed. v24's census holds only a post-edges-v1 reference, which no code reads.
+FORMAL: dict[str, tuple[str, str, str | None]] = {
+    # two-tier4's angle-word vocabulary (the relabel of 2026-12-07, stage B reads it) with v42 (v41's flags; its
+    # reference judged with the ramp's tubes, the user 2026-12-07); no census of its windows yet
+    "v33": ("instruction_language/v33_angle_20261207", "executor/v42_angle_20261207", None),
+}
 
 
-def test_the_code_conforms_on_the_formal_artefacts(capsys):
-    passed = conformance.main(["--instructions", str(INSTRUCTIONS), "--executor", str(EXECUTOR), "--edges", str(EDGES)])
+@pytest.mark.parametrize("formal", sorted(FORMAL))
+def test_the_code_conforms_on_the_formal_artefacts(capsys, monkeypatch, formal):
+    """The live airports' terrain grids are read, as a campaign reads them (`support.test_airports_have_no_terrain`
+    takes them away from every other test): the executor's terrain contact is part of what the reference checks."""
+    from labeller import artefact
+
+    from ts_transformer.autopilot import closed_loop
+
+    monkeypatch.setattr(artefact, "airport_terrain", support.LIVE_AIRPORT_TERRAIN)
+    monkeypatch.setattr(closed_loop, "airport_finals", support.LIVE_AIRPORT_FINALS)
+    instructions, executor, edges = FORMAL[formal]
+    argv = ["--instructions", str(POOLED / instructions), "--executor", str(POOLED / executor)]
+    passed = conformance.main(argv + ([] if edges is None else ["--edges", str(POOLED / edges)]))
     shown = capsys.readouterr().out
     assert passed == 0, shown
-    for part in ("labeller conforming", "executor conforming", "closed loop conforming", "edge features:"):
+    for part in ("labeller conforming", "executor conforming", "closed loop conforming",
+                 *(() if edges is None else ("edge features:",))):
         assert part in shown
 
 

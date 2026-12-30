@@ -5,7 +5,7 @@ days of its training airports.
 
 The runner reads the artefact of labelled instruction sequences (sentences) through the vocabulary's public interface
 at one row interval (``--row-interval-s``), with the artefact's executor spec (``--executor``) opened for it
-(`labeller.closed_loop.open_closed_loop`; the conformance checks run at the campaign's start). It never reads the
+(`ts_transformer.autopilot.closed_loop.open_closed_loop`; the conformance checks run at the campaign's start). It never reads the
 validation days. Before training it checks the memory at the formal size: the largest batches, one forward and backward
 pass each on the device. It refuses a run that would not fit (``memory.json``).
 
@@ -17,7 +17,7 @@ and data (`train.learning_rate_range`, from ``--lr-range-low`` to ``--lr-range-h
 batches) and its choice (`train.range_choice`), written to ``lr_range.json`` beside ``config.json`` and ``memory.json``.
 
 ``--gate`` (a campaign's step started early, `prior_campaign`): the data of the run are made, then the
-run waits for its turn (`io_utils.wait_for_turn`) before it uses the device or writes a file.
+run waits for its turn (`campaign.gate.wait_for_turn`) before it uses the device or writes a file.
 
 Writes into ``--out`` (a new directory, never over an existing one; a clean tree unless ``--sample``, a SMOKE option
 that trains on a random sample of N sentences of each airport and split, seed 1337, and says so in
@@ -44,9 +44,10 @@ from pathlib import Path
 import torch
 
 from flight_scenarios.procedure_final import DEFAULT_PROCEDURE_ROOT
-from labeller.closed_loop import open_closed_loop
+from ts_transformer.autopilot.closed_loop import open_closed_loop
 from labeller.artefact import load_candidates
-from io_utils import file_sha256, utc_now, wait_for_turn, write_json_atomic
+from io_utils import file_sha256, utc_now, write_json_atomic
+from ts_transformer.campaign.gate import wait_for_turn
 from ts_transformer.prior.batch import VARIANTS
 from ts_transformer.prior.checkpoint import CHECKPOINT_SCHEMA, save_checkpoint
 from ts_transformer.prior.model import Prior, PriorConfig
@@ -57,7 +58,8 @@ from ts_transformer.prior.selection import RULES, selection_totals
 from ts_transformer.prior.source import ArtefactSource, artefact_identity
 from ts_transformer.prior.train import (TrainConfig, evaluate, first_step_runway, largest_batch_memory,
                                         learning_rate_range, range_choice, train)
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from ts_transformer.repo_layout import git_state
+from data_roots import repo_path
 
 #: The GPU must hold the largest batches' reserved peak and the training state this many times over: the batches of a
 #: run differ in shape, so the allocator's cache grows past one batch's peak.
@@ -75,7 +77,7 @@ def host_available_bytes() -> int:
 
 
 def _absolute(path: Path) -> Path:
-    return path if path.is_absolute() else REPO_ROOT / path
+    return repo_path(path)
 
 
 def main(argv: list[str] | None = None) -> int:

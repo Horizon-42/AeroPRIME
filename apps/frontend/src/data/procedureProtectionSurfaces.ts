@@ -33,7 +33,7 @@ import {
 export type ProtectionSurfaceKind =
   | "FINAL_LNAV_OEA"
   | "FINAL_LNAV_VNAV_OCS"
-  | "FINAL_PRECISION_DEBUG"
+  | "FINAL_W_OCS"
   | "MISSED_SECTION_1"
   | "MISSED_SECTION_2_STRAIGHT"
   | "MISSED_CONNECTOR"
@@ -289,23 +289,22 @@ function buildPrecisionProtectionSurface(
     surfaceId: surface.geometryId,
     segmentId: surface.segmentId,
     sourceLegIds: sourceLegIds(segmentBundle.legs),
-    kind: "FINAL_PRECISION_DEBUG",
-    status: "DEBUG_ESTIMATE",
+    kind: "FINAL_W_OCS",
+    status: "SOURCE_BACKED",
     centerline: surface.centerline,
     lateral: {
       primary: surface.ribbon,
       secondaryOuter: null,
       widthSamples: widthSamplesFromRibbons(surface.ribbon, null),
-      rule: `${surface.surfaceType} debug width uses scaled LNAV outer lateral samples.`,
+      rule: "The LPV cone up to the FAF: the region the procedure masks rule (the airport's procedure file).",
       notes: surface.notes,
     },
     vertical: {
       kind: "OCS",
-      origin: "GPA_TCH",
+      origin: "SOURCE",
       samples: verticalSamplesFromCenterline(surface.centerline),
       notes: [
-        `GPA ${surface.verticalProfile.gpaDeg} deg with TCH ${surface.verticalProfile.tchFt} ft.`,
-        "Debug estimate only; certified W/X/Y construction remains future work.",
+        `FAA Order 8260.58D W OCS: flat to ${surface.originBeforeThresholdM.toFixed(0)} m before the threshold, then ${surface.angleDeg.toFixed(2)}°.`,
       ],
     },
     diagnostics: segmentBundle.diagnostics,

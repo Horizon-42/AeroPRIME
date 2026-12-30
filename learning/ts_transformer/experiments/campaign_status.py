@@ -1,17 +1,22 @@
-"""A stage D campaign at a glance: what it is, whether it runs, and its rounds — one command for every campaign.
+"""A post-training campaign at a glance (stage C or D, read the same way): what it is, whether it runs, and its rounds —
+one command for every campaign.
 
 Everything shown is read from the campaign's own records; the runner writes nothing and changes nothing.
 
-THE HEAD: the campaign, its start (the campaign and round it started from) and the settings in which it differs from
-its start's campaign (the two records' ``inputs.settings`` as written; a field one record does not hold reads "not
+THE HEAD: the campaign, its start (the campaign and round it started from, or the base it started from: a stage C
+campaign's first start) and the settings in which it differs from its start's campaign (the two records' ``inputs.settings`` as written; a field one record does not hold reads "not
 recorded"), the commit it was started at, and what runs on it now: a ``campaign_train`` process writing it or a
 ``campaign_ceiling`` process reading it (found by its command line, `running`), with the free disk.
 
-The runner is import-light (no torch, no C++ module: it runs from any checkout while a campaign runs), so the stage D
-record's format is a mirror (`MULTI_CAMPAIGN_SCHEMA`); a campaign of another format is refused by name.
+The two stages are one kind of campaign (the user, 2026-11-24: "这两个阶段在各种意义上 都不应该有根本区别"): every line
+is read the same way from both. The one place their records differ is the select readout's cell of an airport
+(`whole_cell`): stage D's readout splits each airport by window length and kind, so its whole is ``all`` / ``all``;
+stage C's airport readout is its whole. The runner is import-light (no torch, no C++ module: it runs from any checkout
+while a campaign runs), so the two records' formats are mirrors (`SCHEMAS`); a campaign of another format is refused
+by name.
 
 THE ROUNDS, newest first, one line each from the round's ``round.json``: landed % / lost separation % of the select
-readout over every airport (each airport's ``all`` / ``all`` cell; ONE draw); the KL to the base after the round's
+readout over every airport (each airport's whole cell; ONE draw); the KL to the base after the round's
 pass; heading reversals a minute; the aircraft that failed in the speaking; the groups with a margin-shortfall term;
 the select rows where the speed mask acted; ``--airport``'s landed % / lost % and the other airports' together; the
 round's end (local time); under the rule ``separation-go-around`` (D311) the select rows whose go-around was forced
@@ -21,7 +26,8 @@ compatibility the user granted on 2026-11-15; no other reader follows them).
 A round begun and not finished is shown by its phase and its batches spoken, against the batches of the last finished
 round (of the campaign, or of its start's).
 
-THE START: the start's campaign's rounds up to the start round (``--start-rounds`` of them), for the level.
+THE START: the start's campaign's rounds up to the start round (``--start-rounds`` of them), for the level; none for a
+campaign started from the base.
 
 THE READS: every 8-draw read (``campaign_ceiling``) beside the campaign that read it (``ceiling_*`` directories in the
 campaign's parent whose ``config.json`` names it): each model's landed % / lost % over its 8 draws (the mean of the
@@ -29,7 +35,8 @@ draws), or "not finished".
 
     ./py learning/run_ts.py campaign_status --campaign <campaign id or directory> [--airport KRDU] [--start-rounds 6]
 
-A campaign id alone (no ``/``) is the campaign of that name in ``outputs/learning/POOLED/multi`` (`CAMPAIGNS`).
+A campaign id alone (no ``/``) is the campaign of that name in ``outputs/learning/POOLED/post`` or ``…/multi``
+(`CAMPAIGNS`).
 
 Design: `docs/learning/ts_transformer/reference/runners.md` R99.
 """
@@ -47,16 +54,19 @@ from typing import Any, Sequence
 
 from data_roots import POOLED, this_checkout
 
-#: MIRROR of `campaign.multi_settings.MULTI_CAMPAIGN_SCHEMA` (an import loads torch and the C++ modules; checked equal in
-#: `tests/test_campaign_status.py`).
+#: MIRROR of `campaign.round_settings.CAMPAIGN_SCHEMA` (stage C) and `campaign.multi_settings.MULTI_CAMPAIGN_SCHEMA`
+#: (stage D): an import loads torch and the C++ modules; checked equal in `tests/test_campaign_status.py`.
+POST_CAMPAIGN_SCHEMA = "ts-post-train-v1"
 MULTI_CAMPAIGN_SCHEMA = "ts-multi-train-v3"
+#: The campaign formats read, each with the path of an airport's whole cell in its select readout (`whole_cell`).
+SCHEMAS = {POST_CAMPAIGN_SCHEMA: (), MULTI_CAMPAIGN_SCHEMA: ("all", "all")}
 
 #: The airport shown apart by default: it holds most losses of separation (the user, 2026-11-15).
 AIRPORT = "KRDU"
 #: The start's rounds shown by default.
 START_ROUNDS = 6
-#: Where a campaign given by its id alone is (``--campaign <id>``).
-CAMPAIGNS = POOLED / "multi"
+#: Where a campaign given by its id alone is (``--campaign <id>``): stage C's, stage D's.
+CAMPAIGNS = (POOLED / "post", POOLED / "multi")
 #: Shown when a round's record does not hold a column.
 NOT_RECORDED = "n/a"
 #: Shown for a setting one record does not hold.
@@ -98,14 +108,22 @@ def shown(value: Any, form: str) -> str:
     return format(value, form)
 
 
+def whole_cell(readout: dict[str, Any], schema: str) -> dict[str, Any]:
+    """An airport's whole cell in a select readout of a campaign of format ``schema`` (`SCHEMAS`)."""
+    for key in SCHEMAS[schema]:
+        readout = readout[key]
+    return readout
+
+
 def round_line(campaign: Path, round_: int, airport: str) -> str:
     """Round ``round_`` of ``campaign`` as one line (module docstring)."""
+    schema = campaign_record(campaign)["schema"]
     j = record(campaign / f"round_{round_}" / "round.json")
     every, apart, others = Counter(), Counter(), Counter()
     masked: int | None = 0
     forced: int | None = None
     for code, readout in j["selection_readout"].items():
-        cell = readout["all"]["all"]
+        cell = whole_cell(readout, schema)
         every.update(cell["outcomes"])
         (apart if code == airport else others).update(cell["outcomes"])
         masked = None if masked is None or "speed_mask_rows" not in cell else masked + cell["speed_mask_rows"]
@@ -158,13 +176,13 @@ def reads_of(campaign: Path) -> list[tuple[str, list[str]]]:
     return reads
 
 
-def stage_d(path: Path) -> dict[str, Any]:
-    """The record ``campaign.json`` of the stage D campaign ``path``, refused by name otherwise."""
+def campaign_record(path: Path) -> dict[str, Any]:
+    """The record ``campaign.json`` of the campaign ``path`` (stage C or D, `SCHEMAS`), refused by name otherwise."""
     if not (path / "campaign.json").exists():
         raise SystemExit(f"{path}: no campaign.json (not a campaign, or not started yet)")
     own = record(path / "campaign.json")
-    if own["schema"] != MULTI_CAMPAIGN_SCHEMA:
-        raise SystemExit(f"{path}: a {own['schema']} campaign, not stage D's {MULTI_CAMPAIGN_SCHEMA}")
+    if own["schema"] not in SCHEMAS:
+        raise SystemExit(f"{path}: a {own['schema']} campaign, not a post-training campaign ({', '.join(SCHEMAS)})")
     return own
 
 
@@ -179,37 +197,45 @@ def differences(campaign: dict[str, Any], start: dict[str, Any]) -> list[str]:
 
 def status(campaign: Path, airport: str, start_rounds: int) -> list[str]:
     """The lines the runner prints (module docstring)."""
-    own = stage_d(campaign)
+    own = campaign_record(campaign)
     settings = own["inputs"]["settings"]
     start = settings["start"]
-    source = this_checkout(start["campaign"])
+    source = None if start is None else this_checkout(start["campaign"])
     lines = [f"{campaign.name}  (started {own['started_utc'][:16]} UTC at {own['git']['head'][:8]}"
-             f"{', dirty' if own['git']['dirty'] else ''}; {settings['rounds']} rounds, seed {settings['seed']})",
-             f"start: {source.name} round {start['round']}"]
-    if (source / "campaign.json").exists():
-        lines += [f"  differs from its start's campaign: {d}" for d in differences(own, stage_d(source))]
+             f"{', dirty' if own['git']['dirty'] else ''}; {settings['rounds']} rounds, seed {settings['seed']})"]
+    if source is None:
+        lines.append(f"start: the base {own['inputs']['prior']}")
     else:
-        lines.append(f"  its start's campaign is not in this checkout ({source})")
+        lines.append(f"start: {source.name} round {start['round']}")
+        if (source / "campaign.json").exists():
+            lines += [f"  differs from its start's campaign: {d}" for d in differences(own, campaign_record(source))]
+        else:
+            lines.append(f"  its start's campaign is not in this checkout ({source})")
     now = running(campaign)
     disk = shutil.disk_usage(campaign).free / 2 ** 30
     lines.append(f"now: {', '.join(now) if now else 'nothing runs on it'}   disk free {disk:.0f} GiB")
     done = done_rounds(campaign)
     lines.append(f"rounds (select readout, one draw; {airport} apart), newest first:")
     if (campaign / f"round_{done}").is_dir():
-        last = (campaign / f"round_{done - 1}" if done else source / f"round_{start['round']}") / "round.json"
-        total = record(last)["speaking"]["batches"] if last.exists() else None       # a start not in this checkout
         spoken = sum(n.startswith("record_") for n in os.listdir(campaign / f"round_{done}"))
-        phase = "the update" if (campaign / f"round_{done}" / "checkpoint.pt").exists() \
-            or (total is not None and spoken >= total) else "speaking"
-        lines.append(f"  {done:<4}running: {phase}, {spoken} of about {total if total is not None else '?'} "
-                     "batches spoken")
+        last = campaign / f"round_{done - 1}" if done else None if source is None else source / f"round_{start['round']}"
+        if last is None:   # the first round from the base: no finished round to count against
+            lines.append(f"  {done:<4}running: {spoken} batches spoken")
+        else:
+            total = record(last / "round.json")["speaking"]["batches"] if (last / "round.json").exists() \
+                else None                                                            # a start not in this checkout
+            phase = "the update" if (campaign / f"round_{done}" / "checkpoint.pt").exists() \
+                or (total is not None and spoken >= total) else "speaking"
+            lines.append(f"  {done:<4}running: {phase}, {spoken} of about {'?' if total is None else total} "
+                         "batches spoken")
     lines += [f"  {r:<4}{round_line(campaign, r, airport)}" for r in reversed(range(done))]
     if not done:
         lines.append("  (no round finished yet)")
-    first = max(0, start["round"] - start_rounds + 1)
-    lines.append(f"its start's campaign, rounds {start['round']} (the start) to {first}:")
-    lines += [f"  {r:<4}{round_line(source, r, airport)}" if (source / f"round_{r}" / "round.json").exists()
-              else f"  {r:<4}not in this checkout" for r in range(start["round"], first - 1, -1)]
+    if source is not None:
+        first = max(0, start["round"] - start_rounds + 1)
+        lines.append(f"its start's campaign, rounds {start['round']} (the start) to {first}:")
+        lines += [f"  {r:<4}{round_line(source, r, airport)}" if (source / f"round_{r}" / "round.json").exists()
+                  else f"  {r:<4}not in this checkout" for r in range(start["round"], first - 1, -1)]
     for name, models in reads_of(campaign):
         lines.append(f"read {name}:")
         lines += [f"  {m}" for m in models]
@@ -217,14 +243,21 @@ def status(campaign: Path, airport: str, start_rounds: int) -> list[str]:
 
 
 def campaign_of(given: Path) -> Path:
-    """The campaign's directory: ``given``, or `CAMPAIGNS` / ``given`` for an id alone (module docstring)."""
-    return CAMPAIGNS / given if len(given.parts) == 1 else given
+    """The campaign's directory: ``given``, or for an id alone the one directory of `CAMPAIGNS` that holds it (module
+    docstring)."""
+    if len(given.parts) > 1:
+        return given
+    found = [root / given for root in CAMPAIGNS if (root / given).is_dir()]
+    if len(found) != 1:
+        raise SystemExit(f"{given}: {'in no' if not found else 'in more than one'} of {', '.join(map(str, CAMPAIGNS))}")
+    return found[0]
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], allow_abbrev=False)
     parser.add_argument("--campaign", type=Path, required=True,
-                        help=f"the stage D campaign's directory, or its id alone (in {CAMPAIGNS})")
+                        help="the campaign's directory, or its id alone (in one of "
+                             f"{', '.join(map(str, CAMPAIGNS))})")
     parser.add_argument("--airport", default=AIRPORT, help=f"the airport shown apart (default {AIRPORT})")
     parser.add_argument("--start-rounds", type=int, default=START_ROUNDS,
                         help=f"the start's rounds shown, up to the start round (default {START_ROUNDS})")

@@ -51,13 +51,13 @@ import torch
 from aircraft import openap_performance
 from geokit import METRES_PER_DEG_LAT, wgs84_curvature_radii
 from executor.params import AIRFRAMES, START_RULES
-from ts_transformer.data.series import FlightSeries, RowStart, build_series, load_flight_dicts
-from ts_transformer.data.series_settings import SeriesSettings
+from flight_series.series import FlightSeries, RowStart, build_series, load_flight_dicts
+from flight_series.series_settings import SeriesSettings
 from vocabulary.airport import AirportGeometry
 from labeller.artefact import load_candidates, recorded_harvest_root
 from vocabulary.signals import ROW_FIELDS, FlightSignals
 from labeller.signals import signals_from_series
-from ts_transformer.repo_layout import HARVEST_ROOT, arrival_manifest_path, this_checkout
+from data_roots import HARVEST_ROOT, arrival_manifest_path, this_checkout
 from trajectory_data_process.harvest.utc import parse_iso_utc_s
 from executor.inputs import AeroRow, FlightInputs
 
@@ -218,7 +218,7 @@ def flight_inputs(series: Sequence[FlightSeries], signals: Sequence[FlightSignal
             raise ValueError(f"the series of {item.dataset_id} given with the observed flight {flight.dataset_id}")
         aircraft, polar = item.scenario.dynamics("a rollout")
         states.append(start_state(flight, int(anchor), rule, geometry, float(item.scenario.initial.m)))
-        row = AeroRow(polar.S, polar.Cl_max, polar.Cd0, polar.k, polar.stall_threshold, polar.k_stall)
+        row = AeroRow(*polar.row())
         ratio = math.nan
         if airframe == "openap":
             performance = openap_performance.performance(aircraft)

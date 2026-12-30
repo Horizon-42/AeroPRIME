@@ -4,7 +4,7 @@ inputs, the flight and the verdicts — shared by the spec's conformance referen
 Who is flown, by `group_of`: an identified type is flown on its own dynamics (`OWN`: the identified type is the dynamics
 type) or on a stand-in's (`STAND_IN`: the airframe `simulation/aircraft/performance_index.json` substitutes for it, reported, never
 gated: its errors are the stand-in's aerodynamics), when the type it is flown on publishes an approach speed
-("unspecified" is flown in its window, `flight_approach_speeds`); a flight with no identified type, with no aircraft
+(the evaluation's speed gate and the speed masks read its window); a flight with no identified type, with no aircraft
 dynamics (the index excludes its type, or nothing models it; never an A320 in its place), or whose flown type publishes
 no approach speed, is counted, not flown. The sample is a seeded permutation of a split's labelled flights, read in
 order until each airport holds ``per_airport`` flights of the asked groups (0: every one) — the pool, the count read and
@@ -24,32 +24,37 @@ Design: vocabulary.md §4.8, §5.8, §5.9, §7.2 (D11, D25, D61, D73, D77).
 
 from __future__ import annotations
 
-import math
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 import numpy as np
 import torch
 
 from executor.executor import Flown, fly
+from executor.in_wind import FlightWinds
 from executor.inputs import FlightInputs
+from labeller.air import AirportWinds
+from traffic_scene.grid import parse_utc
+from wind.field import WindField
 from labeller.flights import flight_inputs, rebuild_series
 from executor.frame import AirportCharts
 from executor.executor import GO_AROUND_EXTRA_S
-from judge.landing import LANDING_GATES, Outcome, Verdict, flown_track, judge
+from landing_judge import LANDING_GATES, FlownWind, Outcome, Verdict, flown_track, judge
 from executor.lateral import Runways
 from executor.params import ExecutorParams
-from executor.sentence import Sentences, runway_in_force, seeded
+from executor.sentence import Seed, Sentences, runway_in_force, seeded
 from executor.spec import load_spec
-from executor.speed import approach_speeds
-from ts_transformer.data.series import FlightSeries
+from aircraft.reference_speeds import reference_speed
+from flight_series.series import FlightSeries
 from labeller import artefact
 from vocabulary.airport import AirportGeometry, relative_to_runway
-from labeller.artefact import load_candidates, load_sentences, load_signals
+from labeller.artefact import load_candidates, load_sentences, load_signals, load_winds
+from labeller.decoy_roster import load_decoys
 from labeller.conformance import require_conforming_labeller
-from vocabulary.interval import later_utc, on_utc_grid
+from vocabulary.interval import in_force, later_utc, on_utc_grid
+from vocabulary.positions import positions_in_force
 from labeller.read import Reading, read_flight
 from vocabulary.records import Instruction, Refused
 from vocabulary.signals import ROW_FIELDS, FlightSignals
@@ -64,16 +69,18 @@ OWN, STAND_IN = "own dynamics", "stand-in dynamics"
 
 @dataclass(frozen=True)
 class Sentence:
-    """What one flight is flown on: its sentence on the batch's row interval (``grid`` ``[N, 5]``), its words as
+    """What one flight is flown on: its sentence on the batch's row interval (``grid`` ``[N, 4]``), its words as
     instructions on those rows (a heading word's ``info["target_deg"]`` the track it says under the runway in force at
     its row), the 2 s row of the observed flight its row 0 is (``first_row``), and — a flight taken over (multi-aircraft
     control D232) — the words in force before its row 0 (``seed``, `Spoken`'s: its row 0 heard written over them; None
     for every other flight) and the 2 s rows given before its row 0 (``given_rows``, from its first predicted step;
-    0 for every other flight), which its time limit counts (`time_limit_s`)."""
+    0 for every other flight), which its time limit counts (`time_limit_s`). ``positions``: the words' positions in
+    their bands (`vocabulary.positions`)."""
     grid: np.ndarray
+    positions: np.ndarray
     instructions: list[Instruction]
     first_row: int
-    seed: np.ndarray | None = None
+    seed: Seed | None = None
     given_rows: int = 0
 
     @property
@@ -83,28 +90,36 @@ class Sentence:
 
 def sentence_on_interval(reading: Reading, signals: FlightSignals, interval_s: float, geometry: AirportGeometry,
                          words: Words) -> Sentence:
-    """A labelled flight's sentence on the row interval (module docstring): `on_utc_grid`, read at the
-    heights the labeller checked its words at; its words as instructions on the new rows."""
+    """A labelled flight's sentence on the row interval (module docstring): `on_utc_grid`, its last Δ row's target on
+    the reading's final line; its words as instructions on the new rows."""
     courses = [candidate.course_deg for candidate in geometry.candidates]
-    first, grid = on_utc_grid(reading.words, signals.entry_time_utc, interval_s, words.spec.step_s,
-                              reading.held_height_m, words, courses)
-    return Sentence(grid=grid, instructions=instructions_of(grid, geometry, words), first_row=first)
+    first, grid, positions = on_utc_grid(reading.words, reading.positions, signals.entry_time_utc, interval_s,
+                                         words.spec.step_s, reading.height_m, reading.distance_m,
+                                         reading.final_line, words, courses)
+    return Sentence(grid=grid, positions=positions, instructions=instructions_of(grid, positions, geometry, words),
+                    first_row=first)
 
 
-def instructions_of(grid: np.ndarray, geometry: AirportGeometry, words: Words, seed: np.ndarray | None = None
-                    ) -> list[Instruction]:
-    """A sentence's words as instructions on its rows (what the judge reads): a heading word's ``target_deg`` the track
-    it says under the runway in force at its row (`sentence.runway_in_force`; the runway column comes first in a row).
+def instructions_of(grid: np.ndarray, positions: np.ndarray, geometry: AirportGeometry, words: Words,
+                    seed: Seed | None = None) -> list[Instruction]:
+    """A sentence's words as instructions on its rows (what the judge reads): each class or position said, as the class
+    in force with its position in force (`Instruction.position`); a heading word's ``target_deg`` the track it says
+    under the runway in force at its row (`sentence.runway_in_force`; the runway column comes first in a row), as the
+    executor hears it (`laws.cpp` `word_error`: a position said alone after a runway word is heard under the new course).
+    A label reads the same either way: both labellers say the heading class again at a course change
+    (`sentence.assemble`, `Corrector._heading`), so a stored position said alone shares its class's course.
     ``seed``: a taken-over flight's words in force before its row 0 (`Sentence.seed`), said at its row 0 where row 0
     says nothing, as the executor hears them (`sentence.seeded`, `Spoken`: issued at the flight's first row)."""
     courses = [candidate.course_deg for candidate in geometry.candidates]
-    grid = seeded(grid, seed)
+    grid, positions = seeded(grid, positions, seed)
     runway = runway_in_force(grid, seed)
+    classes, placed = in_force(grid), positions_in_force(grid, positions)
     instructions = []
-    for row, column in zip(*np.nonzero(grid != UNCHANGED)):
-        value = int(grid[row, column])
-        info = {"target_deg": words.heading_track_deg(value, courses[runway[row]])} if column == HEADING else {}
-        instructions.append(Instruction(int(column), value, int(row), "said", info))
+    for row, column in zip(*np.nonzero((grid != UNCHANGED) | ~np.isnan(positions))):
+        value, position = int(classes[row, column]), float(placed[row, column])
+        info = ({"target_deg": (courses[runway[row]] + words.band_value(HEADING, value, position)) % 360.0}
+                if column == HEADING else {})
+        instructions.append(Instruction(int(column), value, int(row), "said", info, position=position))
     return instructions
 
 
@@ -130,10 +145,12 @@ class Batch:
     sentences: list[Sentence]       # what is flown, on ``row_interval_s``
     row_interval_s: float
     geometries: list[AirportGeometry]               # with each candidate's vertical path (`candidates.json`)
-    approach_speeds: list[tuple[float, float, float]]   # `flight_approach_speeds`
     #: the airframe each flight is flown on (`flown_typecode`): the judge's evaluation of a landing reads it
     typecodes: list[str]
     groups: list[str]               # OWN or STAND_IN, per flight
+    #: each flight's airport's wind field (`labeller.air.AirportWinds.of`): None for every flight of a
+    #: ground-referenced artefact (design `docs/wind_air_referenced_words.md` W6)
+    wind_fields: list[WindField | None]
     drawn: dict[str, Any]           # the sample's description: pool, read, exclusions, per airport
     #: the flights the row interval refused, by reason in the order first met (the description writes them by count;
     #: parts of a split add up to the whole's order of a tie, `instruction_closed_loop.merge_tallies`); a batch built
@@ -145,6 +162,17 @@ class Batch:
         its airframe read as ``airframe`` (the executor spec's, `ExecutorParams.start_rule` and ``airframe``)."""
         return flight_inputs(self.series, self.observed, [s.first_row for s in self.sentences], self.geometries, rule,
                              device=device, airframe=airframe)
+
+    def flight_winds(self, rows: Sequence[int] | None = None) -> FlightWinds | None:
+        """Each flight's wind as the executor takes it (`executor.in_wind.FlightWinds`): its airport's field and the
+        UTC time of its own cycle 0, the observed 2 s row it is flown from (``rows``, one a flight; its sentence's first
+        row when not given): the observed flight's entry time + that row's ``time_s``. None for a ground-referenced
+        artefact. An air-referenced executor spec refuses None, a ground one a wind."""
+        if all(f is None for f in self.wind_fields):
+            return None
+        rows = [s.first_row for s in self.sentences] if rows is None else list(rows)
+        return FlightWinds(self.wind_fields, np.array([parse_utc(o.entry_time_utc).timestamp() + float(o.time_s[r])
+                                                       for o, r in zip(self.observed, rows, strict=True)]))
 
 
 #: The checks this process has run, by (executor spec, artefact) resolved: the code in a process does not change, so a
@@ -204,21 +232,15 @@ def group_of(series: FlightSeries) -> str:
         # the performance index excludes the type, or nothing models it: the signals keep the flight
         # (`all-flights`), but there is no airframe to fly it on
         return NO_FLIGHT_MODEL
-    if math.isnan(approach_speeds(source["dynamics_typecode"])[0]):
+    if reference_speed(source["dynamics_typecode"]) is None:
         return "flown type publishes no approach speed"
     return OWN if identified == source["dynamics_typecode"] else STAND_IN
 
 
 def flown_typecode(series: FlightSeries) -> str:
     """The type of the airframe a flown flight is flown on: its own, or a stand-in's (`group_of`). The evaluation's
-    speed gate reads it when the judge asks the evaluation about a landing (`judge.landing_verdict`)."""
+    speed gate reads it when the judge asks the evaluation about a landing (`landing_judge.landing_verdict`)."""
     return series.scenario.source["dynamics_typecode"]
-
-
-def flight_approach_speeds(series: FlightSeries) -> tuple[float, float, float]:
-    """The published approach speeds a flown flight's "unspecified" reads (`speed.approach_speeds`): those of the type it
-    is flown on (`flown_typecode`), as the evaluation's speed gate reads them."""
-    return approach_speeds(flown_typecode(series))
 
 
 @dataclass
@@ -229,10 +251,17 @@ class Drawn:
     series: list[FlightSeries]
     groups: list[str]
     geometries: dict[str, AirportGeometry]
+    #: the artefact's wind fields (`labeller.artefact.load_winds`; a ground-referenced artefact's know none)
+    winds: AirportWinds
     description: dict[str, Any]
     #: the flights not drawn, by group in the order first met (the description writes them by count; parts of a split
     #: add up to the whole's order of a tie, `merge_descriptions`)
     excluded_seen: Counter
+
+
+def artefact_winds(directory: Path) -> AirportWinds:
+    """The wind fields of the artefact ``directory`` (`labeller.artefact.load_winds` under its spec)."""
+    return load_winds(directory, artefact.load_spec(directory))
 
 
 def part_of(order: list[int], part: tuple[int, int]) -> list[int]:
@@ -246,13 +275,14 @@ def part_of(order: list[int], part: tuple[int, int]) -> list[int]:
 
 def draw_flights(directory: Path, split: str, candidates: list[int], *, per_airport: int, seed: int,
                  groups: tuple[str, ...] = (OWN,), part: tuple[int, int] = (0, 1), at_most: bool = False,
-                 signals: list[FlightSignals] | None = None) -> Drawn:
+                 signals: Sequence[FlightSignals] | Mapping[int, FlightSignals] | None = None) -> Drawn:
     """Of the split's signals at ``candidates``, the first ``per_airport`` of ``groups`` per airport (0: every
     one), in a seeded permutation — refused when an airport has fewer, unless ``at_most`` (as many as it has);
     ``part`` ``(k, n)`` draws only the ``k``-th of ``n`` consecutive blocks of that
     permutation (`part_of`; every flight only, ``per_airport`` 0): the parts' flights in turn are the whole draw's, and
     their descriptions add up to its (`merge_descriptions`). ``signals``: the split's signals when the caller has them
-    loaded already (`artefact.load_signals`; read here when not)."""
+    loaded already, by their place in the split (`artefact.load_signals`, or `artefact.load_signals_at` holding every
+    candidate; read here when not)."""
     if part[1] > 1 and per_airport:
         raise ValueError("a split is drawn in parts only with every flight (per_airport 0): a cap per airport is the "
                          "whole permutation's")
@@ -287,7 +317,7 @@ def draw_flights(directory: Path, split: str, candidates: list[int], *, per_airp
         raise ValueError(f"the {split} split holds too few eligible flights: {short} short")
     return Drawn(indices=[i for i, _, _ in taken], signals=[signals[i] for i, _, _ in taken],
                  series=[s for _, s, _ in taken], groups=[g for _, _, g in taken], geometries=geometries,
-                 excluded_seen=excluded, description={"split": split, "seed": seed, "per_airport": per_airport or "every labelled flight",
+                 winds=artefact_winds(directory), excluded_seen=excluded, description={"split": split, "seed": seed, "per_airport": per_airport or "every labelled flight",
                               "groups": list(groups), "pool": len(order), "read": read,
                               "excluded": dict(excluded.most_common()), "flights": len(taken),
                               "by_group": dict(Counter(g for _, _, g in taken)),
@@ -340,8 +370,8 @@ def batch_of(drawn: Drawn, keep: list[int], readings: list[Reading], row_interva
                  observed=[drawn.signals[i] for i in flights],
                  series=[drawn.series[i] for i in flights], readings=kept_readings, sentences=sentences,
                  row_interval_s=row_interval_s, geometries=[drawn.geometries[drawn.signals[i].airport] for i in flights],
-                 approach_speeds=[flight_approach_speeds(drawn.series[i]) for i in flights],
                  typecodes=[flown_typecode(drawn.series[i]) for i in flights], groups=[drawn.groups[i] for i in flights],
+                 wind_fields=[drawn.winds.of(drawn.signals[i].airport) for i in flights],
                  drawn={**drawn.description, "row_interval_s": row_interval_s,
                         "refused_on_interval": dict(refused.most_common())}, refused_seen=refused)
 
@@ -376,14 +406,19 @@ def draw_readings(directory: Path, split: str, spec: VocabularySpec, words: Word
                             at_most=True)
         drawn = Drawn(indices=drawn.indices + more.indices, signals=drawn.signals + more.signals,
                       series=drawn.series + more.series, groups=drawn.groups + more.groups,
-                      geometries=drawn.geometries, excluded_seen=drawn.excluded_seen + more.excluded_seen,
+                      geometries=drawn.geometries, winds=drawn.winds,
+                      excluded_seen=drawn.excluded_seen + more.excluded_seen,
                       description={**drawn.description, "go_around_flights": more.description})
     readings = []
+    decoys = load_decoys(directory, spec)
     for i, flight in zip(drawn.indices, drawn.signals):
-        reading = read_flight(flight, drawn.geometries[flight.airport], spec, words)
+        reading = read_flight(flight, drawn.geometries[flight.airport], spec, words,
+                              wind=drawn.winds.of(flight.airport), decoys=decoys.of(flight.dataset_id))
         k = stored[i]
-        grid = sentences["words"][sentences["offsets"][k]: sentences["offsets"][k + 1]]
-        if not np.array_equal(reading.words, grid) or reading.runway_index != int(sentences["runway_index"][k]):
+        rows = slice(sentences["offsets"][k], sentences["offsets"][k + 1])
+        grid, positions = sentences["words"][rows], sentences["positions"][rows]
+        if (not np.array_equal(reading.words, grid) or not np.array_equal(reading.positions, positions, equal_nan=True)
+                or reading.runway_index != int(sentences["runway_index"][k])):
             raise ValueError(f"{flight.dataset_id}: the re-read sentence differs from the stored one")
         readings.append(reading)
     return drawn, readings
@@ -396,8 +431,8 @@ def subset(batch: Batch, indices: list[int]) -> Batch:
                  series=[batch.series[i] for i in indices],
                  readings=[batch.readings[i] for i in indices], sentences=[batch.sentences[i] for i in indices],
                  row_interval_s=batch.row_interval_s, geometries=[batch.geometries[i] for i in indices],
-                 approach_speeds=[batch.approach_speeds[i] for i in indices],
                  typecodes=[batch.typecodes[i] for i in indices], groups=[batch.groups[i] for i in indices],
+                 wind_fields=[batch.wind_fields[i] for i in indices],
                  drawn=batch.drawn, refused_seen=batch.refused_seen)
 
 
@@ -427,19 +462,21 @@ def reserve_s(batch: Batch) -> float:
 def fly_sentences(batch: Batch, params: ExecutorParams, words: Words, *, device: torch.device) -> Flown:
     """Fly every flight's sentence from its first row."""
     f64 = torch.float64
-    sentences = Sentences([s.grid for s in batch.sentences], words, step_s=batch.row_interval_s, device=device,
-                          seeds=[s.seed for s in batch.sentences])
+    sentences = Sentences([s.grid for s in batch.sentences], [s.positions for s in batch.sentences], words,
+                          step_s=batch.row_interval_s, device=device, seeds=[s.seed for s in batch.sentences])
     return fly(batch.inputs(params.start_rule, device, params.airframe), sentences,
                Runways.of(batch.geometries, words.spec, dtype=f64, device=device),
                AirportCharts.of(batch.geometries, dtype=f64, device=device),
-               torch.tensor(batch.approach_speeds, dtype=f64, device=device), params, words,
+               params, words,
                time_limit_s=torch.tensor(time_limits_s(batch, params, words.spec.step_s), dtype=f64, device=device),
-               reserve_s=reserve_s(batch))
+               reserve_s=reserve_s(batch), winds=batch.flight_winds())
 
 
 def judge_batch(batch: Batch, flown: Flown, words: Words) -> list[Verdict]:
+    winds = batch.flight_winds()
     return [judge(flown, j, batch.geometries[j], batch.sentences[j].instructions,
-                  batch.row_interval_s, batch.signals[j], words.spec, words, batch.typecodes[j])
+                  batch.row_interval_s, batch.signals[j], words.spec, words, batch.typecodes[j],
+                  FlownWind.of(winds, j))
             for j in range(len(batch.sentences))]
 
 
@@ -473,7 +510,7 @@ def word_results(verdict: Verdict) -> tuple[list[tuple[str, bool]], int] | None:
 
 
 def landing_evaluations(crossings: Sequence[dict[str, Any] | None]) -> dict[str, int]:
-    """The evaluation's verdicts on the approach crossings among ``crossings`` (`judge.landing_verdict`): how many, how
+    """The evaluation's verdicts on the approach crossings among ``crossings`` (`landing_judge.landing_verdict`): how many, how
     many passed, and how many failed each gate (a crossing can fail more than one)."""
     evaluated = [c["evaluation"] for c in crossings if c is not None and "evaluation" in c]
     return {"approach_crossings": len(evaluated), "passed": sum(e["verdict"] == "pass" for e in evaluated),

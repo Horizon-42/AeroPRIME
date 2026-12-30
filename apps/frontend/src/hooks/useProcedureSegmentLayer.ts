@@ -180,7 +180,7 @@ export function useProcedureSegmentLayer({ enabled = true }: { enabled?: boolean
         if (isMissingJsonAsset(error)) {
           console.warn(
             `[useProcedureSegmentLayer] procedure-details data for ${activeAirportCode} not found. ` +
-              "Run: python apps/frontend/python/preprocess_procedures.py --airport <ICAO>",
+              "Run: ./py -m airport_data.preprocess_procedures --airport <ICAO>",
           );
         } else {
           console.error("[useProcedureSegmentLayer]", error);

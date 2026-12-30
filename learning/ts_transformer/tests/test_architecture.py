@@ -67,7 +67,7 @@ def _imported_names(path: Path) -> set[str]:
         elif isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
     # The layering rules below are written in package-relative names (`control.envelope`,
-    # `dataset`); every live import of the package is qualified (`ts_transformer.data.series`).
+    # `dataset`); every live import of the package is qualified (`flight_series.series`).
     return {_package_relative(name) for name in names}
 
 
@@ -176,11 +176,12 @@ def test_no_runner_imports_another_runner(tmp_path):
 
 #: The packages of the two-tier line that moved down into the shared environment (architecture step 2, 2026-11-11):
 #: the language (`simulation/vocabulary/`), the executor's flying part (`simulation/executor/`), the dynamics it rolls
-#: (`simulation/dynamics/`), the judges (`simulation/judge/`: the landing judge and the evaluation's core) and the plain
-#: utilities (`simulation/io_utils.py`). The layering rules below read them as groups of the package, as before the move.
-MOVED_DOWN = {"vocabulary", "executor", "dynamics", "judge", "io_utils"}
+#: (`simulation/dynamics/`), the judges (`simulation/judge/`, the evaluation's core, and `simulation/landing_judge.py`,
+#: out of `judge/` since architecture review 2.4) and the plain utilities (`simulation/io_utils.py`). The layering rules below read them as groups of the package, as before the move.
+MOVED_DOWN = {"vocabulary", "executor", "dynamics", "judge", "landing_judge", "io_utils"}
 #: The package of the two-tier line that moved out into the data lane (architecture step 2.5): the labeller
-#: (`data_pipe/labeller/`: the old `instructions/`, `prior/procedure.py`, `autopilot/{flights,closed_loop}.py`).
+#: (`data_pipe/labeller/`: the old `instructions/`, `prior/procedure.py`, `autopilot/flights.py`; `closed_loop.py` went
+#: back to `autopilot/` in architecture review 2.3, 2026-11-20).
 MOVED_OUT = {"labeller"}
 
 
@@ -194,29 +195,28 @@ def _groups() -> set[str]:
 INSTRUCTIONS = REPO_ROOT / "data_pipe" / "labeller"
 #: The traffic windows (architecture step 4): the window layer below every method.
 TRAFFIC_WINDOWS = REPO_ROOT / "data_pipe" / "traffic_windows"
-#: The labeller sits below every model (framework document §2): it reads the torch-free data-plane modules its signals
-#: come through, the vocabulary, itself and the plain utilities (the day split that deals them is `scenes.day_split`:
-#: `TRAFFIC_SCENE_MAY_IMPORT`).
-INSTRUCTIONS_MAY_IMPORT = {"data.channels", "vocabulary", "io_utils"}
-#: By file, what the labeller's two modules that fly the executor add (they were `autopilot/` before step 2.5, under
-#: `AUTOPILOT_MAY_IMPORT`; torch with them): the executor's inputs rebuilt from the data plane, and the closed-loop
-#: reading through the replay, the start and the executor's check — crossings into the learning lane, listed.
-LABELLER_FLYING_MAY_IMPORT = {
-    "flights.py": {"executor", "dynamics", "judge", "data.series", "data.series_settings", "repo_layout"},
-    "closed_loop.py": {"executor", "dynamics", "judge", "autopilot.replay", "autopilot.start", "autopilot.conformance"},
-}
+#: The labeller sits below every model (framework document §2): it reads the torch-free data-plane module its signals
+#: come through (`flight_series.channels`, in the data lane since architecture review 2.3), the vocabulary, itself and
+#: the plain utilities (the day split that deals them is `scenes.day_split`: `TRAFFIC_SCENE_MAY_IMPORT`).
+INSTRUCTIONS_MAY_IMPORT = {"flight_series.channels", "vocabulary", "io_utils"}
+#: By file, what the labeller's module that flies the executor adds (it was `autopilot/` before step 2.5, under
+#: `AUTOPILOT_MAY_IMPORT`; torch with it): the executor's inputs rebuilt from the data plane (`flight_series.series`
+#: imports torch). Nothing of the learning lane (the closed-loop reading went back to `autopilot/`, review 2.3).
+LABELLER_FLYING_MAY_IMPORT = {"flights.py": {"executor", "dynamics", "judge", "flight_series.series",
+                                             "flight_series.series_settings"}}
+#: The data-plane package the labeller's rule reads module by module, as it read the package's own `data/` before.
+DATA_PLANE = "flight_series"
 
 
 def _labeller_refused(file_name: str, name: str) -> bool:
     """Whether the labeller's module ``file_name`` may not import ``name``: torch and the executor's modules only in the
-    two that fly it; outside the labeller only `INSTRUCTIONS_MAY_IMPORT` and that file's own list."""
+    one that flies it; outside the labeller only `INSTRUCTIONS_MAY_IMPORT` and that file's own list."""
     top = name.split(".")[0]
     flying = file_name in LABELLER_FLYING_MAY_IMPORT
     if top == "torch" or top == "labeller":
         return not flying and (top == "torch" or _of_executor(name))
     allowed = INSTRUCTIONS_MAY_IMPORT | LABELLER_FLYING_MAY_IMPORT.get(file_name, set())
-    # a library; or the parent `autopilot` of `from ts_transformer.autopilot import x`, where an `autopilot.` module is listed
-    if top not in _groups() or (name == "autopilot" and any(m.startswith("autopilot.") for m in allowed)):
+    if top not in _groups() | {DATA_PLANE}:     # a library
         return False
     module = top if top in allowed else ".".join(name.split(".")[:2])
     return module not in allowed
@@ -230,28 +230,33 @@ def test_the_instructions_package_sits_below_the_models():
         for name in _imported_names(path):
             assert not _labeller_refused(path.name, name), f"{rel} imports {name}"
     # the rule refuses what it must
-    assert _labeller_refused("artefact.py", "labeller.closed_loop") and _labeller_refused("artefact.py", "labeller.flights")
+    assert _labeller_refused("artefact.py", "autopilot.closed_loop") and _labeller_refused("artefact.py", "labeller.flights")
     assert _labeller_refused("artefact.py", "torch") and _labeller_refused("artefact.py", "executor.single")
-    assert _labeller_refused("closed_loop.py", "autopilot.window_anything") and _labeller_refused("artefact.py", "autopilot")
-    assert not _labeller_refused("closed_loop.py", "autopilot.replay") and not _labeller_refused("closed_loop.py", "torch")
+    assert _labeller_refused("flights.py", "autopilot.replay") and _labeller_refused("artefact.py", "autopilot")
+    assert _labeller_refused("flights.py", "repo_layout") and not _labeller_refused("flights.py", "torch")
+    assert _labeller_refused("artefact.py", "flight_series.series") and _labeller_refused("read.py", "flight_series")
+    assert not _labeller_refused("signals.py", "flight_series.channels") and not _labeller_refused("flights.py", "flight_series.series")
     assert not _labeller_refused("artefact.py", "labeller.read") and not _labeller_refused("artefact.py", "vocabulary.words")
 
 
 #: What the packages moved down into `simulation/` may import from outside it (the user, 2026-11-11: the shared
 #: environment imports nothing outside it), by package (none since architecture step 2.3).
 SIMULATION_OUTSIDE_IMPORTS = {"vocabulary": set(), "executor": set(), "dynamics": set(), "judge": set(),
-                              "traffic_scene": set()}
+                              "landing_judge": set(), "traffic_scene": set()}
 #: The third-party libraries the shared environment computes with (the vocabulary only with numpy: it is torch-free).
 SIMULATION_LIBRARIES = {"vocabulary": {"numpy"}, "executor": {"numpy", "torch"}, "dynamics": {"numpy", "torch"},
-                        "judge": {"numpy"}, "traffic_scene": {"numpy"}}
+                        "judge": {"numpy"}, "landing_judge": {"numpy"}, "traffic_scene": {"numpy"}}
 #: The order inside the shared environment, between the packages moved down (`MOVED_DOWN`), by package or by module:
 #: the language and the dynamics below the executor, as before the move (`INSTRUCTIONS_MAY_IMPORT`,
-#: `AUTOPILOT_MAY_IMPORT`); the landing judge above the executor; of the judge's core, the language reads the
-#: thresholds (the assessment context) and the executor's C++ header the speed gate's constants; the scene
-#: (`traffic_scene`, not moved down) imports none of them.
+#: `AUTOPILOT_MAY_IMPORT`); the landing judge above the executor and the judge's core, which reads neither (architecture
+#: review 2.4: the landing judge in `judge/` made judge ⇄ executor and judge ⇄ vocabulary cycles); of the judge's core,
+#: the language reads the thresholds (the assessment context) and the executor's C++ header the speed gate's
+#: constants; the scene (`traffic_scene`, not moved down) imports none of them.
 SIMULATION_MAY_IMPORT_MOVED = {"vocabulary": {"io_utils", "judge.thresholds"}, "dynamics": {"io_utils"},
                                "executor": {"vocabulary", "dynamics", "io_utils", "judge.speed_gate"},
-                               "judge": {"vocabulary", "executor", "dynamics", "io_utils"}, "traffic_scene": set()}
+                               "judge": {"io_utils"},
+                               "landing_judge": {"vocabulary", "executor", "dynamics", "judge", "io_utils"},
+                               "traffic_scene": set()}
 
 
 def _refused_moved_down(name: str, package: str) -> bool:
@@ -273,7 +278,9 @@ def test_the_moved_down_packages_import_nothing_outside_the_simulation():
     torch-free (the language sits below every model)."""
     for package, allowed in SIMULATION_OUTSIDE_IMPORTS.items():
         # the code only: a package's tests import pytest
-        files = [path for path in (SIMULATION / package).rglob("*.py") if not {"build", "tests"} & set(path.parts)]
+        module = SIMULATION / f"{package}.py"                         # a module directly in the lane, or a package
+        files = [module] if module.is_file() else [
+            path for path in (SIMULATION / package).rglob("*.py") if not {"build", "tests"} & set(path.parts)]
         assert files, f"the {package} package is empty; this test would pass vacuously"
         for path in files:
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -287,7 +294,9 @@ def test_the_moved_down_packages_import_nothing_outside_the_simulation():
     assert _outside_simulation("labeller.artefact", {"numpy"})
     assert _refused_moved_down("dynamics.inverse", "vocabulary") and _refused_moved_down("executor.plant", "dynamics")
     assert not _refused_moved_down("vocabulary.words", "executor") and not _refused_moved_down("io_utils", "dynamics")
-    assert _refused_moved_down("judge.landing", "vocabulary") and not _refused_moved_down("judge.thresholds", "vocabulary")
+    assert _refused_moved_down("landing_judge", "vocabulary") and not _refused_moved_down("judge.thresholds", "vocabulary")
+    assert _refused_moved_down("executor.frame", "judge") and _refused_moved_down("vocabulary.airport", "judge")
+    assert not _refused_moved_down("executor.frame", "landing_judge")
     assert not _outside_simulation("vocabulary.words", set()) and not _outside_simulation("geokit", set())
 
 
@@ -303,7 +312,7 @@ SCENE_PACKAGES = (SIMULATION / "traffic_scene", REPO_ROOT / "data_pipe" / "scene
 TRAFFIC_SCENE_CLOCK = {"scenes.day_split", "scenes.held_out_split", "traffic_scene.grid"}
 #: The clock a package of `simulation/` may read: the row grid alone (the day split is the data lane's).
 TRAFFIC_SCENE_CLOCK_SIMULATION = {"traffic_scene.grid"}
-TRAFFIC_SCENE_JUDGE = {"traffic_scene.separation", "traffic_scene.runway_schedule"}
+TRAFFIC_SCENE_JUDGE = {"traffic_scene.separation", "traffic_scene.runway_schedule", "traffic_scene.judge_rules"}
 #: an aircraft against a runway and established on its final, the geometry the optimizer's judge reads too
 TRAFFIC_SCENE_FINAL = {"traffic_scene.final"}
 #: By directory or file (a file's entry wins over its directory's): the package's layers and the two-tier packages moved
@@ -312,7 +321,6 @@ TRAFFIC_SCENE_FINAL = {"traffic_scene.final"}
 TRAFFIC_SCENE_MAY_IMPORT = {
     INSTRUCTIONS: TRAFFIC_SCENE_CLOCK | TRAFFIC_SCENE_FINAL,
     INSTRUCTIONS / "flights.py": TRAFFIC_SCENE_CLOCK,
-    INSTRUCTIONS / "closed_loop.py": TRAFFIC_SCENE_CLOCK,
     SIMULATION / "vocabulary": TRAFFIC_SCENE_CLOCK_SIMULATION | TRAFFIC_SCENE_FINAL,
     # the caller's speed mask, the vocabulary's one module that reads other aircraft: moved here from `post/` (the user,
     # 2026-11-14), it reads the judge's rules (the aircraft next ahead and the distance required) as `post/` did
@@ -356,7 +364,9 @@ def test_only_the_runners_the_executor_and_the_prior_reach_the_instructions_pack
     for path in _module_files():
         rel = path.relative_to(TS_DIR).as_posix()
         if any(name.split(".")[0] in ("labeller", "vocabulary") for name in _imported_names(path)):
-            assert rel.startswith(("experiments/", "campaign/", "autopilot/", "prior/", "post/", "multi/", "baselines/")), \
+            # `diagnostics/`: one-off measurements, above the packages like the runners (the user 2026-11-21)
+            assert rel.startswith(("experiments/", "diagnostics/", "campaign/", "autopilot/", "prior/", "post/",
+                                   "multi/", "baselines/")), \
                 f"{rel} imports the instructions package"
 
 
@@ -367,8 +377,8 @@ AUTOPILOT = TS_DIR / "autopilot"
 #: model, the training plane, a runner, a prediction path's own package or a layer above it. The traffic windows'
 #: rule of who may be commanded (`traffic_windows.commandable`) names the reasons an airframe is not flown; the start
 #: moves a window's start as the traffic windows define the move (`traffic_windows.motion`).
-AUTOPILOT_MAY_IMPORT = ("autopilot.", "labeller.", "vocabulary.", "executor.", "dynamics.", "judge.", "io_utils",
-                        "repo_layout", "data.series", "data.series_settings", "traffic_windows.commandable",
+AUTOPILOT_MAY_IMPORT = ("autopilot.", "labeller.", "vocabulary.", "executor.", "dynamics.", "judge.", "landing_judge",
+                        "io_utils", "repo_layout", "traffic_windows.commandable",
                         "traffic_windows.motion")
 
 
@@ -436,14 +446,14 @@ def test_only_the_runners_and_the_post_training_reach_the_prior():
 #: What the runners of the prior may take from `autopilot/` (vocabulary §6 items 3, 5, 6; D67, D69; prior §12 B4): the
 #: modules of the executor, the single flight, the start of a closed loop and the judge, whole; and of the closed-loop
 #: reading only the check that its sentences may be read.
-PRIOR_RUNNER_AUTOPILOT_MODULES = {"executor.executor", "executor.single", "autopilot.start", "judge.landing"}
+PRIOR_RUNNER_AUTOPILOT_MODULES = {"executor.executor", "executor.single", "autopilot.start", "landing_judge"}
 #: The executor's packages: `autopilot/` (the start, the closed loop) and `simulation/executor/`; and its landing judge
-#: (`simulation/judge/landing.py`, `LANDING_JUDGE`). The rest of `judge` (the evaluation's core) is not the executor.
+#: (`simulation/landing_judge.py`, `LANDING_JUDGE`). The rest of `judge` (the evaluation's core) is not the executor.
 EXECUTOR_PACKAGES = ("autopilot", "executor")
-LANDING_JUDGE = "judge.landing"
-#: The executor's modules outside its packages: the landing judge, and the labeller's two modules that fly it (they were
-#: `autopilot/` before architecture step 2.5).
-EXECUTOR_MODULES = (LANDING_JUDGE, "labeller.closed_loop", "labeller.flights")
+LANDING_JUDGE = "landing_judge"
+#: The executor's modules outside its packages: the landing judge, and the labeller's module that flies it (it was
+#: `autopilot/` before architecture step 2.5; the closed-loop reading went back to `autopilot/`, review 2.3).
+EXECUTOR_MODULES = (LANDING_JUDGE, "labeller.flights")
 
 
 def _of_executor(module: str) -> bool:
@@ -453,10 +463,11 @@ def _of_executor(module: str) -> bool:
 
 
 #: Single names of the executor's modules the runners may import (executor §7): the closed-loop opener and its checks
-#: (`require_conforming_closed_loop`: a campaign's start only, `campaign_train`); the speed under
-#: "unspecified" of an aircraft the executor does not fly, which the speed mask reads (D307).
-PRIOR_RUNNER_AUTOPILOT_NAMES = {"labeller.closed_loop": {"open_closed_loop", "require_conforming_closed_loop"},
-                                "executor.speed": {"UnspecifiedSpeed"}}
+#: (`require_conforming_closed_loop`: a campaign's start only, `campaign_train`); an aircraft's approach-speed
+#: window, which the speed masks and the separation mask read, and the true airspeed of an indicated one.
+PRIOR_RUNNER_AUTOPILOT_NAMES = {"autopilot.closed_loop": {"open_closed_loop", "require_conforming_closed_loop"},
+                                "executor.speed": {"ApproachWindow", "tas_mps"},
+                                "executor.in_wind": {"FlightWinds"}, "executor.variation": {"VariationSetting"}}
 
 
 def _autopilot_imports_refused(source: str) -> list[str]:
@@ -494,19 +505,19 @@ def test_the_prior_runners_take_from_autopilot_only_what_its_interface_lists():
     for path in runners:
         refused = _autopilot_imports_refused(path.read_text(encoding="utf-8"))
         assert not refused, f"{path.name}: {refused}"
-    assert not _autopilot_imports_refused("from labeller.closed_loop import open_closed_loop\n"
+    assert not _autopilot_imports_refused("from ts_transformer.autopilot.closed_loop import open_closed_loop\n"
                                           "from ts_transformer.autopilot.start import anything\n"
-                                          "from judge import landing\n"
+                                          "from landing_judge import judge\n"
                                           "from judge.metrics import evaluate_record\n")
-    assert _autopilot_imports_refused("from labeller.closed_loop import read\n"
+    assert _autopilot_imports_refused("from ts_transformer.autopilot.closed_loop import read\n"
                                       "from ts_transformer.autopilot.replay import Batch\n"
                                       "from labeller import flights\n"
                                       "from executor.plant import INTEGRATOR_DT_S\n"
-                                      "import judge.landing.sub\n"
-                                      "import labeller.closed_loop\n") == [
-        "from labeller.closed_loop import read", "from autopilot.replay import Batch", "from labeller import flights",
-        "from executor.plant import INTEGRATOR_DT_S", "import judge.landing.sub",
-        "import labeller.closed_loop"]
+                                      "import landing_judge.sub\n"
+                                      "import ts_transformer.autopilot.closed_loop\n") == [
+        "from autopilot.closed_loop import read", "from autopilot.replay import Batch", "from labeller import flights",
+        "from executor.plant import INTEGRATOR_DT_S", "import landing_judge.sub",
+        "import autopilot.closed_loop"]
 
 
 POST = TS_DIR / "post"
@@ -535,14 +546,15 @@ PRIOR_INTERFACE = {
                          "open_val_read", "ValRead", "run_config", "trained_settings"},
     "prior.model": {"Prior"},
     "prior.cache": {"COPIED", "MERGED", "FRONT_ATTENTIONS"},
-    "prior.inputs": {"state_inputs", "sentence_rows", "own_flight_key"},
+    "prior.inputs": {"state_inputs", "sentence_rows", "own_flight_key", "reads_wind"},
     "prior.loop": {"LoopRows"},
-    "prior.source": {"ArtefactSource", "require_selection_of"},
-    "prior.speaker": {"Speaker", "Position", "go_around_bound", "MOST_GO_AROUNDS", "draw", "Permitted", "ColumnMasks",
-                      "runway_after"},
-    "prior.train": {"batch_nll", "masked_log_probability", "RecordMasks", "log_probability_under"},
+    "prior.source": {"ArtefactSource", "require_selection_of", "artefact_winds"},
+    "prior.speaker": {"Speaker", "Position", "go_around_bound", "MOST_GO_AROUNDS", "NUMBERS_PER_ROW", "draw",
+                      "Permitted", "ColumnMasks", "runway_after"},
+    "prior.train": {"batch_nll", "masked_log_probability", "RecordMasks", "log_probability_under", "DRAWN_TERMS",
+                    "decay_groups", "DECAY_ALL", "DECAY_SCOPES", "DECAY_WEIGHTS"},
     "prior.selection": {"require_rule", "kept", "left_out", "side", "SIDES", "REASONS", "CELL"},
-    "prior.batch": {"collate", "RowTensors"},
+    "prior.batch": {"collate", "RowTensors", "POSITION_COLUMNS"},
 }
 
 
@@ -636,9 +648,11 @@ SPEAKING_LOOP = "campaign.speaking_loop"
 #: review §6.1, M3), the command line both stages share and which commanded aircraft of a traffic window the model flies
 #: (architecture plan step 4).
 STAGE_C_CAMPAIGN = {"campaign.flyable", "campaign.window_loop", "campaign.window_result", "campaign.grpo_round",
-                    "campaign.point_values", "campaign.round_loop", "campaign.round_settings", "campaign.round_draw", "campaign.round_speak",
+                    "campaign.point_values", "campaign.round_loop", "campaign.record_fields", "campaign.round_settings",
+                    "campaign.round_draw", "campaign.round_speak",
                     "campaign.round_pass", "campaign.round_readout", "campaign.speaker_workers",
                     "campaign.memory_measure", "campaign.ceiling", "campaign.arguments",
+                    "campaign.hard_list", "campaign.taught_pass",
                     "campaign.window_training_export"}
 SPEAKING_LOOP_NAMES = {"SpeakingLoop", "Generated", "flight_numbers"}
 #: The Training export of stage A (A23, A36) and of stage B (B6), which stage C's export reuses (post-training C11): the
@@ -646,7 +660,7 @@ SPEAKING_LOOP_NAMES = {"SpeakingLoop", "Generated", "flight_numbers"}
 #: `requests_from_c_to_designer.md`); by module, the names taken (a module imported whole: the module's own name).
 TRAINING_EXPORT_NAMES = {
     "campaign.training_flights": {"crossing_payload", "last_state_cycle"},
-    "campaign.training_sets": {"FORMATS", "ChangedFlight", "airport_head", "candidate_hae_minus_msl_m", "events",
+    "campaign.training_sets": {"FORMATS", "ChangedFlight", "airport_head", "events", "runway_hae_minus_msl_m",
                                "flown_sentence", "split_flights"},
     "campaign.training_attitude": {"attitude_payload", "executor_attitude"},
     "campaign.training_procedure": {"procedure_text", "require_procedure", "write_procedure"},
@@ -730,7 +744,7 @@ NO_CODE_DIGEST_TREES = ("autopilot", "prior", "post", "multi", "campaign", "expe
 NO_CODE_DIGEST_FILES = ("repo_layout.py",)
 #: The shared environment's trees and helpers the same checks run in (architecture step 2, 2026-11-11).
 NO_CODE_DIGEST_SIMULATION = ("vocabulary", "executor", "dynamics", "judge")
-NO_CODE_DIGEST_SIMULATION_FILES = ("io_utils.py",)
+NO_CODE_DIGEST_SIMULATION_FILES = ("io_utils.py", "landing_judge.py")
 #: Names of the retired code digests and their helpers, as identifiers or as text (a payload key is text).
 CODE_DIGEST_NAMES = ("logic", "logic_sha256", "executor_source_files", "executor_source_sha256", "labeller_code_files",
                      "labeller_code_sha256", "closed_loop_code_sha256", "checker_sha256", "code_sha256",
@@ -825,7 +839,8 @@ MULTI_MAY_IMPORT = ("multi.", "labeller.", "vocabulary.")
 POST_INTERFACE = {
     "post.window_census": {"census"},
     "post.edges": {"tokens", "TOKEN_FEATURES"},
-    "post.conformance": {"require_conforming_edges"},
+    "post.conformance": {"require_conforming_edges",
+                         "census_edges"},        # architecture review 4.5: the one path of a census's reference
     "post.reward": {"reward", "LANDED", "LOST_SEPARATION"},          # §9 item 6: the outcomes the reward scores
     "post.traffic_attention": {"TrafficConfig", "Traffic", "traffic_of", "TrafficTokens", "TrafficAttention",
                                "add_traffic_attention", "parameter_groups",
@@ -833,11 +848,16 @@ POST_INTERFACE = {
                                "traffic_off"},             # campaign_test --switched-off: an ablation at reading time
 
     "post.branches": {"first_numbers", "Group", "Sentence", "samples", "CONTINUATIONS", "EQUAL", "GROUP_WEIGHTS",
-                      "SPREAD"},                                       # D221; multi-aircraft control D260's record
+                      "SPREAD",                                        # D221; multi-aircraft control D260's record
+                      "TERM_VALUES", "tied_record",                    # the tied terms' record (the user 2026-11-24)
+                      "EasyWindows",                                    # the easy windows' pull (the user 2026-12-30)
+                      "row_shortfall", "gives_samples",                                # D325: the batch record of its measure
+                      "SHORTFALL_SECONDS"},                            # the shortfall's unit (the user 2026-11-28)
     "post.loss": {"Samples", "data_term", "update_step",
                   "passes", "DATA_WEIGHT",                                     # D194 (1): `update_step`'s default
                   "KL_WEIGHT",                         # multi-aircraft control D297: `update_step`'s default
-                  "LossParts"},
+                  "LossParts",
+                  "START_READ", "START_RECORDED", "START_SCORES"},  # the pass start's scores (the user 2026-11-28)
     "post.fault_census": {"STEPS_BEFORE_EVENT"},   # §9 item 13: a loss read beside a faulty point (D114), stage D's export
     "post.window_lists": {"identity_of"},                     # §9 item 13 (frontend D178 (6)): a window's identity
 }
@@ -895,7 +915,8 @@ def test_only_the_runners_reach_the_multi_aircraft_control():
             continue
         rel = path.relative_to(TS_DIR).as_posix()
         if any(name.split(".")[0] == "multi" for name in _imported_names(path)):
-            assert rel.startswith(("experiments/", "campaign/")), f"{rel} imports the multi-aircraft control"
+            assert rel.startswith(("experiments/", "diagnostics/", "campaign/")), \
+                f"{rel} imports the multi-aircraft control"
 
 
 def _multi_runners() -> list[Path]:

@@ -28,16 +28,31 @@
 
 #include "masks/grammar/grammar.hpp"
 #include "masks/procedure/procedure.hpp"
+#include "reach/reach.hpp"
 
 namespace masks {
 
 // What every mask of a row reads: the words in force, the aircraft's place (airport frame, height above E, ground
-// speed), its airport's candidates, its finals, legs and procedure state, and the procedure rules on. The grammar
-// alone (`column_allowed`) reads only the first four.
+// speed), the heights it can reach in one step (`reach_lower_m`, `reach_upper_m` [B], `reach.hpp`) and the reach's
+// model for the angle classes' interval (`path_angle_deg` [B], `model`), its airport's
+// candidates, its finals, legs and procedure state, the procedure rules on and rule 15's terrain.
+// The reach's model of one step (`reach.hpp`): the step (s), the largest normal acceleration (m/s²) and the flyable
+// angles (lowest, steepest; deg, descending positive).
+struct ReachModel {
+    double seconds = NaN;
+    double normal_accel_max_mps2 = NaN;
+    double lowest_deg = NaN;
+    double steepest_deg = NaN;
+};
+
 struct RowInputs {
     const Vocabulary* vocabulary = nullptr;
     InForceBatch in_force;
     const double* height_m = nullptr;
+    const double* reach_lower_m = nullptr;
+    const double* reach_upper_m = nullptr;
+    const double* path_angle_deg = nullptr;
+    ReachModel model;
     const std::int64_t* candidates = nullptr;
     Finals finals;
     Legs legs;
@@ -45,15 +60,28 @@ struct RowInputs {
     const double* e_m = nullptr;
     const double* n_m = nullptr;
     const double* ground_speed_mps = nullptr;
+    AirMotion air;  // an air-referenced vocabulary's airspeed and wind (all null: ground-referenced)
     ProcedureRules rules;
+    Terrain terrain;  // rule 15's grids and each aircraft's track (all null: none, rule 15 off)
 };
 
 // The masks of the columns after the runway word, under the runway and G the word leaves each aircraft
 // (`runway_after`).
 struct LaterMasks {
-    // The procedure masks of the columns they rule (HEADING, ALTITUDE, ANGLE; the others empty). The speaker records
-    // what they blocked.
+    // The procedure masks of the columns they rule (HEADING, ALTITUDE; the others empty). The speaker records what they
+    // blocked.
     std::array<BoolMatrix, COLUMN_COUNT> procedure;
+    // [B] the values an altitude word may say (grammar rule 3): a level class's levels, the procedure's bounds
+    // (`Bounds`, m above E; the level captured over as many steps as it takes, the executor's THE CAPTURE); an angle
+    // class's path angles, those whose ramp ends within the reach and the bounds and whose ramp and stop point stay
+    // within the bounds (`reach::angle_interval_deg`, degrees descending positive); NaN: no bound on that side (a
+    // silent row: none).
+    std::vector<double> lower_m, upper_m, angle_lowest_deg, angle_steepest_deg;
+
+    // The four arrays as the grammar reads them, valid while this value lives.
+    ReachBatch heights() const {
+        return ReachBatch{lower_m.data(), upper_m.data(), angle_lowest_deg.data(), angle_steepest_deg.data()};
+    }
     // Each column from the heading on: the procedure's mask and the caller's together. Nothing: every word (the speed
     // column without a caller's mask).
     std::array<std::optional<BoolMatrix>, COLUMN_COUNT> together;
@@ -64,12 +92,20 @@ struct LaterMasks {
 
 // The masks of the later columns under each aircraft's runway word `runway_words` [B] (`UNCHANGED`: the runway and G
 // in force), with the caller's masks `caller`.
-LaterMasks later_masks(const RowInputs& row, const std::int64_t* runway_words, const ColumnMasks& caller);
+// `heading_said` [B]: the row's heading words once drawn (rule 15 reads them in the altitude column, `bounds`); null:
+// before the heading is drawn. `memo`: rule 15's terrain ahead shared with other calls on the same
+// row (`TerrainMemo`; null: this call's own). `skip` [B]: the aircraft whose procedure masks are not computed, every
+// word permitted by them (`permitted`; null: none skipped).
+LaterMasks later_masks(const RowInputs& row, const std::int64_t* runway_words, const ColumnMasks& caller,
+                       const std::int64_t* heading_said = nullptr, TerrainMemo* memo = nullptr,
+                       const bool* skip = nullptr);
 
 // [B, column_width(column, most candidates)]: the words of `column` (after the runway) every mask permits after the
-// row's earlier words `said` ([B, column]): the grammar's (`column_mask`, its completions among the later columns'
-// masks of `masks`) and the column's own in `masks` (`LaterMasks::from`, possibly narrowed by the separation masks).
-BoolMatrix column_allowed(const RowInputs& row, Matrix<const std::int64_t> said, int column, const ColumnMasks& masks);
+// row's earlier words `said` ([B, column]): the grammar's (`column_mask` within the heights `reach`,
+// `LaterMasks::heights`, its completions among the later columns' masks of `masks`) and the column's own in `masks`
+// (`LaterMasks::from`, possibly narrowed by the separation masks).
+BoolMatrix column_allowed(const RowInputs& row, Matrix<const std::int64_t> said, int column, const ReachBatch& reach,
+                          const ColumnMasks& masks);
 
 // [B, column_width(RUNWAY, most candidates)]: the runway words every mask permits — some heading word every mask
 // permits can follow the word (`later_masks` and `column_allowed` under it), the procedure's rule 10 ("go-around" only

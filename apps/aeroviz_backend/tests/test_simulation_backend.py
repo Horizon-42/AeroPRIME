@@ -1,4 +1,4 @@
-"""The Fly view's live flight (`simulation_backend`, audit F 2026-11-04): the optimizer's lag plant on the type's
+"""The Fly view's live flight (`simulation_backend`, audit F 2026-11-04): the executor's C++ plant on the type's
 openap airframe at its landing mass, the pilot's commands flown under the optimizer's and the executor's limits; the
 ten offered types (`fly_aircraft`)."""
 
@@ -16,20 +16,22 @@ from flight_scenarios.scenario import aircraft_for_code
 START = {"lon": -78.79, "lat": 35.87, "altM": 1500.0, "speedMps": 120.0, "headingDeg": 30.0, "flightPathDeg": 0.0,
          "aircraftType": "B38M"}
 LEVEL = {"thrustFraction": 0.3, "bankDeg": 0.0, "loadFactor": 1.0}
+NO_WIND = {"kind": "none"}
 
 
 def started(command=LEVEL, **state):
     backend = SimulationBackend()
-    backend.reset({"state": {**START, **state}, "command": command})
+    backend.reset({"state": {**START, **state}, "command": command, "wind": NO_WIND})
     return backend
 
 
 class TestLiveFlight(unittest.TestCase):
-    def test_the_flight_is_the_optimizers_plant_at_the_landing_mass(self):
-        """Stepped through the page's requests, the flight lands where the optimizer's plant (`LagSimulator`) on the
-        type's openap airframe lands under the same command."""
+    def test_the_flight_agrees_with_the_optimizers_plant_at_the_landing_mass(self):
+        """Stepped through the page's requests, the flight (the executor's C++ plant) lands where the optimizer's plant
+        (`LagSimulator`) on the type's openap airframe lands under the same command, in still air (1e-9 m apart after
+        1 s, measured 2026-11-20)."""
         backend = started()
-        snapshot = backend.reset({"state": START, "command": LEVEL})
+        snapshot = backend.reset({"state": START, "command": LEVEL, "wind": NO_WIND})
         aircraft = aircraft_for_code("B38M")
         self.assertEqual(snapshot["state"]["massKg"], aircraft.landing_mass)
         for _ in range(5):
@@ -80,7 +82,7 @@ class TestLiveFlight(unittest.TestCase):
         self.assertLessEqual(snapshot["actuators"]["thrustFraction"], max(ceiling, start_ceiling) + 1e-12)
         self.assertEqual(snapshot["command"]["thrustFraction"], 1.0)       # the pilot's command is shown as set
         fly = fly_aircraft("B38M")
-        self.assertAlmostEqual(ceiling, thrust_ceiling(fly, backend.state.state))
+        self.assertAlmostEqual(ceiling, thrust_ceiling(fly, backend.air))
 
     def test_a_refused_request_leaves_the_flight_as_it_was(self):
         """A4 (2026-11-04): every field is read before anything changes."""
@@ -95,9 +97,9 @@ class TestLiveFlight(unittest.TestCase):
             with self.subTest(name), self.assertRaisesRegex(ValueError, name):
                 backend.step(payload)
         with self.assertRaisesRegex(ValueError, "not offered"):
-            backend.reset({"state": {**START, "aircraftType": "C172"}, "command": LEVEL})
+            backend.reset({"state": {**START, "aircraftType": "C172"}, "command": LEVEL, "wind": NO_WIND})
         with self.assertRaisesRegex(ValueError, "speedMps"):
-            backend.reset({"state": {**START, "speedMps": None}, "command": LEVEL})
+            backend.reset({"state": {**START, "speedMps": None}, "command": LEVEL, "wind": NO_WIND})
         self.assertEqual(backend.snapshot(), before)
 
     def test_a_step_before_a_reset_is_refused(self):

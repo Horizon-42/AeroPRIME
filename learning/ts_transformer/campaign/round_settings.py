@@ -19,24 +19,34 @@ import torch
 from ts_transformer.autopilot.start import Start
 
 from traffic_windows.motion import NO_MOVE, Move
+from ts_transformer.campaign.grpo_round import HEATED
 from ts_transformer.campaign.window_loop import LoopInputs, WindowLoop
+from labeller.air import AirportWinds
 from labeller.artefact import closed_loop_sentences, load_spec, signals_flights
-from labeller.faults import faulty_flights
-from vocabulary.masks.speed import CROSSING, require_speed_mask
+from labeller.faults import faulty_of
+from vocabulary.masks.contracts import DEFAULT_CONTRACT, MaskContract, Rule, contract
+from vocabulary.masks.forced import ForcedGoAround
+from vocabulary.masks.terrain import with_lookahead
+from executor.variation import VariationSetting
+from traffic_windows.traffic_levels import ARRIVALS_ONLY, RecordedTraffic
+from traffic_windows.answering import BY_RULES, recorded_losses_of
 from vocabulary.words import Words
-from ts_transformer.post.branches import EQUAL, SPREAD
+from ts_transformer.multi.spacing import RECORD, WASTE_REFERENCES
+from ts_transformer.post.branches import EQUAL, GROUP_WEIGHTS, EasyWindows, SHORTFALL_PER_RECORD, SHORTFALL_SCALES, SHORTFALL_SECONDS, SPREAD
 from ts_transformer.post.fault_census import fault_rows
-from ts_transformer.post.loss import DATA_WEIGHT
+from ts_transformer.post.conformance import census_edges
+from ts_transformer.post.loss import DATA_WEIGHT, KL_WEIGHT, START_RECORDED, START_SCORES
 from traffic_windows.runways import airport_separation
 from traffic_windows.kind_names import COMPRESSED, INSERTED, LEADER_MOVED, MOVED_START, REAL
-from traffic_windows.scene import Window, commandable_windows, scenes_of
+from traffic_windows.scene import Held, Window, commandable_windows, scenes_of
 from traffic_windows.commandable import split_not_commandable
 from ts_transformer.campaign.flyable import flyable_anchors
-from ts_transformer.prior.cache import COPIED, FRONT_ATTENTIONS
+from ts_transformer.prior.cache import FRONT_ATTENTIONS, MERGED
 from ts_transformer.prior.checkpoint import OpenedPrior, open_prior
 from ts_transformer.prior.model import Prior
+from ts_transformer.prior.train import DECAY_SCOPES, DECAY_WEIGHTS
 from labeller.procedure import airport_finals
-from ts_transformer.prior.source import ArtefactSource
+from ts_transformer.prior.source import ArtefactSource, artefact_winds
 from ts_transformer.prior.speaker import MOST_GO_AROUNDS
 
 
@@ -75,13 +85,62 @@ BRANCH_EVERY_S = 120.0
 SUPERSEDED = "the thesis repository"
 
 
-#: Stage C's one value left of each such setting: each group's advantages divided by its rewards' standard deviation
-#: (`post.branches.SPREAD`, GRPO's; their equal weight archived).
-C_KEPT = {"group_weight": SPREAD}
+#: Stage C's one value left of each such setting: none since the group weight came back (the user 2026-11-25: `EQUAL`
+#: for the mixed forced go-around, so that a group tied but for the forced runs' 0.9 is not scaled up to ±1).
+C_KEPT: dict[str, Any] = {}
+
+#: How a campaign started from a round of another takes that round's traffic modules (`Settings.start_traffic`): `KEPT`,
+#: every weight of the round; `NEW`, the round's prior alone, with new zero-output Traffic Attention modules (a new set
+#: of traffic features, post-edges-v2: the round's modules read another input).
+KEPT, NEW = "kept", "new"
+START_TRAFFIC = (KEPT, NEW)
+#: The model the KL term pulls toward (`Settings.kl_reference`; the user 2026-12-17): `BASE`, the base model (no
+#: traffic module); `START`, the campaign's start model (`round_loop.campaign_start`, with its traffic modules).
+BASE, START = "base", "start"
+KL_REFERENCES = (BASE, START)
+#: How a campaign gives the margin shortfall (`Settings.shortfall_credit`, `MultiSettings.shortfall_credit`): `TIED`, a
+#: term of tied groups, one number a sentence (D301); `ROWS`, in every group, row by row (D325,
+#: `post.branches.row_shortfall`).
+TIED, ROWS = "tied", "rows"
+SHORTFALL_CREDITS = (TIED, ROWS)
+#: The order of a pass's groups files (`Settings.update_order`, `MultiSettings.update_order`; `round_pass.update_pairs`):
+#: `DRAWN`, in the order their batches were drawn, which is kind after kind of window (`round_draw.draw_windows`,
+#: `multi_draw.draw_windows`), so that a round's updates run in blocks of one kind; `SHUFFLED`, in an order the pass's
+#: numbers draw, so that the kinds alternate every few updates. Each file's groups are shuffled in both.
+DRAWN, SHUFFLED = "drawn", "shuffled"
+UPDATE_ORDERS = (DRAWN, SHUFFLED)
 
 
 #: The paths among a campaign's inputs (``campaign.json``), read as this checkout reads them (`inputs_here`).
 INPUT_PATHS = ("prior", "instructions", "executor", "windows", "procedure_root")
+
+
+@dataclass(frozen=True)
+class CampaignPaths:
+    """A campaign's input paths (`INPUT_PATHS`, in that order): the base (stage B's prior), the instruction artefact,
+    the executor spec, the window census and the procedure data. `of` reads them from a campaign's inputs as this
+    checkout reads them (`round_loop.inputs_here`); a campaign's own launch builds them from its arguments and records
+    them (`recorded`). The census's edge reference is `edges_reference` (`post.conformance.census_edges`)."""
+
+    prior: Path
+    instructions: Path
+    executor: Path
+    windows: Path
+    procedure_root: Path
+
+    @classmethod
+    def of(cls, inputs: Mapping[str, Any]) -> "CampaignPaths":
+        """The paths of a campaign's ``inputs`` (``campaign.json``'s, as `round_loop.inputs_here` gives them)."""
+        return cls(*(Path(inputs[key]) for key in INPUT_PATHS))
+
+    @property
+    def edges_reference(self) -> Path:
+        return census_edges(self.windows)
+
+    def recorded(self) -> dict[str, str]:
+        """The paths as a campaign's ``inputs`` record them, in `INPUT_PATHS`' order."""
+        return {key: str(getattr(self, key)) for key in INPUT_PATHS}
+
 
 #: where the pass builds its next update (`Context.pass_draws_on`): the CPU (the first, the default) or the device.
 PASS_DRAWS_ON = ("cpu", "device")
@@ -99,10 +158,31 @@ def require_kept(settings: Any, kept: Mapping[str, Any]) -> None:
         raise ValueError(f"{changed}: the settings of designs replaced later, archived ({SUPERSEDED}); only {dict(kept)}")
 
 
+def require_forced(settings: Any, draws: int | None = None) -> None:
+    """The forced go-around (`Settings.forced_go_around`, `MultiSettings.forced_go_around`) is given exactly when the
+    campaign's mask contract has one (`MaskContract.forced`: rule 103 or 105), in its form (``runs`` and ``weight``
+    exactly under rule 105), its forced runs fewer than a group's ``draws`` (stage C's continuations; None: a stage
+    without the mixed form, which refuses rule 105); refused by name otherwise."""
+    forced, rule = settings.forced_go_around, settings.masks.forced
+    if (forced is not None) != (rule is not None):
+        raise ValueError(f"forced_go_around {forced} goes with a mask contract that has a forced go-around (rule 103 "
+                         f"or 105), and the contract {settings.mask_contract} " + ("has" if rule else "has not") + " one")
+    if forced is None:
+        return
+    if forced.mixed != (rule == Rule.FORCED_GO_AROUND_MIXED):
+        raise ValueError(f"forced_go_around {forced}: runs and weight are given under rule 105 and only there (the "
+                         f"contract {settings.mask_contract} has rule {int(rule)})")
+    if forced.mixed:
+        if draws is None:
+            raise ValueError(f"the mixed forced go-around (rule 105) is built for stage C only: {settings.mask_contract}")
+        forced.forced_runs(draws)                  # fewer forced runs than a group's
+
+
 def require_shared(settings: Any) -> None:
     """The checks that stage C's `Settings` and stage D's `MultiSettings` share, each the same for both: a start is a
     round of a campaign, an archived method is refused by name, at least one pass a round, the front attention one of
-    `FRONT_ATTENTIONS`, the device rule's CPU batches within their period, `gpu_squares` 0 or more."""
+    `FRONT_ATTENTIONS`, the device rule's CPU batches within their period, `gpu_squares` 0 or more, the decay scope one
+    of `prior.train.DECAY_SCOPES`."""
     if settings.start is not None and set(settings.start) != {"campaign", "round", "checkpoint_sha256"}:
         raise ValueError(f"a start is its campaign, round and checkpoint_sha256, not {sorted(settings.start)}")
     if settings.method in ARCHIVED_METHODS:
@@ -116,14 +196,70 @@ def require_shared(settings: Any) -> None:
                          f"or more, at most its batches on the CPU")
     if settings.gpu_squares < 0:
         raise ValueError(f"gpu_squares {settings.gpu_squares}: 0 (off) or more")
+    if settings.decay_scope not in DECAY_SCOPES:
+        raise ValueError(f"decay_scope {settings.decay_scope!r} is none of {DECAY_SCOPES}")
+
+
+def require_update_order(settings: Any) -> None:
+    """The order of the pass's groups files (`Settings.update_order`, `MultiSettings.update_order`) is one of
+    `UPDATE_ORDERS`; refused by name otherwise."""
+    if settings.update_order not in UPDATE_ORDERS:
+        raise ValueError(f"update_order {settings.update_order!r} is none of {UPDATE_ORDERS}")
+
+
+def require_start_scores(settings: Any) -> None:
+    """How the pass start scores the words drawn (`Settings.start_scores`, `MultiSettings.start_scores`) is one of
+    `post.loss.START_SCORES`; `START_RECORDED` not with the mixed forced go-around (rule 105: a forced word is drawn
+    from the forced mask, its record keeps the lawful one, so the two log-probabilities differ); refused by name
+    otherwise."""
+    if settings.start_scores not in START_SCORES:
+        raise ValueError(f"start_scores {settings.start_scores!r} is none of {START_SCORES}")
+    if settings.start_scores == START_RECORDED and settings.forced_go_around is not None \
+            and settings.forced_go_around.mixed:
+        raise ValueError(f"start_scores {START_RECORDED!r} with the mixed forced go-around (rule 105): a forced word's "
+                         f"recorded probability is the forced mask's, its record the lawful one's")
+
+
+def require_tied_terms(settings: Any, *, read: bool) -> None:
+    """The checks of the spacing waste's and the margin shortfall's settings that stage C's `Settings` and stage D's
+    `MultiSettings` share: no weight or margin negative, a waste reference of `WASTE_REFERENCES`, a cap above 0 or
+    None, a shortfall weight above 0 only with a shortfall margin. ``read``: whether the campaign's batch records hold
+    the terms' sums (stage D's `multi_settings.reversals_read`: not with points' values; stage C's always); a weight
+    above 0 is refused without it."""
+    if settings.waste_weight < 0.0 or settings.waste_weight and not read:
+        raise ValueError(f"waste_weight {settings.waste_weight:g} (D277): not negative, and above 0 only with no "
+                         f"value_depths_s")
+    if settings.waste_margin < 0.0:
+        raise ValueError(f"waste_margin {settings.waste_margin:g} (D282): not negative")
+    if settings.waste_reference not in WASTE_REFERENCES:
+        raise ValueError(f"waste_reference {settings.waste_reference!r} (D298) is none of {WASTE_REFERENCES}")
+    if settings.waste_cap is not None and not settings.waste_cap > 0.0:
+        raise ValueError(f"waste_cap {settings.waste_cap:g} (D298): above 0, or None")
+    if settings.shortfall_margin < 0.0:
+        raise ValueError(f"shortfall_margin {settings.shortfall_margin:g} (D301): not negative")
+    if (settings.shortfall_weight < 0.0 or settings.shortfall_weight
+            and not (read and settings.shortfall_margin)):
+        raise ValueError(f"shortfall_weight {settings.shortfall_weight:g} (D301): not negative, and above 0 only with "
+                         f"no value_depths_s and a shortfall_margin above 0")
+    if settings.shortfall_scale not in SHORTFALL_SCALES or (settings.shortfall_scale == SHORTFALL_PER_RECORD
+                                                            and not settings.shortfall_margin):
+        raise ValueError(f"shortfall_scale {settings.shortfall_scale!r}: one of {SHORTFALL_SCALES}, "
+                         f"{SHORTFALL_PER_RECORD!r} only with a shortfall_margin above 0")
+    if settings.group_weight not in GROUP_WEIGHTS:
+        raise ValueError(f"group_weight {settings.group_weight!r} is none of {GROUP_WEIGHTS}")
+    if settings.shortfall_credit not in SHORTFALL_CREDITS:
+        raise ValueError(f"shortfall_credit {settings.shortfall_credit!r} is none of {SHORTFALL_CREDITS}")
+    if settings.shortfall_credit == ROWS and not (settings.shortfall_margin and settings.group_weight == EQUAL):
+        raise ValueError(f"shortfall_credit {ROWS!r} (D325) only with a shortfall_margin above 0 and the group "
+                         f"weight {EQUAL!r}, not {settings.shortfall_margin:g} and {settings.group_weight!r}")
 
 
 @dataclass(frozen=True, kw_only=True)
 class Settings:
     """What a campaign is: everything a resume must find the same.
 
-    A setting with a default was added after campaigns were recorded: its default is the code's behaviour before it,
-    and a record written without it reads as that default (`SETTINGS_ADDED`)."""
+    A default is what a new campaign takes, the newest design; a record without a field is refused by name and the
+    field is added to it explicitly (`record_fields`, `round_loop.settings_of`)."""
 
     rounds: int
     per_kind: dict[str, int]
@@ -151,6 +287,10 @@ class Settings:
     #: The norm each update's gradient is clipped to before the optimizer's step (`post.loss.passes`), or None:
     #: not clipped.
     clip_norm: float | None = None
+    #: The surrogate's dual clip c (`post.loss.update_step`, as stage D's `MultiSettings.dual_clip`): a word of negative
+    #: advantage counts at most c times its advantage, however far its ratio has risen; None: none. Stage C since the
+    #: user 2026-12-08 (the positions in GRPO: a position's ratio rose to 1.6e14 in round 1 of the first campaign).
+    dual_clip: float | None = None
     #: The passes over a round's groups (`post.loss.passes`), each in its own order.
     epochs: int = 1
     #: The settings of the archived branch method (`ARCHIVE`): every campaign records them, so they stay here, and
@@ -164,9 +304,9 @@ class Settings:
     advantage_centering: bool = False
     value_epochs: int | None = None
     #: how a window's copies (GRPO's runs flown together) read the front of the speaker's cache that they hold once
-    #: (`FRONT_ATTENTIONS`): `COPIED`, copied back a layer at a time; `MERGED`, read once for them all (a sum's last
-    #: bits may move).
-    front_attention: str = COPIED
+    #: (`FRONT_ATTENTIONS`): `MERGED`, read once for them all (a sum's last bits may move; the user 2026-11-28);
+    #: `COPIED`, copied back a layer at a time (every campaign's of stage C before).
+    front_attention: str = MERGED
     #: of every ``cpu_period`` batches of a round, by index, the first ``cpu_batches`` drawn by the CPU speaking workers
     #: (`batch_device`), the others on the speak device; the selection readout on the speak device alone, every round
     #: alike. A resume may change it, as it may change the rounds (`RESUME_MAY_CHANGE`). The default: every batch on the
@@ -176,22 +316,153 @@ class Settings:
     #: a batch whose `window_squares` reach this number is drawn on the speak device whatever the rule gives it
     #: (`batch_kinds`); a resume may change it as the rule. The default 0: no batch moved.
     gpu_squares: int = 0
-    #: each group's weight in the pass: `SPREAD` (GRPO's division by the rewards' standard deviation), the one value
-    #: left (`C_KEPT`); the default `EQUAL` (as they are), archived, so a record without it is refused by name
+    #: each group's weight in the pass (`round_pass.group_scale`): `SPREAD` (GRPO's division by the rewards' standard
+    #: deviation; every campaign from 2026-10-18 to 2026-11-25) or `EQUAL` (as they are: the user 2026-11-25, with the
+    #: mixed forced go-around); the default `EQUAL`, the old code's
     group_weight: str = EQUAL
     #: the data term's weight in each update (`post.loss.update_step`; as stage D's `MultiSettings.data_weight`): at 0
     #: the term is read without a gradient. The default `DATA_WEIGHT`.
     data_weight: float = DATA_WEIGHT
-    #: the procedure masks' rules of the campaign's window loops (`vocabulary.masks.procedure.PROCEDURE_RULES`; as stage D's
-    #: `MultiSettings.procedure_rules`): every reader of the campaign flies under them. "final", the default: rules 1–3,
-    #: every campaign's before them
-    procedure_rules: str = "final"
-    #: the speed mask's rule of the campaign's window loops (`vocabulary.masks.speed.SPEED_MASKS`; as stage D's
-    #: `MultiSettings.speed_mask`): every reader of the campaign flies under it. `CROSSING`, the default: every
-    #: campaign's before D307
-    speed_mask: str = CROSSING
+    #: the mask contract of the campaign's window loops, by name (`vocabulary.masks.contracts`; as stage D's
+    #: `MultiSettings.mask_contract`): every reader of the campaign flies under it (`masks`). Required; a record before
+    #: the contracts holds the mask groups ``masks`` and reads as their contract (`contracts.settings_record`, the
+    #: user 2026-11-21).
+    mask_contract: str
+    #: which kinds of recorded aircraft the campaign's scenes hold (`traffic_windows.traffic_levels`; as stage D's
+    #: `MultiSettings.recorded_traffic`): every reader of the campaign's windows reads them. The default `ARRIVALS_ONLY`, every
+    #: campaign's before 2026-11-20; a record without it reads as it (the standing permission of 2026-10-07).
+    recorded_traffic: RecordedTraffic = ARRIVALS_ONLY
+    #: the executor variation of every loop of the campaign (`executor.variation.VariationSetting`; as stage D's
+    #: `MultiSettings.executor_variation`). The default None: every flight the spec's values, every campaign's before
+    #: 2026-11-21; a record without it reads as it (the standing permission of 2026-10-07).
+    executor_variation: VariationSetting | None = None
+    #: the forced go-around of the campaign's training rounds (`vocabulary.masks.forced.ForcedGoAround`), given exactly
+    #: when the mask contract has a forced go-around (rule 103 or 105). The default None: no aircraft forced, every campaign's before
+    #: 2026-11-21; a record without it reads as it (the standing permission of 2026-10-07).
+    forced_go_around: ForcedGoAround | None = None
+    #: who answers for a loss with a recorded aircraft (`traffic_windows.answering.RECORDED_LOSSES`; as stage D's
+    #: `MultiSettings.recorded_losses`): every loop of the campaign flies under it (`Context.recorded_losses`). The
+    #: default `BY_RULES`, every campaign's before 2026-11-22; a record without it reads as it (the standing permission
+    #: of 2026-10-07).
+    recorded_losses: str = BY_RULES
+    #: the weight of the pull to the base (the KL term) in each update (`post.loss.update_step`; as stage D's
+    #: `MultiSettings.kl_weight`). The default `KL_WEIGHT`, every campaign's before 2026-11-22; a record without it
+    #: reads as it (the standing permission of 2026-10-07).
+    kl_weight: float = KL_WEIGHT
+    #: the weight of that pull on the rows of the easy windows (`post.loss`, "The pull of the easy windows"; the user
+    #: 2026-12-30), and the landed runs of its ``continuations`` runs from which a window is easy (`Settings.easy`).
+    #: Such a window's group is then trained on without an advantage too. The weight's default None: ``kl_weight`` on
+    #: every row, every campaign's before.
+    kl_easy_weight: float | None = None
+    kl_easy_landed: int = 7
+    #: how the campaign takes its start's traffic modules (`START_TRAFFIC`; `round_loop.campaign_start`), given `NEW`
+    #: only with a ``start``. The default `KEPT`, every campaign's before 2026-11-23; a record without it reads as it
+    #: (the standing permission of 2026-10-07).
+    start_traffic: str = KEPT
+    #: the margin k of the margin shortfall, a share of the separation minimum (as stage D's
+    #: `MultiSettings.shortfall_margin`, D301): every training loop counts each commanded aircraft's shortfall under
+    #: 1 + k (`window_loop`'s module docstring). The default 0: none counted, every campaign's before 2026-11-23; a
+    #: record without it reads as it (the standing permission of 2026-10-07).
+    shortfall_margin: float = 0.0
+    #: the weight λ_m of the margin shortfall of a group whose rewards are all the same
+    #: (`post.branches.Group.shortfall_advantages`; as stage D's `MultiSettings.shortfall_weight`), above 0 only with a
+    #: ``shortfall_margin``. The default 0: none, as ``shortfall_margin``.
+    shortfall_weight: float = 0.0
+    #: the weight λ_waste of the spacing waste of a group whose rewards are all the same and whose aircraft landed in
+    #: every draw (`post.branches.Group.waste_advantages`; as stage D's `MultiSettings.waste_weight`, D277). The default
+    #: 0: none, as ``shortfall_margin``.
+    waste_weight: float = 0.0
+    #: the spacing waste's margin, reference and cap (`multi.spacing`; as stage D's `MultiSettings.waste_margin`,
+    #: ``waste_reference``, ``waste_cap``: D282, D298). The defaults 0, `RECORD`, None: the waste every campaign's
+    #: groups held before 2026-11-23, as ``shortfall_margin``.
+    waste_margin: float = 0.0
+    waste_reference: str = RECORD
+    waste_cap: float | None = None
+    #: how the margin shortfall is given (`SHORTFALL_CREDITS`; D325): `ROWS` only with a ``shortfall_margin`` and the
+    #: group weight `EQUAL`. The default `TIED`, every campaign's before 2026-11-26; a record without it reads as it (the
+    #: standing permission of 2026-10-07).
+    shortfall_credit: str = TIED
+    #: the unit of a sentence's margin shortfall in its group (`post.branches.SHORTFALL_SCALES`; as stage D's
+    #: `MultiSettings.shortfall_scale`): `SHORTFALL_PER_RECORD` only with a ``shortfall_margin``. The default
+    #: `SHORTFALL_SECONDS`, every campaign's before 2026-11-28; a record without it reads as it (the standing permission
+    #: of 2026-10-07).
+    shortfall_scale: str = SHORTFALL_SECONDS
+    #: the runs added to a round's window whose commanded aircraft failed in every one of its ``continuations`` runs
+    #: (as stage D's `MultiSettings.failed_extra_draws`, D290; `grpo_round.sampled_round`): the added runs join the
+    #: window's group. The default 0: none, every campaign's before 2026-11-27; a record without it reads as it (the
+    #: standing permission of 2026-10-07).
+    failed_extra_draws: int = 0
+    #: the speakers' temperature of the runs added to a failed window (`grpo_round.sampled_round`'s
+    #: ``failed_extra_temperature``; the loss weighs their words by it, `post.loss`, "Words drawn at a temperature"):
+    #: other than 1 only with ``failed_extra_draws``. The default 1: the model's own distribution, every campaign's
+    #: before 2026-12-12 (the user: a window failed in every run is landed by runs at 2).
+    failed_extra_temperature: float = 1.0
+    #: a window is given the added runs when a commanded aircraft landed in at most this many of its
+    #: ``continuations`` runs (`grpo_round.sampled_round`'s ``failed_extra_landed``; the user 2026-12-18, "只对难窗口多加跑"):
+    #: below ``continuations``, above 0 only with ``failed_extra_draws``. The default 0: failed in every run, every
+    #: campaign's before 2026-12-18.
+    failed_extra_landed: int = 0
+    #: the columns the runs added to a failed window draw at ``failed_extra_temperature``, by name
+    #: (`grpo_round.HEATED`; the others at 1): some only at a temperature other than 1. The default "all": every
+    #: column, every campaign's before 2026-12-13 (the user: the heading and speed words alone).
+    failed_extra_heated: str = "all"
+    #: the weight λ_s of the success term (`post.loss`, "The success term"; the user 2026-12-17, "成功样本蒸馏"): the
+    #: negative log-probability of each landed sentence of a group that landed in no more than ``distil_share`` of its
+    #: runs (`post.branches.distil_marks`), not clipped. Above 0 only with words drawn at 1 (``failed_extra_temperature``
+    #: 1) and no forced go-around. The default 0: none, every campaign's before 2026-12-17.
+    distil_weight: float = 0.0
+    #: the largest share of its runs a group may land in for its landed sentences to be the success term's (above 0,
+    #: at most 1). The default 0.25 (the user 2026-12-17).
+    distil_share: float = 0.25
+    #: the model the KL term pulls toward (`KL_REFERENCES`), `START` only with a ``start``. The default `BASE`, every
+    #: campaign's before 2026-12-17.
+    kl_reference: str = BASE
+    #: the hard list (`hard_list.hard_list_setting`: the file's ``path`` and ``sha256``) and the windows of each kind that
+    #: a round draws from it, beside its ``per_kind`` (`round_draw.draw_with_hard`; the user 2026-12-28): given together.
+    #: The default None: none, every campaign's before 2026-12-28.
+    hard_list: dict[str, str] | None = None
+    hard_per_kind: dict[str, int] | None = None
+    #: the learning rate of the taught pass after a round's pass (`taught_pass`; the user 2026-12-28): the landed
+    #: sentences of the windows given added runs, teacher-forced. Above 0 only with ``failed_extra_draws``, words drawn
+    #: at 1 (``failed_extra_temperature`` 1), no forced go-around and no success term. The default 0: no such pass,
+    #: every campaign's before 2026-12-28.
+    teach_lr: float = 0.0
+    #: the order of the pass's groups files (`UPDATE_ORDERS`; `round_pass.update_pairs`). The default `DRAWN`, every
+    #: campaign's before 2026-11-28; a record without it reads as it (the standing permission of 2026-10-07).
+    update_order: str = DRAWN
+    #: the parameters the weight decay shrinks (`prior.train.DECAY_SCOPES`; `round_loop.start_model`): `DECAY_WEIGHTS`,
+    #: no bias, norm gain or embedding table (the user 2026-11-28; every campaign's before: `DECAY_ALL`).
+    decay_scope: str = DECAY_WEIGHTS
+    #: how the pass start scores the words drawn (`post.loss.START_SCORES`; `post.loss.PassStart.scores`):
+    #: `START_RECORDED`, the speaker's own log-probabilities (the user 2026-11-28; not with rule 105: give `START_READ`,
+    #: its model read again, every campaign's before).
+    start_scores: str = START_RECORDED
+    #: at ``data_weight`` 0, whether the data term is still read in each update, without a gradient, as a readout of
+    #: how the model says the real sentences (the pass record's ``data``). False (the user 2026-11-28): not read, no
+    #: batch of the data drawn, no forward, the record without ``data`` (as stage D's); every campaign before read it.
+    #: Above ``data_weight`` 0 the data term is a term of the loss and is read either way.
+    data_readout: bool = False
 
     def __post_init__(self) -> None:
+        contract(self.mask_contract)                 # a name no contract has is refused here
+        if self.start_traffic not in START_TRAFFIC or (self.start_traffic == NEW and self.start is None):
+            raise ValueError(f"start_traffic {self.start_traffic!r}: one of {START_TRAFFIC}, {NEW!r} only with a start")
+        recorded_losses_of(self.recorded_losses)
+        if not self.kl_weight >= 0.0:
+            raise ValueError(f"kl_weight {self.kl_weight:g}: 0 or more")
+        if self.kl_easy_weight is None and self.kl_easy_landed != Settings.kl_easy_landed:
+            raise ValueError(f"kl_easy_landed {self.kl_easy_landed}: only with kl_easy_weight")
+        if self.kl_easy_weight is not None and not (self.kl_easy_weight >= 0.0 and
+                                                    self.failed_extra_landed < self.kl_easy_landed
+                                                    <= self.continuations):
+            raise ValueError(f"kl_easy_weight {self.kl_easy_weight:g}: 0 or more, with kl_easy_landed "
+                             f"{self.kl_easy_landed} above failed_extra_landed {self.failed_extra_landed} and at most "
+                             f"continuations {self.continuations}")
+        require_tied_terms(self, read=True)
+        object.__setattr__(self, "recorded_traffic", RecordedTraffic.of(self.recorded_traffic))
+        object.__setattr__(self, "executor_variation", VariationSetting.of(self.executor_variation))
+        object.__setattr__(self, "forced_go_around", ForcedGoAround.of(self.forced_go_around))
+        require_forced(self, self.continuations)
         if COMPRESSED not in self.per_kind:      # a record without the compressed kind reads as no compressed windows
             object.__setattr__(self, "per_kind", {**self.per_kind, COMPRESSED: 0})
         if set(self.per_kind) != set(KINDS) or min(self.per_kind.values()) < 0 or not any(self.per_kind.values()):
@@ -213,10 +484,64 @@ class Settings:
                              f"{self.continuations}")
         if self.clip_norm is not None and not self.clip_norm > 0:
             raise ValueError(f"clip_norm {self.clip_norm} is positive, or None (not clipped)")
+        if self.dual_clip is not None and not self.dual_clip > 1:
+            raise ValueError(f"dual_clip {self.dual_clip}: above 1, or None (no dual clip)")
         require_kept(self, C_KEPT)
+        if self.group_weight == SPREAD and self.forced_go_around is not None and self.forced_go_around.mixed:
+            raise ValueError(f"the group weight {SPREAD!r} with the mixed forced go-around (rule 105): a group tied but "
+                             f"for the forced runs' weight would be scaled up to ±1 (the user 2026-11-25: {EQUAL!r})")
+        if self.failed_extra_draws < 0:
+            raise ValueError(f"failed_extra_draws {self.failed_extra_draws} (D290): not negative")
+        if not 0 <= self.failed_extra_landed < self.continuations or self.failed_extra_landed and \
+                not self.failed_extra_draws:
+            raise ValueError(f"failed_extra_landed {self.failed_extra_landed}: 0 or more, below continuations "
+                             f"{self.continuations}, and above 0 only with failed_extra_draws")
+        if not self.failed_extra_temperature > 0.0 or self.failed_extra_temperature != 1.0 and \
+                not self.failed_extra_draws:
+            raise ValueError(f"failed_extra_temperature {self.failed_extra_temperature:g}: above 0, and other than 1 "
+                             f"only with failed_extra_draws")
+        if self.failed_extra_heated not in HEATED or self.failed_extra_heated != "all" and \
+                self.failed_extra_temperature == 1.0:
+            raise ValueError(f"failed_extra_heated {self.failed_extra_heated!r}: one of {sorted(HEATED)}, other than "
+                             f"'all' only at a failed_extra_temperature other than 1")
+        if not self.distil_weight >= 0.0 or not 0.0 < self.distil_share <= 1.0:
+            raise ValueError(f"distil_weight {self.distil_weight:g} (0 or more) and distil_share {self.distil_share:g} "
+                             f"(above 0, at most 1)")
+        if self.distil_weight > 0.0 and (self.failed_extra_temperature != 1.0 or self.forced_go_around is not None):
+            raise ValueError(f"distil_weight {self.distil_weight:g}: the success term reads words drawn at 1 only, not "
+                             f"with failed_extra_temperature {self.failed_extra_temperature:g} or a forced go-around")
+        if (self.hard_list is None) != (self.hard_per_kind is None):
+            raise ValueError("hard_list and hard_per_kind go together: a list and the windows drawn from it")
+        if self.hard_per_kind is not None and (set(self.hard_per_kind) != set(KINDS)
+                                               or min(self.hard_per_kind.values()) < 0
+                                               or not any(self.hard_per_kind.values())):
+            raise ValueError(f"hard_per_kind {self.hard_per_kind}: a count of each kind of window {KINDS}, none "
+                             f"negative, not all zero")
+        if not self.teach_lr >= 0.0:
+            raise ValueError(f"teach_lr {self.teach_lr:g}: 0 (no taught pass) or more")
+        if self.teach_lr > 0.0 and (not self.failed_extra_draws or self.failed_extra_temperature != 1.0
+                                    or self.forced_go_around is not None or self.distil_weight > 0.0):
+            raise ValueError(f"teach_lr {self.teach_lr:g}: only with failed_extra_draws at failed_extra_temperature 1, "
+                             f"no forced go-around and distil_weight 0")
+        if self.kl_reference not in KL_REFERENCES or (self.kl_reference == START and self.start is None):
+            raise ValueError(f"kl_reference {self.kl_reference!r}: one of {KL_REFERENCES}, {START!r} only with a start")
+        if self.failed_extra_draws and self.forced_go_around is not None and self.forced_go_around.mixed:
+            raise ValueError(f"failed_extra_draws {self.failed_extra_draws} (D290) with the mixed forced go-around (rule "
+                             f"105): whether an added run is forced is not decided")
         if not self.data_weight >= 0:
             raise ValueError(f"data_weight {self.data_weight}: 0 (the data term read without a gradient) or more")
-        require_speed_mask(self.speed_mask, self.procedure_rules)
+        require_update_order(self)
+        require_start_scores(self)
+
+    @property
+    def easy(self) -> EasyWindows | None:
+        """Which windows are easy for the pull (``kl_easy_weight``, ``kl_easy_landed``); None: one weight of it."""
+        return None if self.kl_easy_weight is None else EasyWindows(self.continuations, self.kl_easy_landed)
+
+    @property
+    def masks(self) -> MaskContract:
+        """The mask contract the campaign's loops apply (``mask_contract``)."""
+        return contract(self.mask_contract)
 
 
 @dataclass(kw_only=True)
@@ -251,12 +576,18 @@ class Context:
     #: default: the model's own distribution, as every campaign reads it. Only the ceiling readout sets another
     #: (`campaign_ceiling --temperature`, multi-aircraft control D287); the speaking of a round does not read it.
     readout_temperature: float = 1.0
-    #: the procedure masks' rules of every window loop of the context (`LoopInputs.procedure_rules`): the campaign's
-    #: setting (`Settings.procedure_rules`, `MultiSettings.procedure_rules`), given to `open_context`
-    procedure_rules: str = "final"
-    #: the speed mask's rule of every window loop of the context (`LoopInputs.speed_mask`): the campaign's setting
-    #: (`Settings.speed_mask`, `MultiSettings.speed_mask`), given to `open_context`
-    speed_mask: str = CROSSING
+    #: the mask contract of every window loop of the context (`LoopInputs.masks`): the campaign's setting
+    #: (`Settings.masks`, `MultiSettings.masks`), given to `open_context`
+    masks: MaskContract = DEFAULT_CONTRACT
+    #: the recorded traffic of the context's scenes (`split_data`): the campaign's setting (`Settings.recorded_traffic`,
+    #: `MultiSettings.recorded_traffic`), given to `open_context`
+    recorded_traffic: RecordedTraffic = ARRIVALS_ONLY
+    #: who answers for a loss with a recorded aircraft in every loop of the context (`LoopInputs.recorded_losses`):
+    #: the campaign's setting (`Settings.recorded_losses`, `MultiSettings.recorded_losses`), given to `open_context`
+    recorded_losses: str = BY_RULES
+    #: the executor variation of every loop of the context (`Start.moved`): the campaign's setting
+    #: (`Settings.executor_variation`, `MultiSettings.executor_variation`), given to `open_context`
+    variation: VariationSetting | None = None
     #: the estimate of a piece's GPU memory that stage D's pass packs its pieces by (`MultiSettings.piece_gib`): its
     #: profile's fit as recorded (`memory_measure.piece_memory_fit`, `multi_process.profiled_fit`), a measure of this
     #: GPU; None: none fitted (a campaign without ``piece_gib``)
@@ -276,6 +607,12 @@ class Context:
         return self.base.config.variant
 
     @functools.cached_property
+    def winds(self) -> AirportWinds | None:
+        """The artefact's wind fields when the base reads the wind (`prior.source.artefact_winds`), None
+        otherwise."""
+        return artefact_winds(self.instructions, self.words.spec, self.variant)
+
+    @functools.cached_property
     def separations(self) -> dict[str, Any]:
         """Each airport's arrival minima (`airport_separation`), built once."""
         return {code: airport_separation(g) for code, g in self.geometries.items()}
@@ -287,7 +624,7 @@ class Context:
         return LoopInputs(sentences=data["sentences"], flights=data["flights"], geometries=self.geometries,
                           finals=self.finals, words=self.words, interval_s=self.interval_s, variant=self.variant,
                           edges_reference=self.edges_reference, faults=data["faults"], device=self.device,
-                          procedure_rules=self.procedure_rules, speed_mask=self.speed_mask)
+                          masks=self.masks, winds=self.winds, recorded_losses=self.recorded_losses)
 
     def start_loop(self, split: str, windows: Sequence[Window]):
         """The ``start_loop`` of `sampled_round`: the flights of ``windows`` started with their windows' moves (window
@@ -308,7 +645,7 @@ class Context:
                 ticks["given"] = {i: given[i] for i in flights}
             return data["start"].moved({i: sentences[i] for i in flights}, {i: moves[i] for i in flights},
                                        most_go_arounds=MOST_GO_AROUNDS,
-                                       device=self.device,
+                                       device=self.device, variation=self.variation,
                                        **ticks)
 
         return started
@@ -323,53 +660,82 @@ def batch_loop(model: Prior, context: Context, split: str, batch: Sequence[Windo
 
 
 def split_data(instructions: Path, split: str, words: Words, interval_s: float, geometries: Mapping[str, Any],
-               executor: Path) -> dict[str, Any]:
+               executor: Path, *, another_executor: bool = False,
+               recorded_traffic: RecordedTraffic = ARRIVALS_ONLY, held: Held | None = None) -> dict[str, Any]:
     """A split's real windows that the two-tier model flies (``windows``: those whose anchor holds a closed-loop
     sentence, `campaign.flyable.flyable_anchors`), the real windows of every flight that may be commanded
     (``commandable``: the traffic windows' anchors, `traffic_windows.scene.commandable_windows`), the labelled
-    instruction sequences (closed-loop sentences, by place in the signals), flights, signals by key, each airport's
-    fault rows by flight key and its start opened by the executor spec in ``executor`` (`Start`)."""
-    start = Start(instructions, split, interval_s, executor)
+    instruction sequences (closed-loop sentences, by place in the signals), flights (by place), signals by key, each
+    airport's fault rows by flight key and its start opened by the executor spec in ``executor`` (`Start`;
+    ``another_executor``: its portability read). ``recorded_traffic``: the kinds of recorded aircraft of the scenes.
+    ``held``: None (the default), every flight of the split; else the held scene ``held`` alone
+    (`traffic_windows.scene.Held`: one window's flights, each at its place in the split's signals, and nothing of the
+    others read)."""
+    start = Start(instructions, split, interval_s, executor, another_executor=another_executor,
+                  places=None if held is None else held.places)
     signals = start.signals                                 # read once, by the start
-    scenes = scenes_of(signals, instructions, split, words.spec, interval_s, geometries)
-    faults: dict[str, dict[str, frozenset[int]]] = {code: {} for code in geometries}
-    for index, found in faulty_flights(instructions, split).items():
+    scenes = scenes_of(signals, instructions, split, words.spec, interval_s, geometries, traffic=recorded_traffic,
+                       held=held)
+    faults: dict[str, dict[str, frozenset[int]]] = {code: {} for code in scenes}
+    for index, found in faulty_of(signals).items():
         faults[signals[index].airport][signals[index].dataset_id] = fault_rows(found)
-    commandable = commandable_windows(scenes, signals, split_not_commandable(instructions, split, signals))
-    sentences = closed_loop_sentences(instructions, split, interval_s, words.spec)
+    refused = split_not_commandable(instructions, split, list(signals.values()), whole=held is None)
+    commandable = commandable_windows(scenes, signals, refused)
+    sentences = closed_loop_sentences(instructions, split, interval_s, words.spec,
+                                      places=None if held is None else held.places)
+    records = signals_flights(instructions, split)
     return {"windows": flyable_anchors(commandable, sentences), "commandable": commandable, "sentences": sentences,
-            "flights": dict(enumerate(signals_flights(instructions, split))),
-            "signals": {s.dataset_id: s for s in signals}, "faults": faults,
+            "flights": {i: records[i] for i in signals},
+            "signals": {s.dataset_id: s for s in signals.values()}, "faults": faults,
             "start": start}
 
 
-def open_context(prior_dir: Path, instructions: Path, executor: Path, edges_reference: Path, device: torch.device,
-                 procedure_root: Path, *, formal: bool, procedure_rules: str, speed_mask: str, data: bool = True,
-                 splits: Sequence[str] = ("train", "select")) -> Context:
-    """The context of a campaign: the base opened (`open_prior`: its artefact, Δ, selection and procedure masks) on
+def open_context(paths: CampaignPaths, device: torch.device, *, formal: bool, masks: MaskContract, recorded_losses: str,
+                 data: bool = True,
+                 splits: Sequence[str] = ("train", "select"), another_executor: bool = False,
+                 recorded_traffic: RecordedTraffic = ARRIVALS_ONLY, variation: VariationSetting | None = None,
+                 held: Held | None = None) -> Context:
+    """The context of a campaign (its input ``paths``): the base opened (`open_prior`: its artefact, Δ, selection and procedure masks) on
     ``device`` in eval mode (the KL term, the pull to the base, reads it beside the model, `start_model`'s copy of
     it), the finals of its procedure data, the ``splits`` (the campaign's: train and select; none for
     `campaign_validation`, which adds val after its claim), and the data term's labelled instruction sequences (none for a
     caller that trains nothing, ``data`` False: the export of the Training view, the validation readout). ``formal``
     (a formal campaign and its validation readout): the base must be stage B's formal base (`require_formal_base`).
-    ``procedure_rules``: the campaign's procedure rules
-    (`Context.procedure_rules`; a runner that reads no campaign: "final"). ``masks.speed``: the campaign's speed mask's
-    rule (`Context.speed_mask`)."""
-    prior = open_prior(prior_dir, instructions, procedure_root=procedure_root)
+    ``masks``: the campaign's mask contract (`Context.masks`; a runner that reads no campaign: the default).
+    ``recorded_traffic``: the campaign's recorded traffic (`Context.recorded_traffic`; the default: arrivals only).
+    ``recorded_losses``: the campaign's setting (`Context.recorded_losses`; required: a reader of a campaign flies
+    under its own, a runner that reads no campaign names `BY_RULES`).
+    ``variation``: the campaign's executor variation (`Context.variation`; the default: none).
+    ``another_executor``: ``paths.executor`` is not the one that flew the artefact's closed-loop
+    sentences (a portability read, `Start`).
+    ``held``: None (the default), every airport of the base and every flight of the splits; else the held scene
+    ``held`` (`traffic_windows.scene.Held`) of one split alone (``splits`` that one): its airport's geometry and finals,
+    its flights (`split_data`'s ``held``), for a reader that flies one window (the case library's export)."""
+    instructions, executor, procedure_root = paths.instructions, paths.executor, paths.procedure_root
+    prior = open_prior(paths.prior, instructions, procedure_root=procedure_root)
     if formal:
         require_formal_base(prior)
     words = Words(load_spec(instructions))
+    if held is not None and (held.airport not in prior.geometries or len(splits) != 1):
+        raise ValueError(f"a held scene of {held.airport} is of one split and an airport of the base "
+                         f"{sorted(prior.geometries)}, not of the splits {list(splits)}")
+    kept = prior.geometries if held is None else {held.airport: prior.geometries[held.airport]}
+    # rule 16's look-ahead tables, built here once, before any speaker is forked (they share them)
+    geometries = with_lookahead(kept) if Rule.TERRAIN_TABLE in masks else kept
     source = ArtefactSource(instructions, prior.interval_s, prior.checkpoint.model.config.variant, prior.selection)
     sentences = [s for code in sorted(prior.geometries) for s in source.sentences("train", code)] if data else []
     if data and not sentences:
         raise ValueError(f"no train sentence in the base's selection {prior.selection!r}: no data term (D36, D76)")
-    return Context(instructions=instructions, executor=executor, edges_reference=edges_reference, device=device,
+    return Context(instructions=instructions, executor=executor, edges_reference=paths.edges_reference, device=device,
                    words=words, interval_s=prior.interval_s, base=prior.checkpoint.model.to(device).eval(),
-                   base_identity=prior.checkpoint.identity, geometries=prior.geometries,
-                   finals={code: airport_finals(g, root=procedure_root) for code, g in prior.geometries.items()},
-                   splits={split: split_data(instructions, split, words, prior.interval_s, prior.geometries, executor)
+                   base_identity=prior.checkpoint.identity, geometries=geometries,
+                   finals={code: airport_finals(g, root=procedure_root) for code, g in geometries.items()},
+                   splits={split: split_data(instructions, split, words, prior.interval_s, geometries, executor,
+                                             another_executor=another_executor, recorded_traffic=recorded_traffic,
+                                             held=held)
                            for split in splits},
-                   data=sentences, formal=formal, procedure_rules=procedure_rules, speed_mask=speed_mask)
+                   data=sentences, formal=formal, masks=masks, recorded_traffic=recorded_traffic, variation=variation,
+                   recorded_losses=recorded_losses_of(recorded_losses))
 
 
 def require_formal_base(prior: OpenedPrior) -> None:

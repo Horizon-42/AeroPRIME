@@ -38,7 +38,9 @@ def final_legs(geometry: AirportGeometry, skeleton: ProcedureSkeleton, faf_m: fl
 
 def airport_finals(geometry: AirportGeometry, *, root: Path = DEFAULT_PROCEDURE_ROOT) -> tuple[Final, ...]:
     """Every candidate's final, in the candidates' order; refused where the CIFP document's threshold is farther than
-    `THRESHOLD_TOLERANCE_M` from the candidate's."""
+    `THRESHOLD_TOLERANCE_M` from the candidate's. The FAF and the legs are read from the procedure documents under
+    ``root``; the missed approach altitude M from the candidate (`VerticalPath.missed_altitude_m`, candidates v6),
+    the one value the executor reads too — `procedure_digests` does not cover it, the candidates' schema does."""
     finals = []
     for index, candidate in enumerate(geometry.candidates):
         skeleton = procedure_skeleton(geometry.code, candidate.ident, root=root)
@@ -50,7 +52,8 @@ def airport_finals(geometry: AirportGeometry, *, root: Path = DEFAULT_PROCEDURE_
         faf_e, faf_n = geometry.frame.horizontal_from_latlon(skeleton.faf.lat_deg, skeleton.faf.lon_deg)
         faf = float(relative_to_runway(faf_e, faf_n, 0.0, 0.0, candidate).before_threshold_m)
         finals.append(Final(geometry, index, faf, fas_course_geometry(candidate.length_m),
-                            final_legs(geometry, skeleton, faf), skeleton.missed_altitude_m - geometry.elevation_m))
+                            final_legs(geometry, skeleton, faf),
+                            candidate.vertical_path.missed_altitude_m - geometry.elevation_m))
     return tuple(finals)
 
 

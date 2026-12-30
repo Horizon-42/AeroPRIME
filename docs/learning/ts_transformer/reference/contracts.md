@@ -286,7 +286,7 @@ module stood in for the check), no clean-checkout rule for a check; `conformance
 unchanged, as a record on every approach crossing (`decision`, beside `evaluation`); it decides no outcome (the user,
 2026-10-12).
 Where a flight ends is unchanged (`simulation/executor/ends.py`: an approach crossing of R, another runway, ground contact, a
-dynamics failure, the time limit). At an approach crossing the judge asks the evaluation (`judge.landing_verdict`:
+dynamics failure, the time limit). At an approach crossing the judge asks the evaluation (`landing_judge.landing_verdict`:
 `judge.metrics.evaluate_record` on the flown state at the interpolated crossing, against the candidate's assessment
 context, the flown airframe's type for the speed gate) and names the outcome `landed` (pass) or `landing_failed` (fail, with
 the gates failed). The input digests of the reference tracks include the assessment contexts. A spec written before
@@ -314,14 +314,14 @@ position and the angles.
 
 ### C38 · the closed-loop sentences: flown by an executor spec, corrected toward the observed path, checked by what they read
 
-2026-10-04 (`data_pipe/labeller/closed_loop.py`, `data_pipe/labeller/artefact.py` `write_closed_loop` / `load_closed_loop` /
+2026-10-04 (`learning/ts_transformer/autopilot/closed_loop.py`, `data_pipe/labeller/artefact.py` `write_closed_loop` / `load_closed_loop` /
 `closed_loop_sentences(artefact, split, Δ, spec)` — since A22 (D61) the public reader; since A32 (D82) each sentence a
 `ClosedLoopSentence` of two parts: `rows` (`SentenceRows`: its first row, words, correction marks, all its states on the
 2 s rows, `STATE_COLUMNS`, with the Δ rows marked — what a model may read) and `withheld` (`Withheld`: the landed runway
 and its index and the landing time from the signals' records, the capture row, go-around rows and stratum from the
 sentence file, the outcome, `timed_out`, e_y, e_h, the matched and observed rows and the rows without a correction —
 never an input) — runner
-`instruction_closed_loop` R50; design §4.9, D32–D34, D42, D44–D46). `<artefact>/closed_loop/` is written once, from a clean checkout (it records the commit),
+`instruction_closed_loop` R50; design §4.9, D32–D34, D42, D44–D46). `<artefact>/closed_loop/` is written once, from a clean checkout (it records the commit); row intervals are added later beside the stored ones, never over one, once the code reads the stored reference as it was read and draws the same flights (R50; `additions.json` records each addition's intervals, time and commit; the user 2026-12-06),
 with an executor spec (C33): for each split and each row interval given (D25), `<split>_<Δ>s.npz`
 (`ts-instruction-closed-loop-v7` since A31, D74; v8 since A32: the observed rows' velocity by the spec's start rule, D77,
 the track in [0°, 360°), the flight ended where the judge ends it, D79, e_y from the path's segments, D83; refused unless
@@ -390,8 +390,8 @@ artefact's) and returns a `Loop` at each flight's first predicted step — the f
 (`flights.rebuild_series`), its aircraft and approach speed by the replay's rule, its time limit (`start.time_limit_s`: the
 observed time left from the first predicted step to the end of its labelled sentence × the timeout factor) and 900 s for
 each go-around up to the most given. `Loop.step(words [B, 5])` flies one Δ row and gives the states of the 2 s rows
-flown (`STATE_COLUMNS`) and the flights done; a go-around beyond the most refuses the row by name (`GoAroundBeyondMost`)
-before anything is flown; `Loop.outcome(f)` is `judge.outcome_of` on what the executor recorded. `Loop.halt(flights)`
+flown (`STATE_COLUMNS`) and the flights done; the most go-arounds sets only the time limit's reserve (the bound is the speaker's
+grammar mask, `speaker.go_around_bound`; the loop flies the words it is given); `Loop.outcome(f)` is `judge.outcome_of` on what the executor recorded. `Loop.halt(flights)`
 holds flights (held where they are, their recorded command repeating, hearing no words, never becoming done); `Loop.copy(flights)` (A38, D97 (2)) is a loop
 of copies of chosen flights, repeats permitted, with everything the loop holds of them (`Executor.take`, `Spoken.take`, the
 grammar's words in force, the go-arounds, the time limits, which stay hidden, D90): flown on with the same words, a copy
@@ -451,7 +451,7 @@ the next history is the last 9 rows, predicted rows among them (`baselines/rollo
 MAIFormer's scene are the recorded traffic: at each step's τ the members by the rule above, their observed rows to τ.
 The rolled positions become executor states (velocity by central differences, a coordinated level turn's load factor,
 the scenario's mass) and the judge reads them with the executor's events, R the landed runway, G false, the landing the
-evaluation's verdict with the speed a ground speed plus the METAR headwind (`campaign/baseline_judge.py`, R85).
+evaluation's verdict with the speed a ground speed plus the METAR headwind (`data_pipe/track_judge.py`, R85).
 
 The relative frame (2026-11-06, the user: "要用相对坐标，尽量和two-tier2对齐 但是不要搞得太复杂 不要引入runway";
 `baselines/frame.py`). No model reads an absolute horizontal position, as the prior reads none (prior D5). The inputs are
@@ -471,7 +471,7 @@ recorded traffic as stage C judges a commanded aircraft: at each Δ step after t
 at, the one judge (`traffic_windows.judge.traffic`, `commanded_loss`, C36) on the rolled aircraft (R the landed runway, G false,
 never the leader over its threshold) and the other flights of its airport and split (`traffic_windows.scene.scenes_of`: observed
 rows, R and G from their labelled sentences); the first loss it answers for is the flight's event
-(`baseline_judge.separation_loss`). Every model is judged so, MAIFormer with the single-aircraft models beside it. The
+(`track_judge.separation_loss`). Every model is judged so, MAIFormer with the single-aircraft models beside it. The
 recorded traffic does not react. The strict IFR reading finds losses on recorded flights too: 18 of 300 select flights'
 observed tracks, judged by the same function (2026-11-06, a scratch check).
 
@@ -514,3 +514,46 @@ NOT changed (step 2, the user's decision): every judgement inside the closed loo
 `simulation/traffic_scene/separation.py` (3 NM: up to 23 m lenient north–south at KMSY, 7 m strict east–west),
 `simulation/traffic_scene/final.relative_to_threshold` (established, inside the final: up to 41 m off the course at 10 NM against
 a half-scale ±323–377 m), `simulation/final_approach/frame.py` (the evaluation's landing judgement, exact enough at the threshold).
+
+### C41 · the recorded-traffic artefact (`ts-recorded-traffic-v1`) belongs to ONE instruction artefact and keeps its day split
+
+2026-11-20 (the user: departures and every other track near the airport are recorded aircraft of the traffic windows;
+design `docs/data_pipe/traffic_windows/recorded_traffic_kinds.md`, S4). `labeller/recorded_traffic.py` writes and reads
+the departures and the `other` tracks (rosters `trajectory_data_process.harvest.recorded_kinds`, TD31) as the scenes
+replay them: positions in the airport frame and MSL heights on the 2 s rows on even UTC seconds inside each slice
+(linear interpolation of the altitude filter's view; HAE→MSL once, `flight_scenarios.datum.recorded_to_msl`: a
+departure by its runway's offset, `other` by the airport's), keys `trajectory_data_process.identity.recorded_key` (never an
+arrival `flight_key`). A track's day is the operating day (UTC − 9 h) of its first row: a departure's lift-off, an
+`other` slice's ring entry — but a rostered arrival kept as `other` takes its landing day (the arrival's own rule, so a
+test-day landing is sealed whatever its entry; `labeller.recorded_traffic.day_time_utc`); it is dealt to the split of that day in the instruction artefact's day split. A test day
+is refused on write and on read (`SealedDay`, as C32); a test artefact's split holds only its own days (`test_opening`,
+a held-out deal by `HeldOutSplit`). The record binds the instruction artefact by the SHA-256 of its `signals.json`; a
+reader with another artefact, a split the record does not hold, or an airport its scenes do not hold is refused by
+name. The runner (R104) refuses rosters written against other arrival rosters than the artefact's `sources`; it
+leaves out an `other` slice of one of the artefact's own arrivals (`artefact_arrival`, counted) and keeps an arrival the
+arrival roster lists but the artefact does not hold (refused or not labelled) as `other` traffic; any other slice of
+an artefact flight is refused by name. Tests: `tests/test_recorded_traffic.py`.
+
+### C42 · the traffic features `post-edges-v3`: each other aircraft's kind, its time since lift-off, the runway relation and the judge's own separation
+
+2026-11-23 (the user: the v1 features read only arrivals, their separation only on the final and the same runway).
+`post/edges.py` (`EDGES_SCHEMA = "post-edges-v2"`, 20 features `TOKEN_FEATURES`; design `prior.md`, "Traffic
+features"): per other aircraft its place (front, left, height), its kind one-hot (`recorded.KINDS`: arrival, departure,
+other; `AircraftAt.kind`, a departure and only a departure with its departure runway, refused by name otherwise), the
+relation of my runway in force and its runway (an arrival's in force, a departure's departure runway; none for `other`),
+and four separation numbers read from the judge itself (`separation.judged_pair` under the window's judge contract, on
+the step's `separation.Traffic` scene): the horizontal measure the rule compares and its minimum, the height difference
+and 1,000 ft where the rule counts heights; a pair the contract leaves alone, or whose measure is infinite (no release),
+reads the pair's distance and no minimum. A pair is judged as `(min, max)`, as the judge does, so a row's tokens are the
+same alone (`tokens`, `each_tokens`) and in the window (`window_tokens`; it reads the pairs the judge judged after the
+row before, `_Tick.judged`, when it judged that scene). The threshold rules (J13–J15) are not features, and no time
+minimum (the judge has none). A checkpoint's traffic identity carries the schema (`TrafficConfig.to_dict`), so a v1
+round is refused as a start unless `--start-traffic new` (R65) takes its prior alone with new zero-output modules
+(`traffic_attention.load_prior`). The reference `<census>/conformance/edges_v2.npz` (`post-edges-reference-v2`) stores
+the steps' aircraft with their kinds, departure runways, lift-off times, established flags and releases and the judge
+contract, and is rebuilt by `judge.traffic_of`. Tests: `tests/test_post_edges.py`.
+
+2026-11-24 `post-edges-v3` (21 features; the user: a departure enters the scene 10 min before its roll start, contract
+`ifr-departures-v3`, recorded-traffic design S12): + `since_liftoff`, a departure's time since its estimated lift-off
+(`AircraftAt.since_liftoff_s`, the judge's own) / `LIFTOFF_SCALE_S` = 600 s, at most 1, negative before its lift-off;
+0 for any other aircraft. A v2 round starts a v3 campaign only with `--start-traffic new`.

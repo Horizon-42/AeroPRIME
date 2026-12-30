@@ -5,29 +5,31 @@
 
 #include "autopilot/numeric.hpp"
 #include "autopilot/plant.hpp"
+#include "reach/reach.hpp"
 
 namespace autopilot {
 
 // ---- the lateral law
 
-Lateral::Lateral(const Config& config) : heading_lead_s_(config.heading_lead_s), cycle_s_(config.cycle_s) {}
+Lateral::Lateral(const Config& config) : step_s_(config.step_s), cycle_s_(config.cycle_s) {}
 
 // Thesis: to_go is T_left, the remaining time to the target (design symbols.md).
 double word_rate(double error_deg, double to_go_s, double cycle_s) { return error_deg / tclamp(to_go_s, cycle_s); }
 
 double Lateral::word_error(const Kin& kin, double relative_deg, std::int64_t issued, double course_deg,
                            double time_s) {
-    // The heading word is relative to the course of the runway in force; as a compass track it is:
+    // The heading word is relative to the course of the runway in force; as a compass heading it is (a track with no
+    // wind: `Kin::heading_deg` is the track then):
     const double heard = tremainder(course_deg + relative_deg, 360.0);
     double word;
     if (!has_word_) {
-        // The first cycle: anchor the unwrapped track at the track now, and turn the short way to the word.
-        track_unwrapped_ = kin.track_deg;
-        target_unwrapped_ = kin.track_deg + wrap180(heard - kin.track_deg);
+        // The first cycle: anchor the unwrapped heading at the heading now, and turn the short way to the word.
+        track_unwrapped_ = kin.heading_deg;
+        target_unwrapped_ = kin.heading_deg + wrap180(heard - kin.heading_deg);
         word = heard;
     } else {
-        // Follow the track by its change since the last cycle (never more than half a turn in one cycle).
-        track_unwrapped_ = track_unwrapped_ + wrap180(kin.track_deg - last_track_);
+        // Follow the heading by its change since the last cycle (never more than half a turn in one cycle).
+        track_unwrapped_ = track_unwrapped_ + wrap180(kin.heading_deg - last_track_);
         // A word written at another step is a NEW word: its clock starts now, and the target moves by the short way
         // from the old word to the new one. The same word heard again changes nothing.
         const bool fresh = issued != word_step_;
@@ -40,7 +42,7 @@ double Lateral::word_error(const Kin& kin, double relative_deg, std::int64_t iss
     has_word_ = true;
     word_deg_ = word;
     word_step_ = issued;
-    last_track_ = kin.track_deg;
+    last_track_ = kin.heading_deg;
     return target_unwrapped_ - track_unwrapped_;
 }
 
@@ -49,150 +51,117 @@ Lateral::Rate Lateral::rate(const Kin& kin, const WordsNow& words, const std::ve
     // index that is not a row of the flight's table (`require_runway`) before the law runs.
     const double course = runways[static_cast<std::size_t>(words.runway)].course_deg;
     const double error = word_error(kin, words.heading_rel_deg, words.issued_step[COLUMN_HEADING], course, time_s);
-    return Rate{word_rate(error, heard_s_ + heading_lead_s_ - time_s, cycle_s_), error};
+    return Rate{word_rate(error, heard_s_ + step_s_ - time_s, cycle_s_), error};
 }
 
 // ---- the vertical law
 
-double go_around_angle_rad(const Kin& kin, const Aero& aero, double max_thrust_n, double highest) {
-    // The steady climb at the thrust ceiling and load factor 1: sin(gamma) = (T_max - D) / W, within the published
-    // minimum gradient and 3 deg.
-    const double drag = polar(1.0, kin.speed_mps, kin.mass_kg, isa_density(kin.height_m), aero).drag_n;
-    const double sine = tclamp((highest * max_thrust_n - drag) / (kin.mass_kg * GRAVITY_MPS2), -1.0, 1.0);
-    return tclamp(std::asin(sine), GO_AROUND_MIN_RAD, GO_AROUND_MAX_RAD);
-}
-
-double stop_angle(double left_m, double speed_mps, double gamma_rad, bool climbing, double bank_mean_rad,
-                  double load_now, double ceiling, double tau_load_s, double cycle_s) {
-    // To level off from a descent the aircraft pulls up: the most it can pull is the load ceiling, so the path angle
-    // changes at most at g (n_max cos(bank) - level) / V. Levelling off from a climb pushes down to LOAD_FACTOR_MIN.
-    // The load factor reaches that limit only after its actuator's lag, `delay`. Flying an arc from angle gamma to 0
-    // at that rate, after that delay, covers a known height: the largest gamma whose height fits `left_m` is the stop
-    // angle. The closed form below solves V delay sin(g) + (V / rate) (1 - cos(g)) = left for g.
-    const double cos_bank = std::cos(bank_mean_rad);
-    const double level = (climbing ? std::cos(gamma_rad) : 1.0) / cos_bank;
-    const double limit = climbing ? LOAD_FACTOR_MIN : ceiling;
-    const double reach = climbing ? level - limit : limit - level;
-    if (reach <= 0.0) return 0.0;  // the limit cannot change the path angle that way
-    const double rate = GRAVITY_MPS2 * reach * cos_bank / speed_mps;
-    const double from_now = climbing ? load_now - limit : limit - load_now;
-    const double delay = tclamp(tau_load_s * from_now / reach, 0.0) + cycle_s;
-    const double a_term = speed_mps * delay, b_term = speed_mps / rate;
-    const double radius = std::hypot(a_term, b_term);
-    return std::atan2(b_term, a_term) + std::asin(tclamp((left_m - b_term) / radius, -INF, 1.0));
-}
-
 Vertical::Vertical(const Config& config)
     : cycle_s_(config.cycle_s),
-      angle_lead_s_(config.angle_lead_s),
-      tau_load_s_(config.time_constants_s[LOAD]),
-      climb_rad_(radians(config.climb_angle_centre_deg)),
-      angle_climb_(config.angle_climb),
-      n_descent_(config.n_descent) {}
+      step_s_(config.step_s),
+      normal_accel_max_mps2_(config.normal_accel_max_mps2),
+      capture_accel_mps2_(config.capture_accel_mps2),
+      descent_max_deg_(config.descent_angle_max_deg),
+      climb_max_deg_(config.climb_angle_max_deg),
+      air_frame_(config.air_frame),
+      load_tau_s_(config.time_constants_s[LOAD]),
+      load_decay_(std::exp(-config.cycle_s / config.time_constants_s[LOAD])) {}
 
-Vertical::Rate Vertical::rate(const Kin& kin, const WordsNow& words, double elevation_m, const Aero& aero,
-                              double max_thrust_n, double highest, double time_s, double bank_mean_rad,
-                              double load_now, double ceiling) {
-    const bool no_level_off = words.no_level_off, go_around = words.go_around;
-    const std::int64_t angle_class = words.angle_class;
-    // The grammar never writes these; a caller that did would get a meaningless path, so the law refuses by name.
-    if (no_level_off && !(ANGLE_LEVEL + 1 <= angle_class && angle_class <= n_descent_))
-        throw std::invalid_argument("\"no level-off\" in force without a descent class (vocabulary §3.7, rule 4)");
-    if (no_level_off && go_around)
-        throw std::invalid_argument("\"no level-off\" in force while a go-around is (vocabulary §3.7, rules 5 and 6)");
-
-    // A new altitude or angle word starts the ramp's clock again and releases a captured level.
-    const std::array<std::int64_t, 2> issued = {words.issued_step[COLUMN_ALTITUDE], words.issued_step[COLUMN_ANGLE]};
-    const bool new_word = issued != issued_;  // std::array compares element by element
-    captured_ = captured_ && !new_word;
-    if (new_word) heard_s_ = time_s;
+Vertical::Rate Vertical::rate(const Kin& kin, const WordsNow& words, double elevation_m, double time_s,
+                              double load_now, double bank_mean_rad) {
+    // A new altitude word (its class or its position said at another step) starts the clock again (`Words`, THE TWO
+    // KINDS).
+    const std::int64_t issued = words.issued_step[COLUMN_ALTITUDE];
+    const double ground_angle_deg = -kin.ground_gamma_rad / reach::DEG;  // descending positive
+    if (issued != issued_) {
+        heard_s_ = time_s;
+        capture_tau_s_ = NaN;
+    }
     issued_ = issued;
-
-    const double gamma = kin.gamma_rad, speed = kin.speed_mps;
-    // The magnitude of the path angle the angle word asks for.
-    double magnitude;
-    if (angle_class == angle_climb_) {
-        if (go_around) {
-            magnitude = go_around_angle_rad(kin, aero, max_thrust_n, highest);
-        } else {
-            magnitude = climb_rad_;
+    const double left_s = heard_s_ + step_s_ - time_s;
+    const double height_m = kin.height_m - elevation_m;
+    if (std::isnan(words.angle_deg) && std::isnan(words.level_m))
+        throw std::invalid_argument("a flight flown with no altitude word in force (neither an angle nor a level)");
+    if (std::isnan(words.level_m)) {
+        // THE ANGLE LAW (laws.hpp): the path angle rate that takes the path angle flown now to the angle said by the
+        // end of the step, again each cycle (at least one cycle left: after the step, the angle said is closed on at
+        // once and held). Asked straight from the path angle flown, so the load factor's lag is made up by the end of
+        // the step (the signed angles' law of 2026-12-04, 3492bc5b9).
+        angle_deg_ = tclamp(words.angle_deg, -climb_max_deg_, descent_max_deg_);
+        const double said = -angle_deg_ * reach::DEG;                    // climbing positive
+        const double aim = air_frame_ ? std::asin(tclamp(kin.ground_speed_mps * std::tan(said) / kin.speed_mps, -1.0,
+                                                         1.0))
+                                      : said;
+        return Rate{(aim - kin.gamma_rad) / tmax(left_s, cycle_s_)};
+    } else {
+        // THE CAPTURE (laws.hpp)
+        const double error_m = words.level_m - height_m;                  // climbing positive
+        if (std::isnan(capture_tau_s_)) {
+            // before the capture: the path angle that reaches T one step after the word is heard, aimed
+            // VERTICAL_AIM_S ahead at least; the capture starts where the vertical speed asked toward T reaches
+            // sqrt(a_c |T - h|)
+            angle_deg_ = reach::solve_angle_deg(height_m, kin.ground_speed_mps, ground_angle_deg, words.level_m,
+                                                tmax(left_s, VERTICAL_AIM_S), normal_accel_max_mps2_,
+                                                -climb_max_deg_, descent_max_deg_);
+            const double asked_mps = -kin.ground_speed_mps * std::tan(angle_deg_ * reach::DEG);   // climbing positive
+            const double toward_mps = error_m < 0.0 ? -asked_mps : asked_mps;
+            const double start_mps = std::sqrt(capture_accel_mps2_ * std::fabs(error_m));
+            if (toward_mps >= start_mps && start_mps > 0.0)
+                capture_tau_s_ = tmax(start_mps / capture_accel_mps2_, VERTICAL_AIM_S);
         }
-    } else {
-        magnitude = std::fabs(radians(words.angle_deg));
+        if (!std::isnan(capture_tau_s_)) {
+            const double climb_deg = std::atan2(error_m / capture_tau_s_, kin.ground_speed_mps) / reach::DEG;
+            angle_deg_ = tclamp(-climb_deg, -climb_max_deg_, descent_max_deg_);
+        }
     }
-    const bool level_word = angle_class == ANGLE_LEVEL;
-    // Toward the level: -1 descends, +1 climbs. "No level-off" always descends.
-    const double above = kin.height_m - (words.level_m + elevation_m);
-    const double toward = no_level_off ? -1.0 : -tsign(above);
-    const double goal = level_word ? 0.0 : toward * magnitude;
-    // Ramp the path angle to the goal over the lead.
-    const double to_go = tclamp(heard_s_ + angle_lead_s_ - time_s, cycle_s_);
-    const double ramp = gamma + (goal - gamma) * cycle_s_ / to_go;
-    if (no_level_off) return Rate{(ramp - gamma) / cycle_s_, captured_};
-
-    // The height left after this cycle, and the steepest angle that can still stop at the level.
-    const double left = tclamp(std::fabs(above) + tsign(above) * speed * cycle_s_ * std::sin(gamma), 0.0);
-    const double stop = stop_angle(left, speed, gamma, toward > 0.0, bank_mean_rad, load_now, ceiling,
-                                   tau_load_s_, cycle_s_);
-    const bool aimed = toward * ramp > 0.0;
-    // The level is CAPTURED once the ramp would be steeper than the stop angle: from then on the path angle follows
-    // the stop angle down to level flight at the target.
-    const bool reached = !level_word && !captured_ && aimed && stop < std::fabs(ramp);
-    captured_ = captured_ || reached || level_word;
-    double target;
-    if (level_word) {
-        target = 0.0;
-    } else if (captured_) {
-        target = toward * tmin(magnitude, stop);
-    } else {
-        target = aimed ? toward * tmin(std::fabs(ramp), stop) : ramp;
-    }
-    return Rate{(target - gamma) / cycle_s_, captured_};
+    // The ground path angle as the air path angle that gives it at this ground speed and airspeed (climbing positive):
+    // sin(gamma) = G tan(gamma_g) / V. With no wind the two are one.
+    const double ground = -angle_deg_ * reach::DEG;
+    const double goal = air_frame_ ? std::asin(tclamp(kin.ground_speed_mps * std::tan(ground) / kin.speed_mps, -1.0, 1.0))
+                                   : ground;
+    // The path angle flown to the goal through the load factor's lag (the executor's own: the reach model has none).
+    // Linearised over one cycle, x1 = gamma - goal, x2 = n - n_eq (n_eq = cos(gamma) / cos(phi), the load factor that
+    // holds the path angle), u the load factor commanded less n_eq, K = g cos(phi) / V, d = exp(-dt / tau):
+    //   x2' = d x2 + (1 - d) u,   x1' = x1 + K (tau (1 - d) x2 + (dt - tau (1 - d)) u).
+    // u = -(1 - p) / (K dt) (x1 + K tau x2) puts the two poles at d (the lag's own) and p = exp(-dt / VERTICAL_SETTLE_S):
+    // the path angle closes on the goal without overshoot, the load factor already in the lag counted (x1 + K tau x2
+    // is where the path angle goes if the load factor is brought back to n_eq). The rate returned is the one whose load
+    // factor `load` (inverse.cpp) reaches at the end of the cycle: K (d x2 + (1 - d) u).
+    const double cos_bank = std::cos(bank_mean_rad);
+    const double gain = GRAVITY_MPS2 * cos_bank / kin.speed_mps;
+    const double x1 = kin.gamma_rad - goal;
+    const double x2 = load_now - std::cos(kin.gamma_rad) / cos_bank;
+    const double closing = 1.0 - std::exp(-cycle_s_ / VERTICAL_SETTLE_S);
+    const double u = -closing / (gain * cycle_s_) * (x1 + gain * load_tau_s_ * x2);
+    return Rate{gain * (load_decay_ * x2 + (1.0 - load_decay_) * u)};
 }
 
 // ---- the speed law
 
-double unspecified_ias_mps(double low_mps, double high_mps, double malw_kg, double mass_kg, double load) {
-    // The published speeds scale with sqrt(mass / MALW); the lower edge also with sqrt(n) (the stall speed rises with
-    // the load factor), the upper edge gets the gate's additive margin. The middle of the two is the pilot's own speed.
-    const double scale = std::sqrt(mass_kg / malw_kg);
-    const double lower = low_mps * scale * std::sqrt(tclamp(load, MIN_BOUND_LOAD_FACTOR));
-    const double upper = high_mps * scale + SPEED_GATE_UPPER_ADDITIVE_MS;
-    return (lower + upper) / 2.0;
-}
-
-Speed::Speed(const Config& config, const std::array<double, 3>& approach_speeds)
+Speed::Speed(const Config& config)
     : cycle_s_(config.cycle_s),
-      speed_lead_s_(config.speed_lead_s),
-      low_mps_(approach_speeds[0]),
-      high_mps_(approach_speeds[1]),
-      malw_kg_(approach_speeds[2]),
-      held_mps_(NaN) {}
+      step_s_(config.step_s),
+      floor_ratio_(config.speed_floor_stall_ratio),
+      accel_max_mps2_(config.longitudinal_accel_max_mps2),
+      air_frame_(config.air_frame) {}
 
 Speed::Rate Speed::rate(const Kin& kin, const WordsNow& words, double time_s, double load, const Aero& aero) {
-    const bool go_around = words.go_around;
-    if (words.unspecified && !go_around && (std::isnan(low_mps_) || std::isnan(high_mps_) || std::isnan(malw_kg_)))
-        throw std::invalid_argument("\"unspecified\" in force for a flight whose type publishes no approach speed");
     const std::int64_t issued = words.issued_step[COLUMN_SPEED];
     if (issued != issued_) heard_s_ = time_s;
     issued_ = issued;
     const double speed = kin.speed_mps;
     const double density = isa_density(kin.height_m);
-    // The stall speed at this load factor: V_s = sqrt(2 n W / (rho S Cl_max)).
-    const double floor = std::sqrt(2.0 * load * kin.mass_kg * GRAVITY_MPS2 / (density * aero[0] * aero[1]));
-    double wanted;
-    if (words.unspecified) {
-        // The pilot's own speed: the middle of the speed gate's band at this mass and load factor, as a true airspeed
-        // (`speed.unspecified_ias_mps`); during a go-around, the speed held when it was heard.
-        const double own = unspecified_ias_mps(low_mps_, high_mps_, malw_kg_, kin.mass_kg, load) *
-                           std::sqrt(ISA_RHO0_KG_M3 / density);
-        wanted = go_around ? held_mps_ : own;
-    } else {
-        // The speed word is a ground speed; the airspeed that gives it on this path angle (no wind):
-        wanted = words.speed_mps / std::cos(kin.gamma_rad);
-    }
-    const double to_go = tclamp(heard_s_ + speed_lead_s_ - time_s, cycle_s_);
-    return Rate{(tmax(wanted, floor) - speed) / to_go, (wanted - speed) / to_go, floor > wanted};
+    // The speed floor: the spec's ratio times the stall speed at this load factor, V_s = sqrt(2 n W / (rho S Cl_max)).
+    const double floor = floor_ratio_ * std::sqrt(2.0 * load * kin.mass_kg * GRAVITY_MPS2 / (density * aero[0] * aero[1]));
+    // The speed word in force (a go-around too flies it): an indicated airspeed, flown as the true airspeed at this
+    // height; or a ground speed, flown as the airspeed that gives it on this path angle (no wind).
+    const double wanted = air_frame_ ? words.speed_mps * std::sqrt(ISA_RHO0_KG_M3 / density)
+                                     : words.speed_mps / std::cos(kin.gamma_rad);
+    const double to_go = tclamp(heard_s_ + step_s_ - time_s, cycle_s_);
+    const double accel = (tmax(wanted, floor) - speed) / to_go;
+    // The largest longitudinal acceleration bounds the rate either way (0: none); the wanted rate is recorded before it.
+    const double bounded = accel_max_mps2_ > 0.0 ? tclamp(accel, -accel_max_mps2_, accel_max_mps2_) : accel;
+    return Rate{bounded, (wanted - speed) / to_go, floor > wanted};
 }
 
 }  // namespace autopilot

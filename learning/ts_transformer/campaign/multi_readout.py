@@ -14,15 +14,17 @@ import numpy as np
 
 from ts_transformer.campaign.multi_draw import loop_options, takeover_rule
 from traffic_windows.kind_names import kind_of
-from ts_transformer.campaign.multi_settings import MultiSettings, span_key
+from ts_transformer.campaign.multi_settings import MultiSettings
+from traffic_windows.multi import span_key
 from ts_transformer.campaign.round_loop import Stage
+from ts_transformer.campaign import round_readout
 from ts_transformer.campaign.round_readout import selection_read
 from ts_transformer.campaign.round_settings import Context, batch_loop
 from ts_transformer.campaign.speaker_workers import Speakers
 from ts_transformer.campaign.window_loop import LANDED, LOST_SEPARATION
-from ts_transformer.campaign.window_result import turns_readout
+from ts_transformer.campaign.window_result import shortfall_readout, turns_readout
 from ts_transformer.multi.census import WindowCount, loop_positions, window_losses
-from ts_transformer.multi.separation import PAIRS
+from traffic_windows.answering import PAIRS
 from ts_transformer.multi.timing import (
     delays, landed, loop_spacings, order, quantiles, record_spacings, recorded_landings, starts_s,
 )
@@ -38,7 +40,7 @@ from ts_transformer.prior.model import Prior
 def readout_numbers(seed: int, place: int, member: int, draw: int = 0) -> np.random.Generator:
     """The numbers of commanded aircraft ``member`` of the readout's window ``place``: the same every round; draw 0 is
     the readout's, a later draw (a read of the windows again, as stage C's ceiling readout reads) its own."""
-    return np.random.default_rng([seed, 1 << 30, place, member] if draw == 0 else [seed, 1 << 30, place, member, draw])
+    return round_readout.readout_numbers(seed, place, draw, member=member)
 
 
 def selection_windows(context: Context, settings: MultiSettings, split: str = "select") -> list[Window]:
@@ -67,24 +69,37 @@ def readout_window_of(context: Context, settings: MultiSettings, split: str
     return anchors, lambda anchor, span: flown_aligned(anchor, span, joinable, data["sentences"], refused)[0]
 
 
+def run_readout(window_loop: Any, places: Sequence[int], seed: int, draw: int = 0) -> list[Any]:
+    """The ends of a readout batch flown by ``window_loop`` (the windows at ``places``), each commanded aircraft with
+    its own numbers (`readout_numbers` of ``seed`` and ``draw``), in the loop's row order."""
+    return window_loop.run([readout_numbers(seed, places[int(window_loop.window_of[b])], int(window_loop.member_of[b]),
+                                            draw) for b in range(len(window_loop.order))])
+
+
+#: ``extra(window, ends, start)`` → what a read adds to a window's line of `read_batch` (``start``: the Δ rows to a
+#: first predicted step).
+Extra = Callable[[Window, list[Any], int], tuple[Any, ...]]
+
+
 def read_batch(model: Prior, context: Context, windows: Sequence[Window], places: Sequence[int],
-               settings: MultiSettings, split: str, draw: int = 0
-               ) -> list[tuple[list[Any], dict[str, int], int, dict[str, Any]]]:
+               settings: MultiSettings, split: str, draw: int = 0, extra: Extra | None = None
+               ) -> list[tuple[Any, ...]]:
     """A batch of the readout (the windows at ``places``): their first pass under stage D's loop, each aircraft with its
-    own numbers (`readout_numbers` of the readout's seed and ``draw``); for each window, its aircraft's ends
+    own numbers (`run_readout` of the readout's seed and ``draw``); for each window, its aircraft's ends
     (`WindowResult`, in the window's order), its steps with a loss of each pair and its steps judged (the states flown
-    judged again, module docstring), and the time its aircraft took (`window_timing`)."""
+    judged again, module docstring), the time its aircraft took (`window_timing`), then ``extra``'s values when given
+    (another read's own counts of the same flights)."""
     batch = [windows[p] for p in places]
-    window_loop = batch_loop(model, context, split, batch, **loop_options(context))
-    numbers = [readout_numbers(settings.readout_seed, places[int(window_loop.window_of[b])],
-                               int(window_loop.member_of[b]),
-                               draw) for b in range(len(window_loop.order))]
-    results = window_loop.run(numbers)
+    window_loop = batch_loop(model, context, split, batch, **loop_options(context),
+                             shortfall_margin=settings.shortfall_margin)
+    results = run_readout(window_loop, places, settings.readout_seed, draw)
+    start, cycle_s = window_loop.speaking.start, window_loop.speaking.loop.params.cycle_s
     out = []
-    for window, rows in zip(batch, window_loop.members):
+    for window, rows in zip(batch, window_loop.members, strict=True):
         ends = [results[b] for b in rows]
-        losses, steps = window_losses_of(window, ends, window_loop.speaking.start, context)
-        out.append((ends, losses, steps, window_timing(window, ends, window_loop.speaking.loop.params.cycle_s)))
+        losses, steps = window_losses_of(window, ends, start, context)
+        out.append((ends, losses, steps, window_timing(window, ends, cycle_s),
+                    *(() if extra is None else extra(window, ends, start))))
     return out
 
 
@@ -106,7 +121,7 @@ def window_timing(window: Window, ends: Sequence[Any], cycle_s: float) -> dict[s
 
 
 def window_losses_of(window: Window, ends: Sequence[Any], start: int, context: Any) -> tuple[dict[str, int], int]:
-    """A window's steps with a loss of each pair (`multi.separation.PAIRS`) and its steps judged, its commanded
+    """A window's steps with a loss of each pair (`traffic_windows.answering.PAIRS`) and its steps judged, its commanded
     aircraft at the states they flew (``ends``: their `WindowResult`s, in the window's order, ``start`` the Δ rows to a
     first predicted step), with the census's rule (`multi.census.window_losses`). As the loop judges it
     (`window_loop.WindowLoop._landed`, `_judged`): in a window of several commanded aircraft, one that landed is
@@ -131,13 +146,15 @@ def window_line(place: int, window: Window, ends: Sequence[Any], losses: Mapping
 def selection_readout(model: Prior, context: Context, windows: Sequence[Window], settings: MultiSettings,
                       speakers: Speakers | None, *, stage: Stage, split: str = "select",
                       lines: list[dict[str, Any]] | None = None, turns: dict[str, Any] | None = None,
-                      ends: dict[int, list[Any]] | None = None) -> dict[str, Any]:
+                      ends: dict[int, list[Any]] | None = None, shortfall: dict[str, Any] | None = None
+                      ) -> dict[str, Any]:
     """The readout of ``windows`` of ``split`` (module docstring; `campaign_validation`: the val days): its batches read
     here (``stage``'s `Stage.read_batch`) or by ``speakers`` (refused unless they run ``stage``), summed by airport,
     span (`span_key`) and kind, each with its ``all``; an airport's ``reward_mean`` is its ``all`` of both. ``lines``,
     when given, gets each window's line (`window_line`) in place order; ``turns``, when given, the turns of every
-    commanded aircraft (`turns_readout`), apart from the readout; ``ends``, when given, each window's ends
-    (`WindowResult`, in the window's order) by its place."""
+    commanded aircraft (`turns_readout`), apart from the readout; ``shortfall``, when given, their margin shortfalls
+    likewise (`shortfall_readout`); ``ends``, when given, each window's ends (`WindowResult`, in the window's order) by
+    its place."""
     places, read = selection_read(model, context, windows, settings, speakers, stage=stage, split=split)
     if ends is not None:
         ends.update((place, window_ends) for batch, parts in zip(places, read, strict=True)
@@ -146,6 +163,11 @@ def selection_readout(model: Prior, context: Context, windows: Sequence[Window],
         turns.update(turns_readout((windows[place].scene.geometry.code, end)
                                    for batch, parts in zip(places, read, strict=True)
                                    for place, (ends, *_) in zip(batch, parts, strict=True) for end in ends))
+    if shortfall is not None:
+        shortfall.update(shortfall_readout((windows[place].scene.geometry.code, end)
+                                           for batch, parts in zip(places, read, strict=True)
+                                           for place, (window_ends, *_) in zip(batch, parts, strict=True)
+                                           for end in window_ends))
     return selection_summed(windows, places, read, lines)
 
 

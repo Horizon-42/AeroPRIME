@@ -11,7 +11,8 @@ import torch
 
 
 class AeroRow(NamedTuple):
-    """A flight's aero row, in the order of `FlightInputs.aero_params`."""
+    """A flight's aero row, in the order of `FlightInputs.aero_params` (`aircraft.aero_params.AERO_ROW_FIELDS`, written by
+    `AeroParams.row`)."""
 
     area_m2: float
     cl_max: float

@@ -41,7 +41,10 @@ ThrustRange thrust_range(double bypass_ratio, double speed_mps, double altitude_
 // Plant can be shared by copies of a flight.
 class Plant {
 public:
-    Plant(const Aero& aero, const FrameParams& frame, double max_thrust_n, const Actuators& time_constants_s);
+    // `thrust_up_time_constant_s`: the thrust's lag while its command is above it (the engines spool up); the lag of
+    // `time_constants_s` while it falls.
+    Plant(const Aero& aero, const FrameParams& frame, double max_thrust_n, const Actuators& time_constants_s,
+          double thrust_up_time_constant_s);
 
     struct Step {
         State state;          // the geodetic row at the end
@@ -51,14 +54,19 @@ public:
     // Integrate `duration_s` from `state` and `actuators` under `command` (`plant.Plant.step`). When the dynamics leave
     // the real numbers (a zero speed, a vertical path), the state is NaN except the mass, and the actuators are NaN:
     // what the torch rollout writes. The flight then ends as a dynamics failure.
-    Step step(const State& state, const Actuators& actuators, const Actuators& command, double duration_s) const;
+    // `wind`: (east, north) m/s, held over the step. The state rows are ground velocities; the plant integrates the air
+    // velocity (the ground velocity minus the wind) and moves the position at air velocity + wind. A zero wind adds and
+    // subtracts exact zeros: the no-wind plant, bit for bit.
+    Step step(const State& state, const Actuators& actuators, const Actuators& command, double duration_s,
+              const std::array<double, 2>& wind) const;
 
 private:
     // The integrator's state: the scaled chart state (7 values) and the actuators (3).
     using Chart10 = std::array<double, 10>;
 
-    Chart10 rhs(const Chart10& s, const Actuators& command) const;              // the time derivative of `s`
-    Chart10 rk4(const Chart10& s, const Actuators& command, double dt) const;   // one classical Runge-Kutta step
+    // The time derivative of `s` (its velocity the air velocity) and one classical Runge-Kutta step.
+    Chart10 rhs(const Chart10& s, const Actuators& command, const std::array<double, 2>& wind) const;
+    Chart10 rk4(const Chart10& s, const Actuators& command, double dt, const std::array<double, 2>& wind) const;
 
     // Members end in `_`: a common convention that tells a member from a local variable at a glance.
     Aero aero_;
@@ -66,6 +74,7 @@ private:
     double lat0_rad_, lon0_rad_;
     double max_thrust_n_;
     Actuators taus_;
+    double thrust_up_tau_;
 };
 
 }  // namespace autopilot

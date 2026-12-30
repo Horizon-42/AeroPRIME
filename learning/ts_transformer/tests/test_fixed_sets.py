@@ -33,7 +33,7 @@ def _split(tmp_path, unflyable=None) -> SplitWindows:
     spec = scene_artefact(tmp_path / "art", flights, interval_s=DELTA)
     geometries = load_candidates(tmp_path / "art")
     scenes, signals = airport_scenes(tmp_path / "art", "train", spec, DELTA, geometries, categories)
-    windows = commandable_windows(scenes, signals, split_not_commandable(tmp_path / "art", "train", signals))
+    windows = commandable_windows(scenes, dict(enumerate(signals)), split_not_commandable(tmp_path / "art", "train", signals))
     geometry = geometries["KXXX"]
     return SplitWindows(Anchors(windows), {s.dataset_id: s for s in signals}, {"KXXX": airport_separation(geometry)},
                         {"KXXX": finals(geometry)}, INSTRUCTION_STEP_S, unflyable or {})
@@ -184,3 +184,30 @@ def test_the_runner_writes_the_real_list_alone_without_augmented_windows(split, 
     assert [line.split()[1] for line in (out / "SHA256SUMS").read_text().splitlines()] == ["real.json"]
     written = json.loads((out / "real.json").read_text())
     assert len(written["windows"]) == 1 and written["split"] == drawn[0] == ("test" if test else "val")
+    assert written["recorded_traffic"] == {"level": "arrivals", "artefact": None, "judge": None}      # every set's before the setting
+
+
+def test_a_set_of_another_recorded_traffic_records_its_level_and_its_readers_fly_it(split, tmp_path, monkeypatch):
+    """``--recorded-traffic`` (design recorded_traffic_kinds.md S5): the set is drawn on scenes of that level and its
+    header records it; a reader replaying arrivals only (the evaluation's methods) refuses it."""
+    from ts_transformer.experiments import fixed_windows
+    from traffic_windows.traffic_levels import RecordedTraffic, refuse_above_arrivals, set_traffic
+
+    anchors = [w for windows in split.anchors.by_airport.values() for w in windows]
+    drawn = []
+    monkeypatch.setattr(fixed_windows, "artefact_splits", lambda instructions: ("train", "select", "val"))
+    monkeypatch.setattr(fixed_windows, "git_state", lambda: {"head": "x", "dirty": False})
+    monkeypatch.setattr(fixed_windows, "opened_from", lambda instructions: None)
+    monkeypatch.setattr(fixed_windows, "drawn_split",
+                        lambda _i, name, *a: drawn.append(a[-1]) or (split, anchors, {"two_tier": {}}, "sha"))
+    out, artefact = tmp_path / "set", tmp_path / "recorded"
+    assert fixed_windows.main(["--instructions", str(tmp_path / "art"), "--interval-s", "4", "--out", str(out),
+                               "--spans-min", "5", "--per-airport", "1", "--augmented-per-airport", "0",
+                               "--recorded-traffic", "departures", "--recorded-traffic-artefact", str(artefact)]) == 0
+    header = json.loads((out / "real.json").read_text())
+    assert drawn == [RecordedTraffic("departures", str(artefact))] == [set_traffic(header)]
+    with pytest.raises(SystemExit, match="replays recorded arrivals only"):
+        refuse_above_arrivals(set_traffic(header), "evaluation.windows")
+    with pytest.raises(ValueError, match="above 'arrivals' and only there"):
+        fixed_windows.main(["--instructions", str(tmp_path / "art"), "--interval-s", "4", "--out", str(tmp_path / "x"),
+                            "--recorded-traffic", "all"])

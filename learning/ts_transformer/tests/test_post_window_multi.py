@@ -12,26 +12,35 @@ import numpy as np
 import pytest
 import torch
 
-from ts_transformer.autopilot.conformance import STATE_BOUND_M
+from ts_transformer.tests.support import FLOWN_TOLERANCE_M
 from executor.inputs import FlightInputs
 from ts_transformer.autopilot.start import Loop
+from traffic_scene.judge_rules import IFR_ARRIVALS
+from traffic_scene.separation import DEPARTURE_ROLL_S
 from traffic_windows.motion import NO_MOVE
 from ts_transformer.campaign import window_loop
 from ts_transformer.campaign.speaking_loop import flight_numbers
 from ts_transformer.campaign.window_loop import LOST_SEPARATION, LoopInputs, WindowLoop
-from vocabulary.masks.procedure import MISSED_PROCEDURE_RULES
-from vocabulary.masks.speed import IFR_SEPARATION
+from vocabulary.masks.contracts import DEFAULT_CONTRACT, Group, MaskContract, Rule, rules_of
 from vocabulary.words import COLUMNS, UNCHANGED
 from ts_transformer.post.edges import TOKEN_FEATURES
 from ts_transformer.post.reward import LANDED
 from traffic_windows.scene import Joined, Window
 from ts_transformer.prior.cache import CACHE_STEP_ROWS, COPIED, MERGED
-from ts_transformer.prior.speaker import ABSENT, MOST_GO_AROUNDS, SAID
+from ts_transformer.prior.speaker import ABSENT, MOST_GO_AROUNDS, NUMBERS_PER_ROW, SAID
 from ts_transformer.tests import test_start
 from ts_transformer.tests.test_window_loop import CPU, DELTA, _with_module, setup  # noqa: F401
 
 #: The join steps of the window's commanded aircraft: the anchor, a copy 30 s behind it, one 60 s behind.
 JOINS = (0, 8, 15)
+#: A contract without the general group (no speed floor).
+NO_GENERAL = MaskContract("no-general", rules_of(Group.FINAL, Group.GO_AROUND, Group.SEPARATION))
+
+
+#: Heights of both ways for `WindowLoop._row_check` that bound no altitude target its row could say (m above E, the
+#: speaker's aircraft as index; `speaker.ColumnMasks`): the tests below read which partners count, not the altitude
+#: words.
+ANY_HEIGHT = (np.zeros(64), np.full(64, 20_000.0), np.zeros(64), np.full(64, 20_000.0))
 
 
 def _utc_text(time_s):
@@ -77,18 +86,17 @@ def _multi(s, joins=JOINS, shifts=None):
         count = len(chosen)
         many = FlightInputs(**{f.name: getattr(inputs, f.name).expand(count, *getattr(inputs, f.name).shape[1:]).clone()
                                for f in fields(FlightInputs)})
-        loop = Loop(many, [s["geometry"]] * count, [test_start.A320_SPEEDS] * count, ["A320"] * count, [limit] * count,
+        loop = Loop(many, [s["geometry"]] * count, ["A320"] * count, [limit] * count,
                     test_start._params(), s["words"], interval_s=DELTA, most_go_arounds=MOST_GO_AROUNDS, device=CPU,
                     join_ticks=np.array([joins[i] for i in chosen]))
         return loop, list(chosen), {i: observed[i] for i in chosen}
 
-    def loop_of(model, speed_mask="crossing", **options):
+    def loop_of(model, masks=DEFAULT_CONTRACT, **options):
         loop, order, seen = start(list(range(len(joins))))
         return WindowLoop(model, loop, order, [multi], LoopInputs(sentences=sentences, flights=flights,
                           geometries=s["geometries"], finals=s["finals"], words=s["words"], interval_s=DELTA,
                           variant="full", edges_reference=s["reference"], faults={code: {}}, device=CPU,
-                          speed_mask=speed_mask, procedure_rules=MISSED_PROCEDURE_RULES if speed_mask ==
-                          IFR_SEPARATION else "final"), observed=seen, **options)
+                          masks=masks), observed=seen, **options)
 
     loop_of.parts = dict(start=start, sentences=sentences, flights=flights)
     return multi, loop_of
@@ -139,7 +147,7 @@ def test_each_aircraft_reads_the_others_of_its_window_once_they_have_joined(setu
     numbers = _numbers(len(JOINS))
     while loop.speaking.alive.any() and loop.speaking.t < JOINS[2] + 6:
         roles = loop.speaking.roles()
-        loop.step(np.stack([n.random(len(COLUMNS)) if r == SAID else np.zeros(len(COLUMNS))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
                             for n, r in zip(numbers, roles)]))
     assert not len(s["windows"][0].others_at(10))                  # the synthetic window has no recorded aircraft
     tokens = loop._tokens
@@ -152,9 +160,9 @@ def test_each_aircraft_reads_the_others_of_its_window_once_they_have_joined(setu
 
 
 def test_the_rows_the_executor_ends_landed_go_to_the_judge(setup, monkeypatch):
-    """Multi-aircraft control D147, stage D's requests item 7: a commanded aircraft that the executor ends `landed` in a
-    window of other commanded aircraft goes to the judge at its threshold (`_judged`), a silent one too; one that ends
-    otherwise does not."""
+    """Multi-aircraft control D147, stage D's requests item 7: a commanded aircraft that the executor ends `landed` goes
+    to the judge at its threshold (`_judged`), a silent one too, in any window (stage C's too: the user 2026-11-23, the
+    threshold rules on it); one that ends otherwise does not."""
     s = setup
     _, loop_of = _multi(s)
     loop = loop_of(_with_module(s["base"]))
@@ -177,7 +185,7 @@ def test_a_copy_of_a_window_of_several_aircraft_says_and_flies_what_it_does(setu
     numbers = _numbers(len(JOINS))
     for _ in range(JOINS[2] - 2):
         roles = loop.speaking.roles()
-        loop.step(np.stack([n.random(len(COLUMNS)) if r == SAID else np.zeros(len(COLUMNS))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
                             for n, r in zip(numbers, roles)]))
     assert loop.speaking.roles()[2] == ABSENT
     states = [n.bit_generator.state for n in numbers]
@@ -195,22 +203,23 @@ def test_a_copy_of_a_window_of_several_aircraft_says_and_flies_what_it_does(setu
     for k in range(6):
         a, b = copied[k], original[k % 3]
         assert np.array_equal(a.words, b.words) and a.outcome == b.outcome and a.loss_step == b.loss_step
-        assert np.allclose(a.states, b.states, rtol=0.0, atol=STATE_BOUND_M)
+        assert np.allclose(a.states, b.states, rtol=0.0, atol=FLOWN_TOLERANCE_M)
 
 
 @pytest.mark.parametrize("attention", [COPIED, MERGED])
 def test_a_windows_copies_hold_their_front_once_and_say_and_fly_what_each_taken_alone_does(setup, attention):
     """Multi-aircraft control D190 (2): K copies of the window taken together hold the speaker's rows written so far
     once (a front for each of its aircraft; of their own rows only the room), and flown on, each on numbers of its own
-    (they part at once), say and fly what the same copies each taken alone do: `COPIED` the same words and states bit
-    for bit, `MERGED` the same words (no draw near a boundary here) and the states within the executor's bound. Each
-    writes its own rows: the front stays as it was."""
+    (they part at once), say and fly what the same copies each taken alone do: the same words (no draw near a boundary
+    here) and the states within §6.4's float tolerance (`FLOWN_TOLERANCE_M`: the positions drawn from the prior's
+    float32 outputs differ by the batch's last bits, `COPIED` too). Each writes its own rows: the front stays as it
+    was."""
     s = setup
     _, loop_of = _multi(s)
     loop = loop_of(_with_module(s["base"]), attention=attention)
     numbers = _numbers(len(JOINS))
     while loop.speaking.t < JOINS[2] + 3:
-        loop.step(np.stack([n.random(len(COLUMNS)) if said else np.zeros(len(COLUMNS))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if said else np.zeros(NUMBERS_PER_ROW)
                             for n, said in zip(numbers, loop.speaking.said_now())]))
     k = 3
     shared, alone = loop.copy([0] * k), [loop.copy([0]) for _ in range(k)]
@@ -238,10 +247,7 @@ def test_a_windows_copies_hold_their_front_once_and_say_and_fly_what_each_taken_
     for j, copy in enumerate(alone):
         for x, y in zip(together[j * len(JOINS):(j + 1) * len(JOINS)], copy.finish(streams(j))):
             assert np.array_equal(x.words, y.words) and x.outcome == y.outcome and x.loss_step == y.loss_step
-            if attention == COPIED:
-                assert np.array_equal(x.states, y.states)
-            else:
-                assert np.allclose(x.states, y.states, rtol=0.0, atol=STATE_BOUND_M)
+            assert np.allclose(x.states, y.states, rtol=0.0, atol=FLOWN_TOLERANCE_M)
     assert any(len({together[j * len(JOINS) + m].words.tobytes() for j in range(k)}) > 1
                for m in range(len(JOINS)))                                # the copies parted
 
@@ -257,7 +263,7 @@ def test_windows_of_loops_at_different_ticks_flown_together_say_and_fly_what_eac
     numbers = _numbers(len(JOINS))
 
     def step(loop, streams):
-        loop.step(np.stack([n.random(len(COLUMNS)) if said else np.zeros(len(COLUMNS))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if said else np.zeros(NUMBERS_PER_ROW)
                             for n, said in zip(streams, loop.speaking.said_now())]))
 
     def twins(states):
@@ -291,7 +297,7 @@ def test_windows_of_loops_at_different_ticks_flown_together_say_and_fly_what_eac
     for flown, reference in ((first, a.finish(twins(a_numbers))), (second, b.finish(twins(b_numbers)))):
         for x, y in zip(flown, reference):
             assert np.array_equal(x.words, y.words) and x.outcome == y.outcome and x.loss_step == y.loss_step
-            assert np.allclose(x.states, y.states, rtol=0.0, atol=STATE_BOUND_M)
+            assert np.allclose(x.states, y.states, rtol=0.0, atol=FLOWN_TOLERANCE_M)
 
 
 def test_a_callers_rule_of_who_answers_is_asked_with_the_windows_commanded_aircraft_first(setup):
@@ -366,19 +372,65 @@ def test_another_commanded_aircrafts_token_is_its_state_at_the_tick(setup):
         joined = loop.speaking.joined()
         owns = {b: AircraftAt.of([loop._own(b)]) for b in range(len(JOINS)) if joined[b] and loop.speaking.alive[b]}
         said_now = loop.speaking.said_now()
-        loop.step(np.stack([n.random(len(COLUMNS)) if said else np.zeros(len(COLUMNS))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if said else np.zeros(NUMBERS_PER_ROW)
                             for n, said in zip(numbers, said_now)]))
         for b, own in owns.items():
             others = [owns[c] for c in owns if c != b]
             if not others:
                 continue
-            from ts_transformer.campaign.window_loop import _concat
+            from traffic_windows.judge import concat_aircraft as _concat
 
-            g = loop.geometries[b]
-            expected = tokens(own, _concat(others), g, loop.separations[g.code], loop.step_s)
+            from traffic_windows.judge import joined as joined_set, traffic
+
+            g, w = loop.geometries[b], loop.window_of[b]
+            window = loop.windows[w]
+            scene = traffic(joined_set(own, _concat(others)), g, loop.separations[g.code], loop.finals[b], loop.step_s,
+                            time_s=window.step_s(t - int(loop.origins[w])), position_at=loop._position_at(w))
+            expected = tokens(own, _concat(others), g, loop.separations[g.code], scene, window.scene.judge,
+                              loop.step_s)
             assert np.array_equal(loop._tokens[b][t - JOINS[b]], expected), (t, b)
             checked += 1
     assert checked >= 5
+
+
+def test_a_row_no_longer_flown_is_not_in_the_air_for_a_later_departures_release(setup, monkeypatch):
+    """A row no longer flown (its states end, the window's clock goes on: `_alone`) is not in the air after its last
+    state: the release of a departure that rolls later binds nothing (+inf), as for a landed arrival; a row still
+    flown is never asked after its last state (refused, the lookup's rule)."""
+    from traffic_windows.recorded import Aircraft, AircraftAt
+
+    s = setup
+    _, loop_of = _multi(s)
+    loop = loop_of(_with_module(s["base"]), answering=lambda *args: ())
+    numbers = _numbers(len(JOINS))
+    while loop.speaking.t < JOINS[2] + 8:
+        roles = loop.speaking.roles()
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
+                            for n, r in zip(numbers, roles)]))
+    joined = loop.speaking.joined() & loop.speaking.alive
+    lone = [b for b in loop.members[0] if joined[b] and loop.speaking.held[b]]
+    assert lone
+    later = loop.speaking.t + 30                                    # the window's clock 30 ticks after the rows' end
+    step = later - int(loop.origins[0])
+    (threshold,) = s["geometry"].candidates
+    own = loop._own(lone[0])
+    departure = AircraftAt.of([Aircraft("DEP", tuple(np.add(own.at, (900.0, 900.0, 300.0))),
+                                        tuple(np.add(own.before, (900.0, 900.0, 300.0))), True, -1, "F", False, False,
+                                        threshold.ident, 5.0, "departure")])
+    monkeypatch.setattr(loop, "_recorded_at", lambda w, t: departure)
+    roll_s = loop.windows[0].step_s(step) - 5.0 - DEPARTURE_ROLL_S
+    key = loop.records[lone[0]].key
+    with pytest.raises(ValueError, match="has no row at"):
+        loop._position_at(0)(key, roll_s)
+    assert loop._position_at(0, ended=lone)(key, roll_s) is None
+    scenes = []
+    real = window_loop.traffics
+    monkeypatch.setattr(window_loop, "traffics", lambda *a, **k: (scenes.extend(real(*a, **k)), scenes)[1])
+    found = loop._alone(later, [SimpleNamespace(rows=[])], joined)
+    assert sorted(found) == sorted(lone) and all(found[b].shape == (1, len(TOKEN_FEATURES)) for b in lone)
+    (scene,) = scenes
+    said = [k for k, b in enumerate(lone) if loop._own(b).runway_index >= 0]
+    assert said and np.isinf(scene.before_at_roll_m[len(lone), said]).all()     # the departure's release: not in the air
 
 
 def test_a_commanded_leader_that_landed_is_judged_once_over_its_threshold(setup, monkeypatch):
@@ -399,7 +451,7 @@ def test_a_commanded_leader_that_landed_is_judged_once_over_its_threshold(setup,
     numbers = _numbers(len(JOINS))
     while loop.speaking.t < JOINS[2] + 8:
         roles = loop.speaking.roles()
-        loop.step(np.stack([n.random(len(COLUMNS)) if r == SAID else np.zeros(len(COLUMNS))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
                             for n, r in zip(numbers, roles)]))
     crossing = {"at_row": 40.0, "runway_index": 0, "cross_m": 0.0, "height_m": 15.0}
     monkeypatch.setattr(loop.speaking.loop, "outcome", lambda b: SimpleNamespace(outcome=LANDED, crossing=crossing))
@@ -412,45 +464,107 @@ def test_a_commanded_leader_that_landed_is_judged_once_over_its_threshold(setup,
         e, n = threshold.threshold_e_m - behind_m * np.cos(course), threshold.threshold_n_m - behind_m * np.sin(course)
         return e, n, threshold.elevation_m + 15.0 + behind_m * np.tan(np.radians(3.0))
 
-    flown = np.zeros((2, loop.speaking.states(0).shape[1]))
-    flown[0, :3], flown[1, :3] = on_final(150.0), on_final(-10.0)              # the leader's last two rows: over it
+    flown = loop.speaking.states(0).copy()
+    flown[-2, :3], flown[-1, :3] = on_final(150.0), on_final(-10.0)            # the leader's last two rows: over it
     real_states = loop.speaking.states
     monkeypatch.setattr(loop.speaking, "states", lambda b: flown if b == 0 else real_states(b))
-    tick = loop._tick(0, loop.speaking.t, loop.speaking.joined() & loop.speaking.alive)
+    tick = loop._new_ticks({0: loop.speaking.t}, loop.speaking.joined() & loop.speaking.alive)[0]
+    # the release's lookup (judge_rules.md §5): now, a commanded row is where the loop has it
+    now = loop.windows[0].step_s(tick.t)
+    assert len(tick.rows) == 3
+    for b in tick.rows[1:]:
+        assert loop._position_at(0)(loop.records[b].key, now) == pytest.approx(loop._own(b).at[:2])
     owns = [AircraftAt.of([Aircraft(loop.records[b].key, on_final(d), on_final(d + 150.0), True, 0, "F", False, False)])
             for b, d in ((1, 2_000.0), (2, 9_000.0))]
-    recorded = AircraftAt.of([Aircraft("REC", on_final(30_000.0), on_final(30_150.0), True, 0, "F", False, False)])
-    aircraft = window_loop.scene_aircraft(window_loop._concat(owns), recorded)       # the tick of these
+    # a recorded departure 20 s after its lift-off (the release between it and the landed one crosses the parts)
+    recorded = AircraftAt.of([Aircraft("REC", on_final(30_000.0), on_final(30_150.0), True, -1, "F", False, False,
+                                       threshold.ident, 20.0, "departure")])
+    aircraft = window_loop.scene_aircraft(window_loop.concat_aircraft(owns), recorded)       # the tick of these
+    at = dict(time_s=loop.windows[0].step_s(tick.t), position_at=loop._position_at(0))
     gone = window_loop._Tick(tick.t, [1, 2], recorded, aircraft, window_loop.separation_traffic(
-        aircraft, g, loop.separations[g.code], loop.finals[1], loop.step_s))
+        aircraft, g, loop.separations[g.code], loop.finals[1], loop.step_s, **at))
     judged, scene, commanded = loop._judged(gone, [0])
-    whole = window_loop.separation_traffic(judged, g, loop.separations[g.code], loop.finals[1], loop.step_s)
-    for name in ("e_m", "n_m", "height_m", "along_m", "track_minus_course_deg", "right_of_course_m", "established"):
+    whole = window_loop.separation_traffic(judged, g, loop.separations[g.code], loop.finals[1], loop.step_s, **at)
+    for name in ("e_m", "n_m", "height_m", "along_m", "track_minus_course_deg", "right_of_course_m", "established",
+                 "before_at_roll_m"):
         assert np.array_equal(getattr(scene, name), getattr(whole, name), equal_nan=name != "established")   # D189 (1)
+    assert not np.isnan(scene.before_at_roll_m[3, :3]).any()                   # the landed one's too
     assert scene.runway == whole.runway and scene.category == whole.category
     keys = [loop.records[b].key for b in (1, 2, 0)] + ["REC"]                  # the recorded aircraft last
     assert list(judged.keys) == keys and judged.last_step.tolist() == [False, False, True, False] and commanded == 3
     assert np.array_equal(judged.at[2], flown[-1, :3]) and judged.runway_index[2] == 0
-    found = step_losses(scene, judged.last_step, loop.separations[g.code])
+    found = step_losses(scene, judged.last_step, loop.separations[g.code], IFR_ARRIVALS)
     at = [x for x in found if x.kind == AT_THRESHOLD]
     assert [(x.i, x.j, x.responsible) for x in at] == [(2, 0, (0,))]           # the follower behind it answers
     assert loop._judged(tick, []) == (tick.aircraft, tick.scene, len(tick.rows))
+    # a window with no commanded aircraft flown any more (stage C's after its landing): the landed one and the recorded
+    alone, alone_scene, alone_commanded = loop._judged(window_loop._Tick(tick.t, [], recorded, recorded, None), [0])
+    assert list(alone.keys) == [loop.records[0].key, "REC"] and alone.last_step.tolist() == [True, False]
+    assert alone_commanded == 1 and np.isfinite(alone_scene.before_at_roll_m[1, 0])
     # the loop's step: its window's landed rows to the judge, and the rule of who answers given the judged set with
     # the landed aircraft at its place after the commanded ones still flown, counted among them
-    from traffic_scene.separation import Loss
+    from traffic_scene.separation import CLOCK_GAP, Loss
 
     asked, answered = [], []
     monkeypatch.setattr(loop, "_landed", lambda done: [0])
     real = loop._judged
     monkeypatch.setattr(loop, "_judged", lambda tick, landed: (asked.append(list(landed)), real(tick, landed))[1])
     still = len([b for b in range(len(JOINS)) if loop.speaking.joined()[b] and loop.speaking.alive[b]])
-    monkeypatch.setattr(window_loop, "step_judged", lambda scene, last, separation: (
-        [], [Loss(0, still, AT_THRESHOLD, "same", 1.0, 0.5, 0.0, (0,), True)]))
+    monkeypatch.setattr(window_loop, "step_judged", lambda scene, last, separation, judge: (
+        [], [Loss(0, still, AT_THRESHOLD, "same", 1.0, 0.5, 0.0, (0,), True, CLOCK_GAP, False)]))
     loop.answering = lambda window, step, loss, aircraft, commanded: (answered.append((aircraft.keys, commanded)), ())[1]
     roles = loop.speaking.roles()
-    loop.step(np.stack([n.random(len(COLUMNS)) if r == SAID else np.zeros(len(COLUMNS)) for n, r in zip(numbers, roles)]))
+    loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
+                        for n, r in zip(numbers, roles)]))
     assert asked == [[0]]
     assert answered and all(keys[still] == loop.records[0].key and commanded == still + 1 for keys, commanded in answered)
+    # the user 2026-11-23: a landed one answers for a threshold rule's loss on it (J14), stage C's rule asked: its loss
+    from traffic_scene.separation import ARRIVAL_BEHIND_DEPARTURE, FROM_THRESHOLD
+
+    j14 = Loss(still, still - 1, ARRIVAL_BEHIND_DEPARTURE, "same", 2_000.0, 300.0, 0.0, (still, still - 1), True,
+               FROM_THRESHOLD, False)
+    monkeypatch.setattr(window_loop, "step_judged", lambda scene, last, separation, judge: ([], [j14]))
+    loop.answering = window_loop.responsible
+    assert loop.loss[0] is None and not loop.silent[0]
+    roles = loop.speaking.roles()
+    loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
+                        for n, r in zip(numbers, roles)]))
+    assert loop.loss[0] is j14 and loop.silent[0]
+
+
+def test_scenes_of_one_airport_computed_together_are_each_the_scene_computed_alone(setup):
+    """`traffic_windows.judge.traffics`: scenes of one airport computed in one call (their aircraft's values in one array
+    for each candidate runway) are each the `traffic` of that scene alone, field by field: scenes that differ in their
+    aircraft, their order, a runway in force and a go-around."""
+    from traffic_windows.judge import SceneAt, traffic, traffics
+
+    s = setup
+    _, loop_of = _multi(s)
+    loop = loop_of(_with_module(s["base"]))
+    numbers = _numbers(len(JOINS))
+    while loop.speaking.t < JOINS[2] + loop.speaking.start:            # the last aircraft at its first predicted step
+        roles = loop.speaking.roles()
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
+                            for n, r in zip(numbers, roles)]))
+    tick = loop._new_ticks({0: loop.speaking.t}, loop.speaking.joined() & loop.speaking.alive)[0]
+    whole = tick.aircraft
+    assert (whole.runway_index >= 0).sum() >= 2, whole.runway_index
+    turned = whole.take(list(reversed(range(len(whole)))))
+    turned = replace(turned, go_around=np.where(np.arange(len(turned)) == 0, ~turned.go_around, turned.go_around),
+                     runway_index=np.where(np.arange(len(turned)) == 1, -1, turned.runway_index))
+    some = whole.take([1, 0])
+    g = loop.windows[0].scene.geometry
+    time_s, position_at = loop.windows[0].step_s(tick.t), loop._position_at(0)
+    scenes = [SceneAt(a, g, loop.separations[g.code], loop.finals[0], time_s, position_at) for a in (whole, turned, some)]
+    for scene, together in zip(scenes, traffics(scenes, loop.step_s)):
+        alone = traffic(scene.aircraft, g, scene.separation, scene.finals, loop.step_s, time_s=time_s,
+                        position_at=position_at)
+        for field in fields(alone):
+            a, b = getattr(together, field.name), getattr(alone, field.name)
+            if isinstance(b, np.ndarray):
+                assert np.array_equal(a, b, equal_nan=True), field.name
+            else:
+                assert a == b, field.name
 
 
 def test_a_rows_scene_is_computed_once_a_tick_and_the_samples_of_chosen_rows_are_theirs(setup, monkeypatch):
@@ -468,17 +582,17 @@ def test_a_rows_scene_is_computed_once_a_tick_and_the_samples_of_chosen_rows_are
 
     def step():
         roles = loop.speaking.roles()
-        loop.step(np.stack([n.random(len(COLUMNS)) if r == SAID else np.zeros(len(COLUMNS))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
                             for n, r in zip(numbers, roles)]))
 
     while loop.speaking.t < JOINS[2] + loop.speaking.start:            # the last aircraft at its first predicted step
         step()
     assert (loop.speaking.roles() == SAID).all() and loop.speaking.alive.all() and not loop.silent[2]
-    real, scenes = window_loop.separation_traffic, []
-    monkeypatch.setattr(window_loop, "separation_traffic", lambda *a: (scenes.append(a), real(*a))[1])
+    real, scenes = window_loop.traffics, []
+    monkeypatch.setattr(window_loop, "traffics", lambda found, *a, **k: (scenes.extend(found), real(found, *a, **k))[1])
     step()
     assert len(scenes) == 1
-    monkeypatch.setattr(window_loop, "separation_traffic", real)
+    monkeypatch.setattr(window_loop, "traffics", real)
     loop.finish(numbers)
     every, chosen = loop.samples("train"), [2, 1, 2]     # without row 0, said the most: padded to its rows
     for sample, b in zip(loop.samples("train", chosen), chosen):
@@ -489,28 +603,29 @@ def test_a_rows_scene_is_computed_once_a_tick_and_the_samples_of_chosen_rows_are
     assert len(every[0][0].time_s) > max(len(every[b][0].time_s) for b in (1, 2))      # the padding is tested
 
 
-def test_each_rows_view_is_its_window_reordered_and_reads_as_the_scene_functions_read_it(setup):
-    """D189 (1), (3): at ticks of three commanded aircraft flown with a recorded one, each row's view of its window —
-    its set (itself, the recorded aircraft, the other commanded ones), its scene and its speeds along the course — is
-    the window's computed once and reordered, and the tokens of every pair of the window computed at once are each
-    row's: equal bit for bit to the scene functions and the tokens called for that row alone (the reference: the
-    functions themselves, no code kept beside them)."""
+def test_each_rows_tokens_and_each_aircrafts_rate_are_its_own(setup):
+    """D189 (1), (3), the user 2026-11-19: at ticks of three commanded aircraft flown with a recorded one, the tokens of
+    every pair of the window computed at once are each row's, equal bit for bit to the tokens called for that row alone
+    (the reference: the function itself, no code kept beside it); and the speed change rates the separation mask
+    predicts the window's aircraft with are each aircraft's own (`WindowLoop._accel`: a commanded row its own executor
+    values, a recorded aircraft the executor spec's)."""
     from ts_transformer.post.edges import tokens
     from traffic_windows.recorded import Aircraft, AircraftAt
-    from vocabulary.masks.speed import along_course_speeds
     from traffic_windows.judge import scene_aircraft, traffic
     from traffic_windows.motion import motion
 
     s = setup
     _, loop_of = _multi(s)
     loop = loop_of(_with_module(s["base"]))
+    # each row its own speed change rate (a randomized executor's flights differ): each reads its own
+    loop.motions = [replace(m, accel_mps2=0.3 + 0.05 * b) for b, m in enumerate(loop.motions)]
     numbers = _numbers(len(JOINS))
     g = s["geometry"]
     separation, finals = loop.separations[g.code], loop.finals[0]
     checked = 0
     while loop.speaking.alive.any() and loop.speaking.t < JOINS[2] + 12:
         roles = loop.speaking.roles()
-        loop.step(np.stack([n.random(len(COLUMNS)) if r == SAID else np.zeros(len(COLUMNS))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
                             for n, r in zip(numbers, roles)]))
         tick = loop._ticks(loop.speaking.t)[0]
         if tick is None or len(tick.rows) < 2:
@@ -519,64 +634,55 @@ def test_each_rows_view_is_its_window_reordered_and_reads_as_the_scene_functions
         recorded = AircraftAt.of([Aircraft("REC", tuple(owns[0].at[0] + [900.0, 900.0, 300.0]),
                                            tuple(owns[0].before[0] + [900.0, 900.0, 300.0]), True, -1, "F", False,
                                            False)])
-        aircraft = scene_aircraft(window_loop._concat(owns), recorded)
+        aircraft = scene_aircraft(window_loop.concat_aircraft(owns), recorded)
         moving = motion(aircraft.at, aircraft.before, aircraft.known, loop.step_s)
-        scene = traffic(aircraft, g, separation, finals, loop.step_s)
-        tick = window_loop._Tick(tick.t, tick.rows, recorded, aircraft, scene, moving,
-                                      along_course_speeds(moving.ground_speed_mps, scene))
+        scene = traffic(aircraft, g, separation, finals, loop.step_s, time_s=loop.windows[0].step_s(tick.t),
+                        position_at=loop._position_at(0))
+        tick = window_loop._Tick(tick.t, tick.rows, recorded, aircraft, scene, moving, None,
+                                 loop._accel(tick.rows, aircraft))
+        np.testing.assert_array_equal(tick.accel_mps2, [*(loop.motions[c].accel_mps2 for c in tick.rows),
+                                                        loop.recorded_motion.accel_mps2])
+        judge = loop.windows[0].scene.judge
         together = window_loop.window_tokens(tick.aircraft, len(tick.rows), g, loop.pairs[g.code], tick.moving,
-                                                  tick.scene.along_m)
+                                             tick.scene, judge)
         for k, b in enumerate(tick.rows):
-            view = loop._of_row(tick, b)
             others = [o for c, o in zip(tick.rows, owns) if c != b]
-            other = scene_aircraft(recorded, window_loop._concat(others))
-            own = scene_aircraft(owns[k], other)
-            alone = traffic(own, g, separation, finals, loop.step_s)
-            assert all(np.array_equal(getattr(view.aircraft, f), getattr(own, f))
-                       for f in ("at", "before", "known", "runway_index", "last_step", "go_around"))
-            assert view.aircraft.keys == own.keys
-            for name in ("e_m", "n_m", "height_m", "along_m", "track_minus_course_deg", "right_of_course_m",
-                         "established"):
-                assert np.array_equal(getattr(view.scene, name), getattr(alone, name), equal_nan=name != "established")
-            assert view.scene.runway == alone.runway and view.scene.category == alone.category
-            speeds = along_course_speeds(motion(own.at, own.before, own.known, loop.step_s).ground_speed_mps, alone)
-            assert np.array_equal(view.speeds, speeds, equal_nan=True)
-            assert np.array_equal(together[k], tokens(owns[k], other, g, separation, loop.step_s))
+            other = scene_aircraft(recorded, window_loop.concat_aircraft(others))
+            alone = traffic(scene_aircraft(owns[k], other), g, separation, finals, loop.step_s,
+                            time_s=loop.windows[0].step_s(tick.t), position_at=loop._position_at(0))
+            assert np.array_equal(together[k], tokens(owns[k], other, g, separation, alone, judge, loop.step_s))
             checked += 1
     assert checked >= 6
 
 
-def test_under_least_gap_each_aircraft_heads_for_its_target_and_each_rows_view_holds_its_own(setup, monkeypatch):
-    """D307: under "least-gap" a commanded aircraft's target is its speed word in force ("unspecified": its flown
-    type's at its mass, as the true airspeed at its height), a recorded one's its type's "unspecified" at its maximum
-    landing mass (`Recorded.typecode`); none (NaN: its present speed held) for a recorded aircraft without a type or in
-    a go-around; and each row's view holds the targets of its own set, in its order."""
-    from traffic_windows.judge import scene_aircraft, traffic
-    from traffic_windows.motion import motion
+def test_under_the_separation_group_each_aircraft_heads_for_its_target(setup, monkeypatch):
+    """D307: under the separation group a commanded aircraft's target is its speed word in force, in a go-around too
+    (the executor flies it there; before its first word: the middle of its flown type's window at its mass, as the true
+    airspeed at its height), a recorded arrival's the middle of its type's window at its maximum landing mass
+    (`Recorded.typecode`); none (NaN: its present speed held) for a recorded aircraft without a type or in a
+    go-around."""
+    from traffic_windows.judge import scene_aircraft
     from traffic_windows.recorded import Aircraft, AircraftAt
     from executor.frame import MASS
-    from executor.speed import (UnspecifiedSpeed, approach_floor_ias_mps, approach_speeds, unspecified_ias_mps,
-                                unspecified_tas_mps)
-    from vocabulary.masks.speed import along_course_speeds
+    from executor.speed import ApproachWindow, tas_mps
 
     s = setup
     _, loop_of = _multi(s)
-    loop = loop_of(_with_module(s["base"]), speed_mask="least-gap")
-    words, g = s["words"], s["geometry"]
+    loop = loop_of(_with_module(s["base"]))
+    words = s["words"]
     mass = float(loop.speaking.loop.executor.inputs.initial_state[0, MASS])
-    assert loop.unspecified == [UnspecifiedSpeed(unspecified_ias_mps("A320", mass),
-                                                 approach_floor_ias_mps("A320", mass))] * len(JOINS)
+    windows = loop.speaking.approach_windows
+    assert windows == [ApproachWindow.of("A320", mass)] * len(JOINS)
     numbers = _numbers(len(JOINS))
     while loop.speaking.alive.any() and loop.speaking.t < JOINS[2] + 2:
         roles = loop.speaking.roles()
-        loop.step(np.stack([n.random(len(COLUMNS)) if r == SAID else np.zeros(len(COLUMNS))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
                             for n, r in zip(numbers, roles)]))
     tick = loop._ticks(loop.speaking.t)[0]
     assert len(tick.rows) == len(JOINS)
-    for k, b in enumerate(tick.rows):                                   # the commanded aircraft: their words in force
+    for k, b in enumerate(tick.rows):                   # the commanded aircraft: their words in force, in a go-around too
         said, height = loop.speaking.in_force(b), float(tick.aircraft.at[k, 2])
-        own = unspecified_tas_mps(loop.unspecified[b].ias_mps, height)        # "unspecified", or before its first word
-        wanted = own if said is None or said.speed == words.speed_unspecified else words.speed_mps(int(said.speed))
+        wanted = windows[b].middle_tas_mps(height) if said is None else words.speed_mps(int(said.speed))
         assert tick.targets[k] == pytest.approx(wanted)
 
     def aircraft_with(key, go_around):
@@ -584,32 +690,23 @@ def test_under_least_gap_each_aircraft_heads_for_its_target_and_each_rows_view_h
         recorded = AircraftAt.of([Aircraft(key, tuple(owns[0].at[0] + [900.0, 900.0, 300.0]),
                                            tuple(owns[0].before[0] + [900.0, 900.0, 300.0]), True, -1, "M",
                                            False, go_around)])
-        return recorded, scene_aircraft(window_loop._concat(owns), recorded)
+        return recorded, scene_aircraft(window_loop.concat_aircraft(owns), recorded)
 
-    types = {"B738": "B738", "NONE": None}
+    types = {"B738": "B738", "NONE": None, "DEPARTURE": "B738"}
     monkeypatch.setattr(loop, "windows", [SimpleNamespace(scene=SimpleNamespace(
-        flight=lambda key: SimpleNamespace(typecode=types[key])))])
-    recorded, aircraft = aircraft_with("B738", False)
+        flight=lambda key: SimpleNamespace(typecode=types[key], arrival=key != "DEPARTURE")))])
+    _, aircraft = aircraft_with("B738", False)
     targets = loop._targets(0, tick.rows, aircraft)
     height = float(aircraft.at[-1, 2])
-    assert targets[-1] == pytest.approx(unspecified_tas_mps(unspecified_ias_mps("B738", approach_speeds("B738")[2]),
-                                                            height))
+    assert targets[-1] == pytest.approx(tas_mps(ApproachWindow.of("B738").middle_ias_mps, height))
     assert np.isnan(loop._targets(0, tick.rows, aircraft_with("NONE", False)[1])[-1])
     assert np.isnan(loop._targets(0, tick.rows, aircraft_with("B738", True)[1])[-1])
-    # each row's view: the window's targets in its own order (itself, the recorded aircraft, the other commanded ones)
-    separation, finals = loop.separations[g.code], loop.finals[0]
-    moving = motion(aircraft.at, aircraft.before, aircraft.known, loop.step_s)
-    scene = traffic(aircraft, g, separation, finals, loop.step_s)
-    tick = window_loop._Tick(tick.t, tick.rows, recorded, aircraft, scene, moving,
-                             along_course_speeds(moving.ground_speed_mps, scene), targets)
-    of_key = dict(zip(aircraft.keys, targets))
-    for b in tick.rows:
-        view = loop._of_row(tick, b)
-        assert np.array_equal(view.targets, [of_key[key] for key in view.aircraft.keys], equal_nan=True)
+    # a recorded departure or other aircraft: no approach-speed target, its present speed held (recorded_traffic)
+    assert np.isnan(loop._targets(0, tick.rows, aircraft_with("DEPARTURE", False)[1])[-1])
 
 
 def test_the_loop_marks_the_commanded_partners_established_only(setup, monkeypatch):
-    """Under "ifr-separation" the other commanded aircraft of a row out of a go-around are
+    """Under the separation group the other commanded aircraft of a row out of a go-around are
     ``established_only`` (and, with no loss answered, none ``either``); a row in a go-around has every partner
     ``either`` and none ``established_only``. (No loss answered, so that every aircraft speaks on with the others
     joined; the window has no recorded aircraft: the next test reads one.)"""
@@ -620,12 +717,12 @@ def test_the_loop_marks_the_commanded_partners_established_only(setup, monkeypat
     taken = sm.Partners.take
     seen = set()
 
-    def take(self, index, either, established):
+    def take(self, index, either, established, roll):
         seen.add((tuple(np.asarray(either, dtype=bool).tolist()), tuple(np.asarray(established, dtype=bool).tolist())))
-        return taken(self, index, either, established)
+        return taken(self, index, either, established, roll)
 
     monkeypatch.setattr(sm.Partners, "take", take)
-    loop_of(_with_module(s["base"]), speed_mask="ifr-separation",
+    loop_of(_with_module(s["base"]),
             answering=lambda *a: ()).run(_numbers(len(JOINS)))
     assert any(any(established) for _, established in seen)
     for either, established in seen:
@@ -634,29 +731,28 @@ def test_the_loop_marks_the_commanded_partners_established_only(setup, monkeypat
 
 def test_a_recorded_partner_is_not_established_only_and_a_commanded_one_is(setup, monkeypatch):
     """The rule (`WindowLoop._row_check`): at a tick of commanded aircraft flown with a recorded one, each row's partners
-    under "ifr-separation", out of a go-around, are ``established_only`` exactly where they are commanded
+    under the separation group, out of a go-around, are ``established_only`` exactly where they are commanded
     (a place in the judged set before the recorded aircraft) — never the recorded one."""
     from traffic_windows.judge import scene_aircraft, traffic
     from traffic_windows.motion import motion
     from traffic_windows.recorded import Aircraft, AircraftAt
     from vocabulary.masks import separation as sm
-    from vocabulary.masks.speed import along_course_speeds
 
     s = setup
     _, loop_of = _multi(s)
-    loop = loop_of(_with_module(s["base"]), speed_mask="ifr-separation", answering=lambda *a: ())
+    loop = loop_of(_with_module(s["base"]), answering=lambda *a: ())
     numbers = _numbers(len(JOINS))
     g = s["geometry"]
     seen = []
     taken = sm.Partners.take
 
-    def take(self, index, either, established):
+    def take(self, index, either, established, roll):
         seen.append((list(index), np.asarray(established, dtype=bool).tolist()))
-        return taken(self, index, either, established)
+        return taken(self, index, either, established, roll)
 
     while loop.speaking.alive.any() and loop.speaking.t < JOINS[2] + 12:
         roles = loop.speaking.roles()
-        loop.step(np.stack([n.random(len(COLUMNS)) if r == SAID else np.zeros(len(COLUMNS))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
                             for n, r in zip(numbers, roles)]))
         tick = loop._ticks(loop.speaking.t)[0]
         if tick is None or len(tick.rows) < 2:
@@ -665,19 +761,20 @@ def test_a_recorded_partner_is_not_established_only_and_a_commanded_one_is(setup
         recorded = AircraftAt.of([Aircraft("REC", tuple(owns[0].at[0] + [900.0, 900.0, 300.0]),
                                            tuple(owns[0].before[0] + [900.0, 900.0, 300.0]), True, -1, "F", False,
                                            False)])
-        aircraft = scene_aircraft(window_loop._concat(owns), recorded)
+        aircraft = scene_aircraft(window_loop.concat_aircraft(owns), recorded)
         moving = motion(aircraft.at, aircraft.before, aircraft.known, loop.step_s)
-        scene = traffic(aircraft, g, loop.separations[g.code], loop.finals[0], loop.step_s)
+        scene = traffic(aircraft, g, loop.separations[g.code], loop.finals[0], loop.step_s,
+                        time_s=loop.windows[0].step_s(tick.t), position_at=loop._position_at(0))
         tick = window_loop._Tick(tick.t, tick.rows, recorded, aircraft, scene, moving,
-                                 along_course_speeds(moving.ground_speed_mps, scene),
-                                 np.full(len(aircraft.keys), np.nan))     # every present speed held
+                                 np.full(len(aircraft.keys), np.nan),     # every present speed held
+                                 loop._accel(tick.rows, aircraft))
         with monkeypatch.context() as patch:
             patch.setattr(sm.Partners, "take", take)
             inside = list(loop.speaking.inside)
             for b in tick.rows:         # a row with words in force (`_separation_masks`'s rows), out of a go-around
                 in_force = loop.speaking.speaker.in_force[inside.index(b)]
                 if in_force is not None and not in_force.go_around:
-                    loop._row_check(inside.index(b), b, UNCHANGED, [tick])
+                    loop._row_check(inside.index(b), b, UNCHANGED, [tick], None, ANY_HEIGHT)
         if not seen:
             continue
         n = len(tick.rows)
@@ -688,65 +785,185 @@ def test_a_recorded_partner_is_not_established_only_and_a_commanded_one_is(setup
     assert seen
 
 
-def test_under_the_floor_each_drawn_row_is_masked_below_its_types_window_at_its_height(setup, monkeypatch):
-    """under "ifr-separation" the speed mask of each drawn row is exactly
-    `masks.speed.speed_floor_check` of the A320's window lower edge (at its mass) as the true airspeed at the row's
-    height — "unchanged", "unspecified" and the values at or above it permitted, the values below it masked."""
+def test_under_rule_104_the_mask_reads_the_windows_judge_and_where_the_row_was_at_a_departures_roll_start(
+        setup, monkeypatch):
+    """Rule 104 (`Rule.SEPARATION_AS_JUDGED`; design judge_rules.md §6): the loop's mask context reads the windows'
+    judge contract and judges a row's pairs only before its crossing (``as_judged``); a row's recorded departure within
+    its minute is given where the row was at the departure's roll start (`_position_at`, the judge's release), another
+    aircraft nothing."""
+    from traffic_windows.judge import scene_aircraft, traffic
+    from traffic_windows.motion import motion
+    from traffic_windows.recorded import Aircraft, AircraftAt
+    from traffic_scene.separation import DEPARTURE_ROLL_S
+    from vocabulary.masks import separation as sm
+
+    s = setup
+    _, loop_of = _multi(s)
+    as_judged = MaskContract("as-judged", rules_of(Group.FINAL, Group.GO_AROUND, Rule.SEPARATION_AS_JUDGED))
+    loop = loop_of(_with_module(s["base"]), masks=as_judged, answering=lambda *a: ())
+    (context,) = loop.separation_contexts.values()
+    assert context.judge == loop.windows[0].scene.judge and context.as_judged
+    assert not next(iter(loop_of(_with_module(s["base"]), answering=lambda *a: ())
+                         .separation_contexts.values())).as_judged
+    numbers = _numbers(len(JOINS))
+    g = s["geometry"]
+    seen = []
+    taken = sm.Partners.take
+
+    def take(self, index, either, established, roll):
+        seen.append((list(index), list(roll)))
+        return taken(self, index, either, established, roll)
+
+    while loop.speaking.alive.any() and loop.speaking.t < JOINS[2] + 12:
+        roles = loop.speaking.roles()
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
+                            for n, r in zip(numbers, roles)]))
+        tick = loop._ticks(loop.speaking.t)[0]
+        if tick is None or not tick.rows:
+            continue
+        owns = [tick.aircraft.take([k]) for k in range(len(tick.rows))]
+        offset = [900.0, 900.0, 300.0]
+        recorded = AircraftAt.of([
+            Aircraft("DEP", tuple(owns[0].at[0] + offset), tuple(owns[0].before[0] + offset), True, -1, "F", False,
+                     False, g.candidates[0].ident, 0.0, "departure"),
+            Aircraft("OLD", tuple(owns[0].at[0] - offset), tuple(owns[0].before[0] - offset), True, -1, "F", False,
+                     False, g.candidates[0].ident, 70.0, "departure")])
+        aircraft = scene_aircraft(window_loop.concat_aircraft(owns), recorded)
+        moving = motion(aircraft.at, aircraft.before, aircraft.known, loop.step_s)
+        now = loop.windows[0].step_s(tick.t)
+        if loop._position_at(0)(loop.records[tick.rows[0]].key, now - DEPARTURE_ROLL_S) is None:
+            continue                                                    # the roll start before the row's record
+        scene = traffic(aircraft, g, loop.separations[g.code], loop.finals[0], loop.step_s, time_s=now,
+                        position_at=loop._position_at(0))
+        tick = window_loop._Tick(tick.t, tick.rows, recorded, aircraft, scene, moving,
+                                 np.full(len(aircraft.keys), np.nan), loop._accel(tick.rows, aircraft))
+        with monkeypatch.context() as patch:
+            patch.setattr(sm.Partners, "take", take)
+            inside = list(loop.speaking.inside)
+            for b in tick.rows:
+                in_force = loop.speaking.speaker.in_force[inside.index(b)]
+                if in_force is not None and not in_force.go_around:
+                    loop._row_check(inside.index(b), b, UNCHANGED, [tick], None, ANY_HEIGHT)
+                    row = b
+                    break
+        if not seen:
+            continue
+        index, roll = seen[0]
+        n = len(tick.rows)
+        assert index[:2] == [n, n + 1]                                  # the recorded aircraft first
+        expected = loop._position_at(0)(loop.records[row].key, now - DEPARTURE_ROLL_S)
+        assert expected is not None and roll[0] == expected
+        assert roll[1] is None and all(r is None for r in roll[2:])
+        break
+    assert seen
+
+
+def _spoken_speed_masks(monkeypatch):
+    """The speed column's mask each row of a loop is drawn under (`Speaker.say`'s ``caller``, which `Speaker.speak`
+    calls too), by row: a list filled as the loop speaks (None: no speed mask given)."""
+    from ts_transformer.prior.speaker import Speaker
+    from vocabulary.words import SPEED
+
+    seen, real = [], Speaker.say
+
+    def spy(self, row, at, roles, numbers, caller=None, *a, **k):
+        mask = (caller or {}).get(SPEED)
+        seen.append(None if mask is None else mask.copy())
+        return real(self, row, at, roles, numbers, caller, *a, **k)
+
+    monkeypatch.setattr(Speaker, "say", spy)
+    return seen
+
+
+def test_under_the_general_group_each_drawn_row_is_masked_below_its_types_window_at_its_height(setup, monkeypatch):
+    """under the general group the speed mask of each drawn row is exactly `masks.speed.speed_floor_checks` of the
+    A320's window lower edge (at its mass) as the true airspeed at the row's height — "unchanged" and the
+    values at or above it permitted, the values below it masked; a row not drawn has every word."""
     from aerodynamic_model.torch_dynamics import ISA_RHO0_KG_M3
     from executor.executor import cpp
     from executor.frame import MASS
-    from executor.speed import approach_floor_ias_mps
-    from vocabulary.masks.speed import speed_floor_check
+    from executor.speed import ApproachWindow
+    from ts_transformer.campaign.speaking_loop import SpeakingLoop
+    from ts_transformer.tests.support import V9_NO_CEILING
+    from vocabulary.masks.speed import speed_floor_checks
 
     s = setup
     _, loop_of = _multi(s)
     words = s["words"]
-    caller, floored = window_loop.caller_masks, window_loop.WindowLoop._speed_floor
-    seen, heights = [], []
+    floored, heights = SpeakingLoop._speed_floor, []
 
-    def floor(self, ticks, masks, heights=heights):
-        floored(self, ticks, masks)
-        heights.append({b: float(ticks[self.window_of[b]].aircraft.at[ticks[self.window_of[b]].rows.index(b), 2])
-                        for b in np.flatnonzero(self.speaking.alive & self.speaking.said_now() & ~self.silent)})
+    def floor(self, held, said_now, at_now):
+        heights.append({k: float(at_now[b, 2]) for k, b in enumerate(held) if said_now[b]})
+        return floored(self, held, said_now, at_now)
 
-    monkeypatch.setattr(window_loop.WindowLoop, "_speed_floor", floor)
-    monkeypatch.setattr(window_loop, "caller_masks", lambda speed, *a, seen=seen: seen.append(speed.copy())
-                        or caller(speed, *a))
-    loop = loop_of(_with_module(s["base"]), speed_mask="ifr-separation", answering=lambda *a: ())
-    low = approach_floor_ias_mps("A320", float(loop.speaking.loop.executor.inputs.initial_state[0, MASS]))
+    monkeypatch.setattr(SpeakingLoop, "_speed_floor", floor)
+    seen = _spoken_speed_masks(monkeypatch)
+    loop = loop_of(_with_module(s["base"]), V9_NO_CEILING, answering=lambda *a: ())     # the floor, no ceiling
+    low = ApproachWindow.of("A320", float(loop.speaking.loop.executor.inputs.initial_state[0, MASS])).floor_ias_mps
     loop.run(_numbers(len(JOINS)))
     assert len(seen) == len(heights) and any(heights)
     for speed, rows in zip(seen, heights):
-        for b in range(len(speed)):
-            if b not in rows:
-                assert speed[b].all()
+        for k in range(len(speed)):
+            if k not in rows:
+                assert speed[k].all()
                 continue
-            tas = low * np.sqrt(ISA_RHO0_KG_M3 / cpp.detail.isa_density(rows[b]))
-            assert np.array_equal(speed[b], speed_floor_check(tas, words, 1))
-            assert not speed[b].all()
+            tas = low * np.sqrt(ISA_RHO0_KG_M3 / cpp.detail.isa_density(rows[k]))
+            assert np.array_equal(speed[k], speed_floor_checks(np.array([tas]), words, 1)[0])
+            assert not speed[k].all()
 
 
-def test_the_floor_masks_nothing_under_the_other_rules(setup, monkeypatch):
-    """The speed floor goes with the separation mask: under "least-gap" and "crossing" `_speed_floor` leaves every row's speed mask as it
-    is (the campaigns before it read as they flew)."""
+def test_rule_107_gives_the_speaker_each_row_s_floor_and_ceiling_and_a_contract_without_it_none(setup, monkeypatch):
+    """Rule 107 (the user 2026-12-07): under approach-v10 the speaker is given, at each row, the speed bounds
+    ``[floor, ceiling]`` of rules 101 and 106 of that row (each flight's, NaN where one does not bind); a contract
+    without rule 107 (v9 without its ceiling) gives none."""
+    from ts_transformer.campaign.speaking_loop import SpeakingLoop
+    from ts_transformer.prior.speaker import Speaker
+    from ts_transformer.tests.support import V9_NO_CEILING
+    from vocabulary.masks.contracts import APPROACH_V10
+
     s = setup
     _, loop_of = _multi(s)
-    floored = window_loop.WindowLoop._speed_floor
-    for speed_mask in ("least-gap", "crossing"):
-        calls = []
+    floored, ceiled, real = SpeakingLoop._speed_floor, SpeakingLoop._speed_ceiling, Speaker.say
+    edges, given = [], []
 
-        def floor(self, ticks, masks, calls=calls):
-            before = masks.copy()
-            floored(self, ticks, masks)
-            calls.append(np.array_equal(before, masks))
+    def floor(self, *a):
+        out = floored(self, *a)
+        edges.append([out[1]])
+        return out
 
-        monkeypatch.setattr(window_loop.WindowLoop, "_speed_floor", floor)
-        loop_of(_with_module(s["base"]), speed_mask=speed_mask, answering=lambda *a: ()).run(_numbers(len(JOINS)))
-        assert calls and all(calls)
+    def ceiling(self, *a):
+        out = ceiled(self, *a)
+        edges[-1].append(out[1])
+        return out
+
+    def spy(self, *a, speed_bounds=None, **k):
+        given.append(None if speed_bounds is None else speed_bounds.copy())
+        return real(self, *a, speed_bounds=speed_bounds, **k)
+
+    monkeypatch.setattr(SpeakingLoop, "_speed_floor", floor)
+    monkeypatch.setattr(SpeakingLoop, "_speed_ceiling", ceiling)
+    monkeypatch.setattr(Speaker, "say", spy)
+    loop_of(_with_module(s["base"]), APPROACH_V10, answering=lambda *a: ()).run(_numbers(len(JOINS)))
+    assert given and len(given) == len(edges)
+    for bounds, (floors, ceilings) in zip(given, edges):
+        np.testing.assert_array_equal(bounds, np.column_stack((floors, ceilings)))
+    assert any((~np.isnan(b[:, 0])).any() for b in given)
+    given.clear()
+    loop_of(_with_module(s["base"]), V9_NO_CEILING, answering=lambda *a: ()).run(_numbers(len(JOINS)))
+    assert given and all(b is None for b in given)
+
+
+def test_the_general_group_off_masks_no_speed_word(setup, monkeypatch):
+    """The speed floor is `Rule.SPEED_FLOOR`: a contract without it masks no row's speed word."""
+    s = setup
+    _, loop_of = _multi(s)
+    seen = _spoken_speed_masks(monkeypatch)
+    loop_of(_with_module(s["base"]), masks=NO_GENERAL, answering=lambda *a: ()).run(_numbers(len(JOINS)))
+    assert seen and all(speed is None or speed.all() for speed in seen)
 
 
 def test_an_aircraft_in_a_go_around_answers_for_every_pair_with_the_commanded_aircraft(setup, monkeypatch):
-    """under "ifr-separation", a row whose runway word leaves its aircraft in a go-around answers for
+    """under the separation group, a row whose runway word leaves its aircraft in a go-around answers for
     every pair — each other commanded aircraft ``either`` and none ``established_only``; the same row out of a
     go-around keeps the pairs (each commanded partner ``established_only``, none ``either``)."""
     from vocabulary.masks import separation as sm
@@ -755,12 +972,12 @@ def test_an_aircraft_in_a_go_around_answers_for_every_pair_with_the_commanded_ai
     s = setup
     _, loop_of = _multi(s)
     taken = sm.Partners.take
-    loop = loop_of(_with_module(s["base"]), speed_mask="ifr-separation", answering=lambda *a: ())
+    loop = loop_of(_with_module(s["base"]), answering=lambda *a: ())
     numbers = _numbers(len(JOINS))
     checked = 0
     while loop.speaking.alive.any() and loop.speaking.t < JOINS[2] + 12 and not checked:
         roles = loop.speaking.roles()
-        loop.step(np.stack([n.random(len(COLUMNS)) if r == SAID else np.zeros(len(COLUMNS))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
                             for n, r in zip(numbers, roles)]))
         tick = loop._ticks(loop.speaking.t)[0]
         if tick is None or len(tick.rows) < 2:
@@ -774,11 +991,11 @@ def test_an_aircraft_in_a_go_around_answers_for_every_pair_with_the_commanded_ai
             for word, in_go_around in ((RUNWAY_GO_AROUND, True), (UNCHANGED, False)):
                 seen = []
                 with monkeypatch.context() as patch:
-                    patch.setattr(sm.Partners, "take", lambda self, index, either, established, seen=seen:
+                    patch.setattr(sm.Partners, "take", lambda self, index, either, established, roll, seen=seen:
                                   seen.append((np.asarray(either, bool).tolist(),
                                                np.asarray(established, bool).tolist()))
-                                  or taken(self, index, either, established))
-                    loop._row_check(k, b, word, [tick])
+                                  or taken(self, index, either, established, roll))
+                    loop._row_check(k, b, word, [tick], None, ANY_HEIGHT)
                 (either, established), = seen
                 assert either == [in_go_around] * len(either)
                 assert established == [not in_go_around] * len(established)

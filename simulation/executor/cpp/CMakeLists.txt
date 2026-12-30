@@ -55,7 +55,8 @@ add_library(autopilot_core STATIC
   src/flight.cpp
   src/single.cpp
   src/batch.cpp)
-target_include_directories(autopilot_core PUBLIC include)
+# the terrain grid's lookup is the vocabulary's (`terrain/grid.hpp`): one lookup for the masks and the terrain contact
+target_include_directories(autopilot_core PUBLIC include "${REPO_ROOT}/simulation/vocabulary/cpp/include")
 # The core goes into a shared module, so its code must be position independent.
 set_target_properties(autopilot_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # The batch runs its flights on worker threads (`Batch`, `threads`).

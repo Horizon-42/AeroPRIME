@@ -40,7 +40,9 @@ from typing import Any, Callable, Literal, NamedTuple
 
 from geokit import kt_to_ms
 
-from aircraft.aero_params import GRAVITY_M_S2, RHO0_KG_M3, AeroParams, aero_params_for_aircraft
+from aerodynamic_model.common import GRAVITY_MPS2
+from aerodynamic_model.isa import ISA_RHO0_KG_M3
+from aircraft.aero_params import AeroParams, aero_params_for_aircraft
 from aircraft.aircraft_sets import Aircraft
 from aircraft.performance_index import index_entry
 
@@ -112,7 +114,7 @@ def landing_cl_max(aircraft: Aircraft) -> float:
     V_REF = 1.23 V_SR (`VREF_OVER_VSR`), through the stall model's own formula (``aero_params.stall_speed_ms``)."""
     speeds = aircraft.approach.speeds
     stall_mps = kt_to_ms(speeds.approach_speed_min_kt) / VREF_OVER_VSR
-    return 2.0 * speeds.malw_kg * GRAVITY_M_S2 / (RHO0_KG_M3 * aircraft.geometry.wing_area_m2 * stall_mps ** 2)
+    return 2.0 * speeds.malw_kg * GRAVITY_MPS2 / (ISA_RHO0_KG_M3 * aircraft.geometry.wing_area_m2 * stall_mps ** 2)
 
 
 def _openap_dir() -> Path:

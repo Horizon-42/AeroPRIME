@@ -26,7 +26,7 @@ fi
 for LIST in real augmented; do
   if [ ! -f "$OUT/$LIST/run/readout.json" ]; then
     log "multi-aircraft, $SPLIT days, $LIST list"
-    nice -n 19 python optimization/traffic_optimization.py read "${TEST_FLAG[@]}" --windows "$WINDOWS" --list $LIST \
+    nice -n 19 ./py -m optimization.traffic_optimization read "${TEST_FLAG[@]}" --windows "$WINDOWS" --list $LIST \
       --recipe $RECIPES/recipe_traffic_windows_it1000.json --out "$OUT/$LIST" --jobs "$JOBS"
   fi
   if [ ! -d "$OUT/${LIST}_tracks" ]; then

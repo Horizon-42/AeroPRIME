@@ -53,7 +53,7 @@ afterEach(() => vi.useRealTimers());
 
 async function readyWithScene(solver: "twoTier" | "optimizer" = "twoTier") {
   api.fetchSolveLines.mockResolvedValue(line("ready"));
-  const hook = renderHook(({ mode, solver: s }) => useSolveSession("KRDU", true, mode, s),
+  const hook = renderHook(({ mode, solver: s }) => useSolveSession("KRDU", true, mode, s, true),
     { initialProps: { mode: "multiAll" as "multiAll" | "single", solver } });
   await settle();
   act(() => hook.result.current.pickScene("A"));
@@ -62,10 +62,43 @@ async function readyWithScene(solver: "twoTier" | "optimizer" = "twoTier") {
 }
 
 describe("the Solve session", () => {
+  it("sends the page's wind switch with a two-tier run, and drops the answer when it is switched", async () => {
+    api.fetchSolveLines.mockResolvedValue(line("ready"));
+    const hook = renderHook(({ windOn }) => useSolveSession("KRDU", true, "multiAll", "twoTier", windOn),
+      { initialProps: { windOn: false } });
+    await settle();
+    act(() => hook.result.current.pickScene("A"));
+    await settle();
+    api.runSolve.mockResolvedValue(answer(0));
+    act(() => hook.result.current.solve());
+    await settle();
+    expect(api.runSolve.mock.calls[0][0]).toMatchObject({ seed: 0, windOn: false });
+    expect(hook.result.current.answer).not.toBeNull();
+    hook.rerender({ windOn: true });
+    expect(hook.result.current.answer).toBeNull();
+  });
+
+  it("keeps a running optimizer job when the wind is switched: the optimizer flies no wind", async () => {
+    api.fetchSolveLines.mockResolvedValue(line("ready"));
+    const hook = renderHook(({ windOn }) => useSolveSession("KRDU", true, "multiAll", "optimizer", windOn),
+      { initialProps: { windOn: true } });
+    await settle();
+    act(() => hook.result.current.pickScene("A"));
+    await settle();
+    api.startOptimizer.mockResolvedValue({ jobId: "job-1" });
+    api.fetchOptimizerJob.mockResolvedValue({ id: "job-1", state: "running", progress: null, error: null });
+    act(() => hook.result.current.solve());
+    await settle();
+    expect(api.startOptimizer).toHaveBeenCalledTimes(1);
+    hook.rerender({ windOn: false });
+    await settle();
+    expect(api.cancelOptimizerJob).not.toHaveBeenCalled();
+  });
+
   it("opens a closed line once, then asks again until it is ready", async () => {
     api.fetchSolveLines.mockResolvedValueOnce(line("closed")).mockResolvedValueOnce(line("opening"))
       .mockResolvedValue(line("ready"));
-    const { result } = renderHook(() => useSolveSession("KRDU", true, "multiAll", "twoTier"));
+    const { result } = renderHook(() => useSolveSession("KRDU", true, "multiAll", "twoTier", true));
     await settle();
     expect(api.openSolveLine).toHaveBeenCalledWith("L");
     await act(async () => { await vi.advanceTimersByTimeAsync(SOLVE_LINE_POLL_MS * 2); });
@@ -117,7 +150,7 @@ describe("the Solve session", () => {
 
   it("asks again for a scene picked while the backend had closed the line, once the line is open", async () => {
     api.fetchSolveLines.mockResolvedValue(line("ready"));
-    const { result } = renderHook(() => useSolveSession("KRDU", true, "multiAll", "twoTier"));
+    const { result } = renderHook(() => useSolveSession("KRDU", true, "multiAll", "twoTier", true));
     await settle();
     api.fetchSolveScene.mockRejectedValueOnce(new SolveRequestError("model line L is closed", 503, "closed"));
     api.fetchSolveLines.mockResolvedValueOnce(line("closed")).mockResolvedValue(line("ready"));

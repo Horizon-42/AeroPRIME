@@ -9,15 +9,14 @@ import numpy as np
 import pytest
 import torch
 
-from labeller import closed_loop
+from ts_transformer.autopilot import closed_loop
 from ts_transformer.autopilot import replay, start as start_module
 from ts_transformer.autopilot.conformance import STATE_BOUND_M
 from executor.inputs import FlightInputs
 from executor.executor import read_rows
-from judge.landing import TIMEOUT, outcome_of
+from landing_judge import TIMEOUT, outcome_of
 from executor.params import ExecutorParams
-from executor.speed import approach_speeds
-from ts_transformer.autopilot.start import GoAroundBeyondMost, Loop, RowRefused, start, start_moved
+from ts_transformer.autopilot.start import Loop, RowRefused, Start, start, start_moved
 from traffic_windows.motion import Move, NO_MOVE
 from executor.spec import params_sha256
 from labeller.artefact import (
@@ -30,11 +29,17 @@ from labeller.artefact import (
     write_closed_loop,
 )
 from labeller.read import read_flight
-from vocabulary.words import ALTITUDE, ANGLE, HEADING, RUNWAY, RUNWAY_GO_AROUND, SPEED, UNCHANGED, Words
-from ts_transformer.tests.support import executor_inputs, labelled_instruction_artefact
+from vocabulary.words import ALTITUDE, COLUMNS, HEADING, RUNWAY, RUNWAY_GO_AROUND, SPEED, UNCHANGED, Words
+from ts_transformer.tests.support import (
+    executor_inputs, instruction_spec, labelled_instruction_artefact, middle_positions, middle_step,
+)
 
 CPU = torch.device("cpu")
-A320_SPEEDS = approach_speeds("A320")
+
+
+def _stored_step(loop, stored, k):
+    """`Loop.step` on row ``k`` of the stored sentence ``stored``, at its stored positions (one flight)."""
+    return loop.step(stored.rows.grid[k][None, :], stored.rows.positions[k][None, :])
 
 
 def _same_bits(a, b):
@@ -43,10 +48,12 @@ def _same_bits(a, b):
 
 
 def _params():
+    from labeller.measure import CAPTURE_ACCEL_MPS2
     from ts_transformer.experiments.executor_spec import ROLL_RATE_DEG_S
 
     return ExecutorParams(cycle_s=1.0, bank_rate_deg_s=ROLL_RATE_DEG_S, thrust_time_constant_s=1.5, bank_time_constant_s=2.0, load_time_constant_s=0.8,
-                          timeout_factor=1.5, start_rule="trailing-fit-8s")
+                          timeout_factor=1.5, start_rule="trailing-fit-8s", capture_accel_mps2=CAPTURE_ACCEL_MPS2,
+                          variation_floor=instruction_spec().ability_share)
 
 
 def _executor(directory, artefact, params, vocabulary_sha256, *, reference=True):
@@ -62,12 +69,13 @@ def _executor(directory, artefact, params, vocabulary_sha256, *, reference=True)
     return directory
 
 
-def _artefact(tmp_path, monkeypatch, interval_s):
+def _artefact(tmp_path, monkeypatch, interval_s, **spec_changes):
     """A tmp artefact of one labelled flight (no harvest behind it: its rebuild, aircraft and approach speed stand in) with
     its labeller reference, its closed-loop sentence read at ``interval_s``, written into the artefact and read back as
-    the reader gives it, the batch it was read from and the executor spec that flew it, with its reference tracks."""
+    the reader gives it, the batch it was read from and the executor spec that flew it, with its reference tracks;
+    ``spec_changes``: the spec's (`support.instruction_spec`; the prior's tests give positions)."""
     directory = tmp_path / "artefact"
-    spec = labelled_instruction_artefact(directory)
+    spec = labelled_instruction_artefact(directory, **spec_changes)
     words = Words(spec)
     (signals,) = load_signals(directory, "train")
     geometry = load_candidates(directory)[signals.airport]
@@ -77,10 +85,12 @@ def _artefact(tmp_path, monkeypatch, interval_s):
     anchor = sentence.first_row + start_module.start_row(interval_s) * every
     inputs = executor_inputs(signals, geometry, anchor)
     batch = replay.Batch(indices=[0], signals=[replay.from_row(signals, sentence.first_row)], observed=[signals],
-                         series=[None],
+                         series=[None], wind_fields=[None],
                          readings=[reading], sentences=[sentence], row_interval_s=interval_s, geometries=[geometry],
-                         approach_speeds=[A320_SPEEDS], typecodes=["A320"], groups=[replay.OWN], drawn={})
-    (read,) = closed_loop.read(batch, inputs, _params(), words, device=CPU)
+                         typecodes=["A320"], groups=[replay.OWN], drawn={})
+    # flown at share 1 (the spec's values), as the start flies a stored sentence (the start of a sentence at its own
+    # share: an open item of notes/two_tier4_offset_stage_b_handover.zh.md, "按每句的 ability_share 重飞")
+    (read,) = closed_loop.read(batch, inputs, _params(), words, device=CPU, share=1.0)
     assert isinstance(read, ClosedLoopSentence)
     (directory / CLOSED_LOOP_DIRECTORY).mkdir()
     path = closed_loop_path(directory, "train", interval_s)
@@ -89,7 +99,6 @@ def _artefact(tmp_path, monkeypatch, interval_s):
     (stored,) = closed_loop_sentences(directory, "train", interval_s, spec).values()
     monkeypatch.setattr(start_module, "rebuild_series", lambda d, flights: [None] * len(flights))
     monkeypatch.setattr(replay, "group_of", lambda series: replay.OWN)
-    monkeypatch.setattr(replay, "flight_approach_speeds", lambda series: A320_SPEEDS)
     monkeypatch.setattr(replay, "flown_typecode", lambda series: "A320")
     monkeypatch.setattr(start_module, "flight_inputs", lambda series, flights, anchors, airports, rule, device, airframe="fleet":
                         executor_inputs(signals, geometry, anchors[0], rule=rule))
@@ -100,9 +109,9 @@ def _artefact(tmp_path, monkeypatch, interval_s):
     labeller.write_reference(directory, [signals], [labeller.labelled_record(reading)], [reading],
                              git={"head": "x", "dirty": False})
     flown = replay.sentence_on_interval(reading, signals, spec.step_s, geometry, words)
-    reference = replay.Batch(indices=[0], signals=[signals], observed=[signals], series=[None], readings=[reading],
+    reference = replay.Batch(indices=[0], signals=[signals], observed=[signals], series=[None], wind_fields=[None], readings=[reading],
                              sentences=[flown],
-                             row_interval_s=spec.step_s, geometries=[geometry], approach_speeds=[A320_SPEEDS],
+                             row_interval_s=spec.step_s, geometries=[geometry],
                              typecodes=["A320"],
                              groups=[replay.OWN], drawn={"split": "train"})
     monkeypatch.setattr(conformance, "draw_reference_batch", lambda instructions, words, draw: reference)
@@ -122,8 +131,8 @@ def test_a_stored_sentence_said_through_the_start_gives_its_states_and_its_outco
     limit = (len(batch.readings[0].words) - anchor) * words.spec.step_s * params.timeout_factor   # §5.8, written out
     assert float(loop.executor.time_limit_s[0]) == limit
     flown = [loop.rows()[0]]
-    for k, row in enumerate(stored.rows.grid):
-        rows, done = loop.step(row[None, :])
+    for k in range(len(stored.rows.grid)):
+        rows, done = _stored_step(loop, stored, k)
         if k < len(stored.rows.grid) - 1:
             assert not done[0]
             flown += list(rows[0])
@@ -149,8 +158,8 @@ def test_the_loops_executor_is_public_and_the_loop_has_no_timed_out(tmp_path, mo
     directory, words, batch, stored, anchor = _artefact(tmp_path, monkeypatch, 4.0)
     loop, _ = start(directory, "train", 4.0, {0: stored}, tmp_path / "executor", most_go_arounds=0, device=CPU)
     flown = []
-    for row in stored.rows.grid:
-        rows, done = loop.step(row[None, :])
+    for k in range(len(stored.rows.grid)):
+        rows, done = _stored_step(loop, stored, k)
         flown += list(rows[0])
     assert done[0]
     end = int(loop.executor.done_cycle[0])
@@ -167,66 +176,59 @@ def test_the_loops_executor_is_public_and_the_loop_has_no_timed_out(tmp_path, mo
     assert not hasattr(loop, "timed_out")
 
 
-def test_a_go_around_beyond_the_most_given_is_refused_by_name(tmp_path, monkeypatch):
-    """D67: each flight may say the most go-arounds the loop was started with; one more refuses the row by name before
-    anything is flown, and the time limit grows by 900 s for each one heard."""
+def test_the_loop_flies_every_go_around_and_the_most_given_sets_only_the_reserve(tmp_path, monkeypatch):
+    """D67: the time limit grows by 900 s for each go-around heard up to the most the loop was started with; the bound
+    is the speaker's grammar mask (user 2026-11-20), so a go-around beyond it is flown, and adds no time."""
     directory, words, _, stored, _ = _artefact(tmp_path, monkeypatch, 2.0)
-    climb = np.full((1, 5), UNCHANGED, dtype=np.int64)
-    climb[0, [RUNWAY, ALTITUDE, ANGLE]] = RUNWAY_GO_AROUND, words.altitude_index(1500.0), words.angle_climb
-    again = np.full((1, 5), UNCHANGED, dtype=np.int64)
+    climb = np.full((1, len(COLUMNS)), UNCHANGED, dtype=np.int64)
+    climb[0, [RUNWAY, ALTITUDE]] = RUNWAY_GO_AROUND, words.altitude_index(1500.0)
+    again = np.full((1, len(COLUMNS)), UNCHANGED, dtype=np.int64)
     again[0, RUNWAY] = 0
+    second = np.full((1, len(COLUMNS)), UNCHANGED, dtype=np.int64)
+    second[0, RUNWAY] = RUNWAY_GO_AROUND
     for most in (0, 1):
         loop, _ = start(directory, "train", 2.0, {0: stored}, tmp_path / "executor", most_go_arounds=most, device=CPU)
-        loop.step(stored.rows.grid[:1])
+        _stored_step(loop, stored, 0)
         before = float(loop.executor.time_limit_s[0])
-        if most == 0:
-            with pytest.raises(GoAroundBeyondMost, match="beyond the most 0"):
-                loop.step(climb)
-            assert loop.steps == 1 and loop.executor.count == 2 and loop.go_arounds[0] == 0      # nothing flown
-            continue
-        loop.step(climb)
-        assert float(loop.executor.time_limit_s[0]) == before + 900.0 and loop.go_arounds[0] == 1
-        loop.step(again)
-        with pytest.raises(GoAroundBeyondMost, match="beyond the most 1"):
-            loop.step(climb)
-        assert loop.go_arounds[0] == 1
+        middle_step(loop, climb)
+        assert float(loop.executor.time_limit_s[0]) == before + 900.0 * most and loop.go_arounds[0] == 1
+        middle_step(loop, again)
+        middle_step(loop, second)                       # 1500 m and the climb are in force still: "go-around" alone (rule 7)
+        assert float(loop.executor.time_limit_s[0]) == before + 900.0 * most and loop.go_arounds[0] == 2
     # a halted flight's words are not heard either
     loop, _ = start(directory, "train", 2.0, {0: stored}, tmp_path / "executor", most_go_arounds=0, device=CPU)
-    loop.step(stored.rows.grid[:1])
+    _stored_step(loop, stored, 0)
     loop.halt(np.array([True]))
-    loop.step(climb)
+    middle_step(loop, climb)
     assert loop.go_arounds[0] == 0
     # a done flight's words are not heard: its go-around is no go-around
     loop, _ = start(directory, "train", 2.0, {0: stored}, tmp_path / "executor", most_go_arounds=0, device=CPU)
     with pytest.raises(ValueError, match="not done"):
         loop.outcome(0)
-    for row in stored.rows.grid:
-        loop.step(row[None, :])
+    for k in range(len(stored.rows.grid)):
+        _stored_step(loop, stored, k)
     ended = loop.outcome(0)
-    loop.step(climb)
+    middle_step(loop, climb)
     assert loop.go_arounds[0] == 0 and loop.outcome(0) == ended
 
 
 def test_a_row_the_grammar_refuses_is_refused_by_name_with_nothing_changed(tmp_path, monkeypatch):
     """D80: before anything changes, `Loop.step` checks each flying flight's row with the grammar at the height above E of
-    the executor's state: "go-around" while G is true, a word outside its column, and "no level-off" while G is true are
-    refused by name, and the loop is as it was — the words in force, the go-arounds counted, the time limit, the cycles."""
+    the executor's state: "go-around" while G is true and a word outside its column are refused by name, and the loop
+    is as it was — the words in force, the go-arounds counted, the time limit, the cycles."""
     directory, words, _, stored, _ = _artefact(tmp_path, monkeypatch, 2.0)
-    climb = np.full((1, 5), UNCHANGED, dtype=np.int64)
-    climb[0, [RUNWAY, ALTITUDE, ANGLE]] = RUNWAY_GO_AROUND, words.altitude_index(1500.0), words.angle_climb
+    climb = np.full((1, len(COLUMNS)), UNCHANGED, dtype=np.int64)
+    climb[0, [RUNWAY, ALTITUDE]] = RUNWAY_GO_AROUND, words.altitude_index(1500.0)
     loop, _ = start(directory, "train", 2.0, {0: stored}, tmp_path / "executor", most_go_arounds=2, device=CPU)
-    loop.step(stored.rows.grid[:1])
-    loop.step(climb)                                                   # G true now
-    outside = np.full((1, 5), UNCHANGED, dtype=np.int64)
+    _stored_step(loop, stored, 0)
+    middle_step(loop, climb)                                                   # G true now
+    outside = np.full((1, len(COLUMNS)), UNCHANGED, dtype=np.int64)
     outside[0, HEADING] = words.n_heading                              # no heading word
-    no_level_off = np.full((1, 5), UNCHANGED, dtype=np.int64)
-    no_level_off[0, ALTITUDE] = words.altitude_no_level_off
-    for row, reason in ((climb, "runway word not permitted"), (outside, "word outside its column"),
-                        (no_level_off, "no level-off")):
+    for row, reason in ((climb, "runway word not permitted"), (outside, "word outside its column")):
         before = (loop.steps, loop.executor.count, loop.go_arounds.copy(), list(loop.grammar),
                   float(loop.executor.time_limit_s[0]), len(loop.spoken.grid), loop.spoken.value.clone())
         with pytest.raises(RowRefused, match="flight 0 at row 2") as refused:
-            loop.step(row)
+            middle_step(loop, row)
         assert refused.value.reason.startswith(reason), refused.value.reason
         after = (loop.steps, loop.executor.count, loop.go_arounds.copy(), list(loop.grammar),
                  float(loop.executor.time_limit_s[0]), len(loop.spoken.grid), loop.spoken.value.clone())
@@ -234,14 +236,14 @@ def test_a_row_the_grammar_refuses_is_refused_by_name_with_nothing_changed(tmp_p
         assert torch.equal(after[6], before[6])                         # the words said: unchanged too
     # a halted flight's words are not read by the grammar ("go-around" while G is true passes) ...
     loop.halt(np.array([True]))
-    loop.step(climb)
+    middle_step(loop, climb)
     # ... but their values are (D80): a word outside its column, or a runway that is no candidate, refused by name
-    runway = np.full((1, 5), UNCHANGED, dtype=np.int64)
+    runway = np.full((1, len(COLUMNS)), UNCHANGED, dtype=np.int64)
     runway[0, RUNWAY] = len(loop.geometries[0].candidates)
     for row in (outside, runway):
         before = (loop.steps, loop.executor.count, len(loop.spoken.grid))
         with pytest.raises(RowRefused, match="flight 0 at row 3") as refused:
-            loop.step(row)
+            middle_step(loop, row)
         assert refused.value.reason == "word outside its column"
         assert (loop.steps, loop.executor.count, len(loop.spoken.grid)) == before
 
@@ -256,16 +258,15 @@ GO_AROUND_ROW, AGAIN_ROW, TURN_ROWS, HALT_ROW = 3, 8, (2, 4), 9
 
 def _schedules(tmp_path, monkeypatch, interval_s=2.0):
     """One stored flight said four ways from its first predicted step — A its stored sentence, B the same with a
-    go-around (speed unspecified) held for five rows, C the same with two heading turns of 150° each, D as A and halted
+    go-around (the speed word in force kept) held for five rows, C the same with two heading turns of 150° each, D as A and halted
     at `HALT_ROW` — and a loop of any of them: ``(loop_of(ways), row_of(way, k))``."""
     directory, words, batch, stored, _ = _artefact(tmp_path, monkeypatch, interval_s)
     one, _ = start(directory, "train", interval_s, {0: stored}, tmp_path / "executor", most_go_arounds=1, device=CPU)
     inputs, limit, geometry = one.executor.inputs, float(one.executor.time_limit_s[0]), batch.geometries[0]
     grid = stored.rows.grid.astype(np.int64)
-    unchanged = np.full(5, UNCHANGED, dtype=np.int64)
+    unchanged = np.full(len(COLUMNS), UNCHANGED, dtype=np.int64)
     climb, again = unchanged.copy(), unchanged.copy()
-    climb[[RUNWAY, ALTITUDE, ANGLE, SPEED]] = (RUNWAY_GO_AROUND, words.altitude_index(1500.0), words.angle_climb,
-                                               words.speed_unspecified)
+    climb[[RUNWAY, ALTITUDE]] = (RUNWAY_GO_AROUND, words.altitude_index(1500.0))
     again[RUNWAY] = 0
     step = words.spec.heading_step_deg
     turned = {row: (int(grid[0, HEADING]) + int(round(150.0 * (n + 1) / step))) % words.n_heading
@@ -284,7 +285,7 @@ def _schedules(tmp_path, monkeypatch, interval_s=2.0):
     def loop_of(ways: str, **join) -> Loop:
         many = FlightInputs(**{f.name: getattr(inputs, f.name).expand(len(ways), *getattr(inputs, f.name).shape[1:])
                                .clone() for f in fields(FlightInputs)})
-        return Loop(many, [geometry] * len(ways), [A320_SPEEDS] * len(ways), ["A320"] * len(ways), [limit] * len(ways),
+        return Loop(many, [geometry] * len(ways), ["A320"] * len(ways), [limit] * len(ways),
                     _params(), words, interval_s=interval_s, most_go_arounds=1, device=CPU, **join)
 
     return loop_of, row_of
@@ -300,7 +301,7 @@ def _fly(loop: Loop, ways: str, row_of, k: int, *, until_done: bool = False, ste
         assert k < 5000, "never done"
         if k == HALT_ROW:
             loop.halt(np.array([way == "D" for way in ways]))
-        rows, _ = loop.step(np.stack([row_of(way, k) for way in ways]))
+        rows, _ = middle_step(loop, np.stack([row_of(way, k) for way in ways]))
         flown.append(rows)
         k += 1
     return flown, k
@@ -343,7 +344,7 @@ def _same_record(original: Loop, i: int, copy: Loop, j: int, *, layouts_differ: 
 
 
 def test_a_copy_of_chosen_flights_flies_as_its_originals(tmp_path, monkeypatch):
-    """D97 (2): copied at two Δ rows — in B's go-around (G and speed "unspecified" in force) and C's turn past 180°,
+    """D97 (2): copied at two Δ rows — in B's go-around (G in force) and C's turn past 180°,
     every flight flying; and when the first flight is done, D halted (its record, its go-around, its hold come with it) —
     each flight taken, one twice, and flown on with the same words, each copy flies what its original flies, records it
     alike and ends with its outcome; copying changes nothing of the loop copied."""
@@ -399,7 +400,7 @@ JOIN_TICKS = np.array([0, 3, 7, 5])
 def _not_heard(words: Words) -> np.ndarray:
     """A row no started flight may say (a heading word outside its column, and a go-around): what a caller gives a flight
     that has not started, which the loop must not read."""
-    row = np.full(5, UNCHANGED, dtype=np.int64)
+    row = np.full(len(COLUMNS), UNCHANGED, dtype=np.int64)
     row[[RUNWAY, HEADING]] = RUNWAY_GO_AROUND, words.n_heading
     return row
 
@@ -417,7 +418,7 @@ def _fly_joined(loop: Loop, ways: str, row_of, ticks: np.ndarray, words: Words, 
         halt = np.array([way == "D" for way in ways]) & (own == HALT_ROW)
         if halt.any():
             loop.halt(halt)
-        rows, _ = loop.step(np.stack([row_of(way, int(o)) if o >= 0 else _not_heard(words)
+        rows, _ = middle_step(loop, np.stack([row_of(way, int(o)) if o >= 0 else _not_heard(words)
                                       for way, o in zip(ways, own)]))
         flown.append(rows)
         k += 1
@@ -500,10 +501,10 @@ def test_join_ticks_are_refused_unless_one_whole_tick_at_or_after_zero_for_each_
 
 # ---- moved starts (D97 (4)): the user's readings (2026-10-05) — positions and heights stretched about the first predicted
 # step, the time limit the flight's own
-def _moved_artefact(tmp_path, monkeypatch, interval_s=4.0):
+def _moved_artefact(tmp_path, monkeypatch, interval_s=4.0, **spec_changes):
     """`_artefact` with the start's physical context built from the flights it is given (the moved ones), not from the
     stored synthetic flight."""
-    directory, words, batch, stored, anchor = _artefact(tmp_path, monkeypatch, interval_s)
+    directory, words, batch, stored, anchor = _artefact(tmp_path, monkeypatch, interval_s, **spec_changes)
     monkeypatch.setattr(start_module, "flight_inputs", lambda series, flights, anchors, airports, rule, device, airframe="fleet":
                         executor_inputs(flights[0], batch.geometries[0], anchors[0], rule=rule))
     return directory, words, batch, stored, anchor
@@ -545,9 +546,9 @@ def test_a_move_of_zero_is_the_start_without_a_move_bit_for_bit(tmp_path, monkey
     assert torch.equal(plain.executor.time_limit_s, zero.executor.time_limit_s)
     every = int(round(4.0 / words.spec.step_s))
     assert np.array_equal(observed, stored.rows.states[: stored.rows.start * every])
-    for row in stored.rows.grid:
-        a, _ = plain.step(row[None, :])
-        b, _ = zero.step(row[None, :])
+    for k in range(len(stored.rows.grid)):
+        a, _ = _stored_step(plain, stored, k)
+        b, _ = _stored_step(zero, stored, k)
         assert np.array_equal(a, b)
 
 
@@ -668,8 +669,8 @@ def _same_start(a, b, grid) -> None:
         assert _same_bits(getattr(loop_a.executor.inputs, f.name), getattr(loop_b.executor.inputs, f.name)), f.name
     assert torch.equal(loop_a.executor.time_limit_s, loop_b.executor.time_limit_s)
     for row in grid:
-        rows_a, done_a = loop_a.step(row[None, :])
-        rows_b, done_b = loop_b.step(row[None, :])
+        rows_a, done_a = middle_step(loop_a, row[None, :])
+        rows_b, done_b = middle_step(loop_b, row[None, :])
         assert np.array_equal(rows_a, rows_b) and np.array_equal(done_a, done_b)
 
 
@@ -763,7 +764,7 @@ def _forked_start(opened, stored, out) -> None:
     the parent's opened `Start` and flown; its observed rows and flown states sent back."""
     torch.set_num_threads(1)
     loop, order, observed = opened.moved({0: stored}, {0: NO_MOVE}, most_go_arounds=0, device=CPU)
-    out.send((order, observed[0], [loop.step(row[None, :])[0] for row in stored.rows.grid]))
+    out.send((order, observed[0], [_stored_step(loop, stored, k)[0] for k in range(len(stored.rows.grid))]))
     out.close()
 
 
@@ -792,8 +793,9 @@ def test_a_start_opened_before_a_fork_serves_the_forked_process(tmp_path, monkey
     loop, here, rows = start_moved(directory, "train", 4.0, {0: stored}, tmp_path / "executor", {0: NO_MOVE},
                                    most_go_arounds=0, device=CPU)
     assert order == here and np.array_equal(observed, rows[0])
-    for row, states in zip(stored.rows.grid, flown, strict=True):
-        assert np.array_equal(loop.step(row[None, :])[0], states)
+    for k, states in enumerate(flown):
+        assert np.array_equal(_stored_step(loop, stored, k)[0], states)
+    assert len(flown) == len(stored.rows.grid)
 
 
 def test_the_start_refuses_sentences_not_read_under_its_artefact_split_and_executor(tmp_path, monkeypatch):
@@ -812,6 +814,8 @@ def test_the_start_refuses_sentences_not_read_under_its_artefact_split_and_execu
                              words.spec.sha256)
     with pytest.raises(ValueError, match="flown by executor parameters"):
         start(directory, "train", 4.0, {0: stored}, other_params, most_go_arounds=0, device=CPU)
+    # a portability read (the user 2026-11-19) opens the start with the other spec, its parameters the other's
+    assert Start(directory, "train", 4.0, other_params, another_executor=True).params.timeout_factor == 2.0
     moved = ClosedLoopSentence(rows=replace(stored.rows, states=stored.rows.states + np.array([1.0, 0, 0, 0, 0, 0])),
                                withheld=stored.withheld)                              # another flight's rows
     with pytest.raises(ValueError, match="its observed rows differ"):
@@ -833,7 +837,7 @@ def test_the_start_refuses_sentences_not_read_under_its_artefact_split_and_execu
     assert order == [0]
     with pytest.raises(ValueError, match="negative"):
         Loop(executor_inputs(load_signals(directory, "train")[0], load_candidates(directory)["KXXX"]),
-             [load_candidates(directory)["KXXX"]], [A320_SPEEDS], ["A320"], [100.0], _params(), words, interval_s=4.0,
+             [load_candidates(directory)["KXXX"]], ["A320"], [100.0], _params(), words, interval_s=4.0,
              most_go_arounds=-1, device=CPU)
 
 
@@ -893,16 +897,19 @@ def _taken(directory, stored, tmp_path, interval_s, given, *, most_go_arounds=1)
 
 
 def _around(stored, words):
-    """``stored`` with a go-around (climb to 1,500 ft, speed unspecified) said at its Δ row `GO_AROUND_ROW` and its
-    runway said again at the next row (D232's tests)."""
-    climb = np.full(5, UNCHANGED, dtype=np.int64)
-    climb[[RUNWAY, ALTITUDE, ANGLE, SPEED]] = (RUNWAY_GO_AROUND, words.altitude_index(1500.0), words.angle_climb,
-                                               words.speed_unspecified)
+    """``stored`` with a go-around (climb to and hold 1,500 m: a level class, the speed word in force kept) said at its Δ
+    row `GO_AROUND_ROW` and its runway said again at the next row, which holds the level (D232's tests); the stored
+    rows keep their positions."""
+    climb = np.full(len(COLUMNS), UNCHANGED, dtype=np.int64)
+    climb[[RUNWAY, ALTITUDE]] = (RUNWAY_GO_AROUND, words.level_class(words.altitude_index(1500.0)))
     went = stored.rows.grid.astype(np.int64)
     went[GO_AROUND_ROW] = climb
     went[GO_AROUND_ROW + 1] = UNCHANGED
     went[GO_AROUND_ROW + 1, RUNWAY] = 0
-    return replace(stored, rows=replace(stored.rows, grid=went.astype(stored.rows.grid.dtype)))
+    placed = stored.rows.positions.copy()
+    placed[GO_AROUND_ROW] = middle_positions(climb, words)
+    placed[GO_AROUND_ROW + 1] = np.nan
+    return replace(stored, rows=replace(stored.rows, grid=went.astype(stored.rows.grid.dtype), positions=placed))
 
 
 def _merged(row: np.ndarray, seed: np.ndarray) -> np.ndarray:
@@ -922,9 +929,9 @@ def test_d232_every_k_zero_is_the_start_without_takeovers_bit_for_bit(tmp_path, 
     assert np.array_equal(observed[0], zero_observed[0])
     assert zero.given.tolist() == [0] and zero.grammar == [None] and (zero.spoken.seed == UNCHANGED).all()
     assert not zero.executor.staggered and not zero.spoken.staggered
-    for row in stored.rows.grid:
-        a, done = plain.step(row[None, :])
-        b, _ = zero.step(row[None, :])
+    for k in range(len(stored.rows.grid)):
+        a, done = _stored_step(plain, stored, k)
+        b, _ = _stored_step(zero, stored, k)
         assert np.array_equal(a, b)
     assert done[0] and plain.outcome(0) == zero.outcome(0)
 
@@ -955,15 +962,15 @@ def test_d232_a_taken_over_flight_starts_at_its_row_with_the_readings_words_in_f
     limit = float(plain.executor.time_limit_s[0]) - (row - anchor) * words.spec.step_s
     assert float(taken.executor.time_limit_s[0]) == pytest.approx(limit, rel=0, abs=1e-9)
     assert taken.given.tolist() == [TAKEN_K] and taken.executor.staggered
-    for said in stored.rows.grid[:TAKEN_K]:
-        plain.step(said[None, :])
+    for k in range(TAKEN_K):
+        _stored_step(plain, stored, k)
     assert taken.grammar[0] == plain.grammar[0] and taken.go_arounds[0] == plain.go_arounds[0]
-    plain.step(stored.rows.grid[TAKEN_K][None, :])
+    _stored_step(plain, stored, TAKEN_K)
     for k in range(TAKEN_K):
         assert not taken.started()[0]
-        taken.step(_not_heard(words)[None, :])          # not read before its start
+        middle_step(taken, _not_heard(words)[None, :])          # not read before its start
     assert taken.started()[0]
-    taken.step(stored.rows.grid[TAKEN_K][None, :])
+    _stored_step(taken, stored, TAKEN_K)
     assert torch.equal(taken.spoken.value, plain.spoken.value) and torch.equal(taken.spoken.runway, plain.spoken.runway)
 
 
@@ -980,12 +987,12 @@ def test_a_flight_taken_over_late_keeps_the_time_its_record_allows(tmp_path, mon
     limit = (rows - anchor) * step_s * params.timeout_factor - given * step_s     # Δ 2 s: a Δ row is a 2 s row
     assert float(taken.executor.time_limit_s[0]) == pytest.approx(limit, rel=0, abs=1e-9)
     assert limit > 10 * step_s * params.timeout_factor                       # the old limit: 1 row × the factor
-    grid, unchanged = stored.rows.grid.astype(np.int64), np.full(5, UNCHANGED, dtype=np.int64)
+    grid, unchanged = stored.rows.grid.astype(np.int64), np.full(len(COLUMNS), UNCHANGED, dtype=np.int64)
     k = 0
     while not bool(taken.executor.done[0]):
         assert k < 5000, "never done"
         said = _not_heard(words) if k < given else (grid[k] if k < len(grid) else unchanged)
-        taken.step(said[None, :])
+        middle_step(taken, said[None, :])
         k += 1
     assert taken.outcome(0).outcome != TIMEOUT
 
@@ -996,21 +1003,24 @@ def test_d232_a_flight_taken_over_flies_as_one_started_there_with_its_words_in_f
     cycle, record and outcome exact."""
     directory, words, batch, stored, _ = _moved_artefact(tmp_path, monkeypatch)
     taken, _, _ = _taken(directory, stored, tmp_path, 4.0, TAKEN_K)
-    seed = taken.spoken.seed[0].copy()
-    reference = Loop(taken.executor.inputs, [batch.geometries[0]], [A320_SPEEDS], ["A320"],
+    seed, seed_at = taken.spoken.seed[0].copy(), taken.spoken.seed_positions[0].copy()
+    reference = Loop(taken.executor.inputs, [batch.geometries[0]], ["A320"],
                      [float(taken.executor.time_limit_s[0])], _params(), words, interval_s=4.0, most_go_arounds=1,
                      device=CPU)
     grid = stored.rows.grid.astype(np.int64)
     assert (grid[TAKEN_K] == UNCHANGED).any()           # the model's first row leaves columns to the seed
-    unchanged = np.full(5, UNCHANGED, dtype=np.int64)
+    unchanged = np.full(len(COLUMNS), UNCHANGED, dtype=np.int64)
     for _ in range(TAKEN_K):
-        taken.step(_not_heard(words)[None, :])
+        middle_step(taken, _not_heard(words)[None, :])
     taken_rows, reference_rows, k = [], [], TAKEN_K
     while not bool(taken.executor.done[0]):
         assert k < 5000, "never done"
         said = grid[k] if k < len(grid) else unchanged
-        a, _ = taken.step(said[None, :])
-        b, _ = reference.step((_merged(said, seed) if k == TAKEN_K else said)[None, :])
+        said_at = stored.rows.positions[k] if k < len(grid) else np.full(len(COLUMNS), np.nan)
+        a, _ = taken.step(said[None, :], said_at[None, :])
+        if k == TAKEN_K:                    # the seed's words at the seed's positions, unless a position alone is said
+            said, said_at = _merged(said, seed), np.where((said == UNCHANGED) & np.isnan(said_at), seed_at, said_at)
+        b, _ = reference.step(said[None, :], said_at[None, :])
         taken_rows.append(a)
         reference_rows.append(b)
         k += 1
@@ -1026,22 +1036,23 @@ def test_d232_a_go_around_said_at_a_taken_over_flights_first_row_is_heard_and_co
     directory, words, batch, stored, _ = _moved_artefact(tmp_path, monkeypatch, 2.0)
     taken, _, _ = _taken(directory, stored, tmp_path, 2.0, GO_AROUND_ROW)
     seed = taken.spoken.seed[0].copy()
-    climb = np.full(5, UNCHANGED, dtype=np.int64)
-    climb[[RUNWAY, ALTITUDE, ANGLE, SPEED]] = (RUNWAY_GO_AROUND, words.altitude_index(1500.0), words.angle_climb,
-                                               words.speed_unspecified)
+    climb = np.full(len(COLUMNS), UNCHANGED, dtype=np.int64)
+    climb[[RUNWAY, ALTITUDE]] = (RUNWAY_GO_AROUND, words.altitude_index(1500.0))
     limit = float(taken.executor.time_limit_s[0])
     for _ in range(GO_AROUND_ROW):
-        taken.step(_not_heard(words)[None, :])
-    taken.step(climb[None, :])
+        middle_step(taken, _not_heard(words)[None, :])
+    middle_step(taken, climb[None, :])
     assert taken.go_arounds[0] == 1 and taken.grammar[0].go_around
     assert int(taken.spoken.runway[0]) == seed[RUNWAY] and int(taken.spoken.value[0, RUNWAY]) == RUNWAY_GO_AROUND
-    taken.step(np.full((1, 5), UNCHANGED, dtype=np.int64))
+    middle_step(taken, np.full((1, len(COLUMNS)), UNCHANGED, dtype=np.int64))
     assert float(taken.executor.time_limit_s[0]) == limit + GO_AROUND_EXTRA_S
-    with pytest.raises(GoAroundBeyondMost):
-        again = np.full((1, 5), UNCHANGED, dtype=np.int64)
-        again[0, RUNWAY] = 0
-        taken.step(again)
-        taken.step(climb[None, :])
+    again = np.full((1, len(COLUMNS)), UNCHANGED, dtype=np.int64)
+    again[0, RUNWAY] = 0
+    middle_step(taken, again)
+    second = np.full((1, len(COLUMNS)), UNCHANGED, dtype=np.int64)
+    second[0, RUNWAY] = RUNWAY_GO_AROUND                # 1500 m and the climb in force still: "go-around" alone (rule 7)
+    middle_step(taken, second)                                  # beyond the most: flown, no more time (the bound is the speaker's)
+    assert taken.go_arounds[0] == 2 and float(taken.executor.time_limit_s[0]) == limit + GO_AROUND_EXTRA_S
 
 
 def test_d232_a_copy_and_a_join_of_a_taken_over_loop_fly_as_the_original(tmp_path, monkeypatch):
@@ -1049,20 +1060,20 @@ def test_d232_a_copy_and_a_join_of_a_taken_over_loop_fly_as_the_original(tmp_pat
     in force, and so does a join (`Loop.together`); flown on with the same words, each flies what the original flies."""
     directory, words, batch, stored, _ = _moved_artefact(tmp_path, monkeypatch)
     taken, _, _ = _taken(directory, stored, tmp_path, 4.0, TAKEN_K)
-    taken.step(_not_heard(words)[None, :])
+    middle_step(taken, _not_heard(words)[None, :])
     copy = taken.copy([0, 0])
     joined = Loop.together([(taken, [0], 0)], CPU)
     assert copy.given.tolist() == [TAKEN_K, TAKEN_K] and joined.given.tolist() == [TAKEN_K]
     assert np.array_equal(copy.spoken.seed, np.stack([taken.spoken.seed[0]] * 2))
     assert copy.grammar == [taken.grammar[0]] * 2 and joined.grammar == taken.grammar
     grid = stored.rows.grid.astype(np.int64)
-    unchanged = np.full(5, UNCHANGED, dtype=np.int64)
+    unchanged = np.full(len(COLUMNS), UNCHANGED, dtype=np.int64)
     flown = {"taken": [], "copy": [], "joined": []}
     for k in range(1, len(grid) + 40):
         said = _not_heard(words) if k < TAKEN_K else (grid[k] if k < len(grid) else unchanged)
         for name, loop in (("taken", taken), ("copy", copy), ("joined", joined)):
             if not bool(loop.executor.done.all()):
-                rows, _ = loop.step(np.stack([said] * len(loop.geometries)))
+                rows, _ = middle_step(loop, np.stack([said] * len(loop.geometries)))
                 flown[name].append(rows)
     for name, loop in (("copy", copy), ("joined", joined)):
         for b in range(len(loop.geometries)):

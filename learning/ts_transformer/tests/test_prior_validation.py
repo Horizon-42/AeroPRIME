@@ -13,8 +13,8 @@ import torch
 from final_approach.fas_geometry import fas_course_geometry
 from ts_transformer.prior import checkpoint as prior_checkpoint
 from ts_transformer.experiments import prior_validation as runner
-from labeller.artefact import load_signals
-from vocabulary.words import ALTITUDE, ANGLE, Words
+from labeller.artefact import STATE_COLUMNS, load_signals
+from vocabulary.words import ALTITUDE, Words
 from vocabulary.masks.procedure import Final
 from ts_transformer.tests.support import MISSED_M
 from ts_transformer.tests.support import (
@@ -34,33 +34,44 @@ def words():
     return Words(instruction_spec())
 
 
+def level_below_the_aircraft(rows, words, geometry, drop_m=100.0):
+    """``rows`` whose first predicted step says a target ``drop_m`` under the aircraft (above the DA: the fixture's
+    target, the threshold, is under it before the join, where the DA binds)."""
+    height = float(rows.states[np.flatnonzero(rows.on_interval)[rows.start], STATE_COLUMNS.index("height_m")]
+                   - geometry.elevation_m)
+    grid, positions = rows.grid.copy(), rows.positions.copy()
+    grid[0, ALTITUDE], positions[0, ALTITUDE] = words.level_word(height - drop_m)
+    return dataclasses.replace(rows, grid=grid, positions=positions)
+
+
 def test_the_masks_count_the_labelled_words_they_block_and_never_unchanged(tmp_path, words):
-    """A sentence whose first predicted step says "no level-off" and 3°: one altitude and one angle word said, none
-    blocked; the same row saying the lowest level (below the DA and the glidepath edge wherever the aircraft is): that
-    word blocked."""
+    """A sentence whose first predicted step says a target 100 m under the aircraft: one altitude word said, none
+    blocked; the same row saying the lowest level (below the DA and the glidepath edge wherever the
+    aircraft is): that word blocked."""
     directory = tmp_path / "artefact"
     prior_artefact(directory, interval_s=2.0)
     (signals, *_) = load_signals(directory, "train")
-    rows = prior_closed_loop_sentence(signals, words, interval_s=2.0).rows
+    rows = level_below_the_aircraft(prior_closed_loop_sentence(signals, words, interval_s=2.0).rows, words,
+                                    parallel_airport())
     finals = finals_of(parallel_airport())
-    assert runner.blocked_by_masks(rows, finals, words, 2.0) == {ALTITUDE: (1, 0), ANGLE: (1, 0)}
+    assert runner.blocked_by_masks(rows, finals, words, 2.0) == {ALTITUDE: (1, 0)}
     grid = rows.grid.copy()
-    grid[0, ALTITUDE] = 0
+    grid[0, ALTITUDE] = words.level_class(0)                  # the lowest level
     assert runner.blocked_by_masks(dataclasses.replace(rows, grid=grid), finals, words, 2.0)[ALTITUDE] == (1, 1)
     with pytest.raises(ValueError, match="Δ rows"):
         runner.blocked_by_masks(rows, finals, words, 4.0)
 
 
 def test_the_masks_on_a_go_around_read_g_and_the_runway_after_the_word(tmp_path, words):
-    """A sentence with a go-around (row 12: a level 300 m above and the climb, then "09" again at row 20): while G is
+    """A sentence with a go-around (row 12: a level 300 m above, then "09" again at row 20): while G is
     in force the masks' rule of no climb does not apply, and the level above is permitted; the words of the go-around
     are counted."""
     directory = tmp_path / "artefact"
     prior_artefact(directory, interval_s=2.0)
     (signals, *_) = load_signals(directory, "train")
-    rows = prior_closed_loop_sentence(signals, words, interval_s=2.0, go_around=True).rows
-    assert runner.blocked_by_masks(rows, finals_of(parallel_airport()), words, 2.0) == {ALTITUDE: (2, 0),
-                                                                                         ANGLE: (2, 0)}
+    rows = level_below_the_aircraft(prior_closed_loop_sentence(signals, words, interval_s=2.0, go_around=True).rows,
+                                    words, parallel_airport())
+    assert runner.blocked_by_masks(rows, finals_of(parallel_airport()), words, 2.0) == {ALTITUDE: (2, 0)}
 
 
 def base_prior(tmp_path, monkeypatch, *, held_out=None):
@@ -108,7 +119,7 @@ def test_the_readout_reads_the_val_days_once_and_gives_the_flights_outside_the_s
     # the landed val flight alone (its word rows from the first predicted step): the selection of D75
     assert teacher["pooled"]["steps"] == teacher["airports"]["KXXX"]["steps"] == PRIOR_ARTEFACT_ROWS
     masks = readout["masks_on_labelled_words"]
-    assert set(masks["inside"]["KXXX"]) == set(masks["outside_outcome"]["KXXX"]) == {"altitude", "angle"}
+    assert set(masks["inside"]["KXXX"]) == set(masks["outside_outcome"]["KXXX"]) == {"altitude"}
     assert masks["outside_fault"] == {}
     config = json.loads((tmp_path / "readout" / "config.json").read_text())
     assert "checks" not in config and config["selection"] == "landed"

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchJson } from "../../utils/fetchJson";
+import { JsonFetchError, fetchJson } from "../../utils/fetchJson";
 import { METERS_PER_NM, offsetPoint } from "../../utils/procedureGeoMath";
 import type { ProcedureDetailDocument, ProcedureDetailsIndexManifest } from "../procedureDetails";
 import type { ProcedurePackage } from "../procedurePackage";
+import type { AirportWOcs } from "../trainingProcedure";
 import { normalizeProcedurePackage } from "../procedurePackageAdapter";
 import {
   buildProcedureRenderBundle,
@@ -10,9 +11,12 @@ import {
   loadProcedureRenderBundleData,
 } from "../procedureRenderBundle";
 
-vi.mock("../../utils/fetchJson", () => ({
+vi.mock("../../utils/fetchJson", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../utils/fetchJson")>()),
   fetchJson: vi.fn(),
 }));
+/** The airport's procedure file, missing (no Training sets at this airport). */
+const NO_PROCEDURE_FILE = new JsonFetchError("missing", { url: "procedure_v1.json", status: 404 });
 
 const samplePackage: ProcedurePackage = {
   packageId: "KRDU-R05LY-RW05L",
@@ -624,7 +628,7 @@ describe("procedure render bundle", () => {
   });
 
   it("aggregates segment, OEA, and aligned connector geometry from a ProcedurePackage", () => {
-    const bundle = buildProcedureRenderBundle(samplePackage, {
+    const bundle = buildProcedureRenderBundle(samplePackage, new Map(), {
       samplingStepNm: 0.5,
       enableDebugPrimitives: false,
     });
@@ -682,7 +686,7 @@ describe("procedure render bundle", () => {
         },
       ],
     };
-    const bundle = buildProcedureRenderBundle(collapsedPackage, {
+    const bundle = buildProcedureRenderBundle(collapsedPackage, new Map(), {
       samplingStepNm: 0.5,
       enableDebugPrimitives: false,
     });
@@ -717,7 +721,7 @@ describe("procedure render bundle", () => {
         },
       ],
     };
-    const bundle = buildProcedureRenderBundle(lnavVnavPackage, {
+    const bundle = buildProcedureRenderBundle(lnavVnavPackage, new Map(), {
       samplingStepNm: 0.5,
       enableDebugPrimitives: false,
     });
@@ -763,7 +767,7 @@ describe("procedure render bundle", () => {
     );
   });
 
-  it("exports LPV W/X/Y debug-estimate surfaces with independent ids", () => {
+  it("draws an LPV final's W OCS from the airport's procedure file, by runway", () => {
     const lpvPackage: ProcedurePackage = {
       ...samplePackage,
       segments: [
@@ -775,42 +779,33 @@ describe("procedure render bundle", () => {
         },
       ],
     };
-    const bundle = buildProcedureRenderBundle(lpvPackage, {
+    const wOcs: AirportWOcs = {
+      ident: "05L", fafBeforeThresholdM: 200,
+      region: { eM: [1, 1, 1, -1, -1, -1, 1], nM: [0, 100, 200, 200, 100, 0, 0],
+                lat: [35.87, 35.871, 35.872, 35.872, 35.871, 35.87, 35.87],
+                lon: [-78.80, -78.80, -78.80, -78.802, -78.802, -78.802, -78.80] },
+      ocsFloor: { originBeforeThresholdM: 61, angleDeg: 1.68, beforeThresholdM: [0, 61, 100, 200],
+                  lat: [35.87, 35.8706, 35.871, 35.872], lon: [-78.801, -78.801, -78.801, -78.801],
+                  heightMslM: [110, 110, 111, 114] },
+    };
+    const bundle = buildProcedureRenderBundle(lpvPackage, new Map([["05L", wOcs]]), {
       samplingStepNm: 0.5,
       enableDebugPrimitives: false,
     });
     const segmentBundle = bundle.branchBundles[0].segmentBundles[0];
-    const precisionSurfaces = bundle.branchBundles[0].protectionSurfaces.filter(
-      (surface) => surface.kind === "FINAL_PRECISION_DEBUG",
-    );
-
-    expect(precisionSurfaces.map((surface) => {
-      const suffix = surface.surfaceId.split(":").pop() ?? "";
-      return suffix.replace(/-/g, "_").toUpperCase();
-    })).toEqual([
-      "LPV_W",
-      "LPV_X",
-      "LPV_Y",
-    ]);
-    expect(precisionSurfaces.map((surface) => surface.surfaceId)).toEqual([
-      "segment:final:lpv-w",
-      "segment:final:lpv-x",
-      "segment:final:lpv-y",
-    ]);
+    // the branch's runway RW05L is the file's 05L: its W OCS is the masks' surface, drawn from the file
     expect(bundle.branchBundles[0].protectionSurfaces).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({
-          surfaceId: "segment:final:lpv-w",
-          kind: "FINAL_PRECISION_DEBUG",
-          status: "DEBUG_ESTIMATE",
-        }),
+        expect.objectContaining({ surfaceId: "segment:final:lpv-w", kind: "FINAL_W_OCS", status: "SOURCE_BACKED" }),
       ]),
     );
     expect(segmentBundle.finalSurfaceStatus).toMatchObject({
-      constructedSurfaceTypes: ["LNAV_FINAL_OEA", "LPV_W", "LPV_X", "LPV_Y"],
-      missingSurfaceTypes: [],
-      constructionStatus: "MODE_SPECIFIC_SURFACES_CONSTRUCTED",
+      constructedSurfaceTypes: ["LNAV_FINAL_OEA", "LPV_W"],
+      missingSurfaceTypes: ["LPV_X", "LPV_Y"],
     });
+    // an airport without the runway in its file: no W surface
+    const without = buildProcedureRenderBundle(lpvPackage, new Map(), { samplingStepNm: 0.5, enableDebugPrimitives: false });
+    expect(without.branchBundles[0].protectionSurfaces.filter((surface) => surface.kind === "FINAL_W_OCS")).toEqual([]);
   });
 
   it("reports RNP AR final templates as distinct missing geometry", () => {
@@ -828,7 +823,7 @@ describe("procedure render bundle", () => {
         },
       ],
     };
-    const bundle = buildProcedureRenderBundle(rnpArPackage, {
+    const bundle = buildProcedureRenderBundle(rnpArPackage, new Map(), {
       samplingStepNm: 0.5,
       enableDebugPrimitives: false,
     });
@@ -875,7 +870,7 @@ describe("procedure render bundle", () => {
         },
       ],
     });
-    const bundle = buildProcedureRenderBundle(pkg, {
+    const bundle = buildProcedureRenderBundle(pkg, new Map(), {
       samplingStepNm: 0.5,
       enableDebugPrimitives: false,
     });
@@ -901,7 +896,7 @@ describe("procedure render bundle", () => {
   });
 
   it("adds visual inter-segment turn junctions at adjacent segment joins", () => {
-    const bundle = buildProcedureRenderBundle(twoSegmentTurnPackage, {
+    const bundle = buildProcedureRenderBundle(twoSegmentTurnPackage, new Map(), {
       samplingStepNm: 0.5,
       enableDebugPrimitives: false,
     });
@@ -926,7 +921,7 @@ describe("procedure render bundle", () => {
 
   it("builds RF arc geometry from procedure-detail RF path metadata", () => {
     const pkg = normalizeProcedurePackage(rfDocument);
-    const bundle = buildProcedureRenderBundle(pkg, {
+    const bundle = buildProcedureRenderBundle(pkg, new Map(), {
       samplingStepNm: 0.5,
       enableDebugPrimitives: false,
     });
@@ -942,7 +937,7 @@ describe("procedure render bundle", () => {
 
   it("builds DF missed approach geometry from procedure-detail path metadata", () => {
     const pkg = normalizeProcedurePackage(missedDfDocument);
-    const bundle = buildProcedureRenderBundle(pkg, {
+    const bundle = buildProcedureRenderBundle(pkg, new Map(), {
       samplingStepNm: 0.5,
       enableDebugPrimitives: false,
     });
@@ -970,7 +965,7 @@ describe("procedure render bundle", () => {
 
   it("exports CA missed course guides through render bundles", () => {
     const pkg = normalizeProcedurePackage(missedCaDocument);
-    const bundle = buildProcedureRenderBundle(pkg, {
+    const bundle = buildProcedureRenderBundle(pkg, new Map(), {
       samplingStepNm: 0.5,
       enableDebugPrimitives: false,
     });
@@ -1036,7 +1031,7 @@ describe("procedure render bundle", () => {
 
   it("exports a CA-only estimated missed surface when a following DF leg is not constructible", () => {
     const pkg = normalizeProcedurePackage(missedCaDfDocument);
-    const bundle = buildProcedureRenderBundle(pkg, {
+    const bundle = buildProcedureRenderBundle(pkg, new Map(), {
       samplingStepNm: 0.5,
       enableDebugPrimitives: false,
     });
@@ -1122,7 +1117,7 @@ describe("procedure render bundle", () => {
 
   it("exports turning missed debug anchors through render bundles", () => {
     const pkg = normalizeProcedurePackage(missedTurningDocument);
-    const bundle = buildProcedureRenderBundle(pkg, {
+    const bundle = buildProcedureRenderBundle(pkg, new Map(), {
       samplingStepNm: 0.5,
       enableDebugPrimitives: false,
     });
@@ -1181,7 +1176,8 @@ describe("procedure render bundle", () => {
   it("loads procedure details through the package normalizer and render bundle builder", async () => {
     vi.mocked(fetchJson)
       .mockResolvedValueOnce(sampleIndex)
-      .mockResolvedValueOnce(sampleDocument);
+      .mockResolvedValueOnce(sampleDocument)
+      .mockRejectedValueOnce(NO_PROCEDURE_FILE);
 
     const data = await loadProcedureRenderBundleData("krdu", {
       samplingStepNm: 0.5,
@@ -1200,7 +1196,8 @@ describe("procedure render bundle", () => {
   it("reuses cached render bundle loads for the same airport and geometry context", async () => {
     vi.mocked(fetchJson)
       .mockResolvedValueOnce(sampleIndex)
-      .mockResolvedValueOnce(sampleDocument);
+      .mockResolvedValueOnce(sampleDocument)
+      .mockRejectedValueOnce(NO_PROCEDURE_FILE);
 
     const [first, second] = await Promise.all([
       loadProcedureRenderBundleData("krdu", {
@@ -1214,7 +1211,7 @@ describe("procedure render bundle", () => {
     ]);
 
     expect(first).toBe(second);
-    expect(fetchJson).toHaveBeenCalledTimes(2);
+    expect(fetchJson).toHaveBeenCalledTimes(3);                     // the index, the document, the procedure file
     expect(fetchJson).toHaveBeenCalledWith("/data/airports/KRDU/procedure-details/index.json");
     expect(fetchJson).toHaveBeenCalledWith(
       "/data/airports/KRDU/procedure-details/KRDU-R05LY-RW05L.json",

@@ -18,6 +18,8 @@ import {
   nearestBranch,
   readingRowAt,
   readingRowTimeS,
+  rowAtTime,
+  saidSpeedMps,
   sentenceColumnRuns,
   sentenceWordAt,
   trainingBandLabel,
@@ -154,13 +156,13 @@ export function readbackModel({ selection, reading, layers, cursorS, column, aut
 
   // a heading band's centre, on the branch of the judged track where the band begins
   const bandCentre = (band: TrainingHeadingBand) =>
-    nearestBranch(band.targetDeg, judgedTrack.trackPlotDeg[Math.min(band.firstRow, judgedTrack.trackPlotDeg.length - 1)]);
+    nearestBranch(band.targetDeg, judgedTrack.wordHeadingPlotDeg[Math.min(band.firstRow, judgedTrack.wordHeadingPlotDeg.length - 1)]);
 
   // ── each chart's y, over what it draws ──
   const yOf = (low: number, high: number) => (value: number) => PLOT_TOP + ((high - value) / (high - low)) * PLOT_H;
   const bands = envelopes === null || !layers.headingBands ? [] : envelopes.heading.filter(judged);
   const [hLow, hHigh] = extent([
-    ...observed.trackPlotDeg, ...(flown?.trackPlotDeg ?? []), ...(live?.track.trackPlotDeg ?? []),
+    ...observed.wordHeadingPlotDeg, ...(flown?.wordHeadingPlotDeg ?? []), ...(live?.track.wordHeadingPlotDeg ?? []),
     ...bands.flatMap((band) => [bandCentre(band) - band.toleranceDeg, bandCentre(band) + band.toleranceDeg]),
   ]);
   const tubes = envelopes === null || !layers.vertical ? [] : envelopes.altitude;
@@ -170,7 +172,7 @@ export function readbackModel({ selection, reading, layers, cursorS, column, aut
   ]);
   const spans = envelopes === null || !layers.vertical ? [] : envelopes.speed;
   const [sLow, sHigh] = extent([
-    ...observed.groundSpeedMps, ...(flown?.groundSpeedMps ?? []), ...(live?.track.groundSpeedMps ?? []),
+    ...observed.wordSpeedMps, ...(flown?.wordSpeedMps ?? []), ...(live?.track.wordSpeedMps ?? []),
     ...spans.flatMap((span) => [span.targetMps - span.toleranceMps, span.targetMps + span.toleranceMps]),
   ]);
 
@@ -179,7 +181,7 @@ export function readbackModel({ selection, reading, layers, cursorS, column, aut
     .filter((event) => event.correction && columns.includes(event.says.column))
     .map((event) => ({ event, atS: rowTimeS(event.row) }));
   /** The unspecified-speed runs: where the speed word leaves the speed to the pilot. */
-  const unspecifiedRuns = sentenceColumnRuns(reading, "speed").filter((run) => run.event.says.column === "speed" && run.event.says.speedMps === null);
+  const unspecifiedRuns = sentenceColumnRuns(reading, "speed").filter((run) => run.event.says.column === "speed" && saidSpeedMps(run.event.says) === null);
 
   return {
     selection, flight, vocabulary, candidates, layers, reading, cursorS, cursorRow, column, designated, stepS,
@@ -188,6 +190,11 @@ export function readbackModel({ selection, reading, layers, cursorS, column, aut
     width, plotW, endS, xTime, timeAtX, cursorX, envelopeTimeS, rowTimeS,
     px, py, planPoints, rows, indexAt, runwayLine, reach, bandCentre, bands, tubes, spans,
     yHeading: yOf(hLow, hHigh), yAltitude: yOf(aLow, aHigh), ySpeed: yOf(sLow, sHigh),
+    /** The words are in the air (heading, indicated airspeed) — an `air` set — or on the ground (track, ground speed). */
+    air: vocabulary.wordsFrame === "air",
+    /** An `air` set's wind where the observed aircraft is at the cursor, as a reader says it; null under `ground`. */
+    windAtCursor: observed.wind === null ? null : windText(observed.wind.eastMps[rowAtTime(observed.tS, cursorS)],
+      observed.wind.northMps[rowAtTime(observed.tS, cursorS)]),
     /** The word of ``name`` in force at the cursor, short. */
     label: (name: TrainingColumn) => {
       const run = sentenceWordAt(reading, name, cursorRow);
@@ -197,6 +204,13 @@ export function readbackModel({ selection, reading, layers, cursorS, column, aut
 }
 
 export type ReadbackModel = ReturnType<typeof readbackModel>;
+
+/** A wind (m/s towards east and north) as a reader says it: where it blows from, and how strong. */
+export function windText(eastMps: number, northMps: number): string {
+  const speed = Math.hypot(eastMps, northMps);
+  const fromDeg = ((Math.atan2(-eastMps, -northMps) * 180) / Math.PI + 360) % 360;
+  return `wind from ${fromDeg.toFixed(0).padStart(3, "0")}° at ${speed.toFixed(0)} m/s`;
+}
 
 const FRACTIONS = [0, 0.25, 0.5, 0.75, 1];
 

@@ -34,7 +34,7 @@ case "$STAGE" in
               --reversal-weight 0.019 --waste-weight 0.0077 --waste-margin 0.2 --waste-reference leader --waste-cap 1
               --late-weight 0 --failed-extra-draws 4 --kl-weight 0.001
               --shortfall-margin 0.2 --shortfall-weight 0.048 --replay-windows 800
-              --a-without-opposite --speed-mask separation "${SPEAK[@]}") ;;
+              --a-without-opposite "${SPEAK[@]}") ;;   # every mask group on: the default
   *) echo "the stage is C or D, not $STAGE" >&2; exit 2 ;;
 esac
 

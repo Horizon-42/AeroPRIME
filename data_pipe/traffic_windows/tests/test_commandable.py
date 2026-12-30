@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from labeller.read import TRACK_REFUSALS, VOCABULARY_REFUSALS
+from vocabulary.positions import POSITION_REFUSAL
 from vocabulary.grammar import BROKEN
 from flight_scenarios.scenario import NO_FLIGHT_MODEL, NO_TYPE
 from traffic_windows.commandable import IMPOSSIBLE_STEP, MAX_GROUND_SPEED_MPS, MAX_VERTICAL_RATE_MPS, impossible_step, not_commandable
@@ -30,7 +31,7 @@ def _flight(key: str = "KSJC:A_30L_aaaaaa_20260527T060000Z", typecode: str | Non
 def test_a_track_refusal_is_not_commandable_and_a_vocabulary_refusal_is():
     track, vocabulary, read = _flight("K:track"), _flight("K:vocabulary"), _flight("K:read")
     reasons = not_commandable([track, vocabulary, read], {"K:track": "no final straight-in line",
-                                                          "K:vocabulary": "altitude target on the wrong side"})
+                                                          "K:vocabulary": "altitude out of reach"})
     assert reasons == {"K:track": "no final straight-in line"}
 
 
@@ -70,13 +71,20 @@ def test_a_labeller_refusal_of_neither_the_track_nor_the_vocabulary_is_refused()
 
 
 def test_every_reason_the_labeller_refuses_with_is_the_tracks_or_the_vocabularys():
-    """The labeller's own refusals (its modules but the closed loop's, whose refusals are not labels), the sentence's
-    and the grammar's: each in exactly one of the two sets."""
+    """The labeller's own refusals (its modules but the closed loop's, whose refusals are not labels), the sentence's,
+    the words' frame's, the positions' and the grammar's: each in exactly one of the two sets."""
     lanes = Path(__file__).resolve().parents[3]
     sources = [p for p in (lanes / "data_pipe" / "labeller").glob("*.py") if p.name != "closed_loop.py"]
-    sources.append(lanes / "simulation" / "vocabulary" / "sentence.py")
+    sources += [lanes / "simulation" / "vocabulary" / name for name in ("sentence.py", "word_frame.py")]
     raised = {m for path in sources for m in re.findall(r'Refused\("([^"]+)"', path.read_text(encoding="utf-8"))}
+    # a reason chosen by a condition: `Refused("a" if ... else "b", ...)`
+    raised |= {m for path in sources
+               for m in re.findall(r'Refused\("[^"]+" if [^"]*? else "([^"]+)"', path.read_text(encoding="utf-8"))}
+    # `steps.step_words` refuses with the reason its caller gives
+    raised |= {m for path in sources for m in re.findall(r'step_words\([^"]*?\bwords,\s*"([^"]+)"',
+                                                         path.read_text(encoding="utf-8"))}
     raised |= {reason for reason, _ in BROKEN.values()}
+    raised.add(POSITION_REFUSAL)                   # `vocabulary.positions` raises its one reason by name
     assert not TRACK_REFUSALS & VOCABULARY_REFUSALS
     assert raised == TRACK_REFUSALS | VOCABULARY_REFUSALS
 

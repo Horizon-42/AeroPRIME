@@ -26,13 +26,12 @@ THRUST_TIME_CONSTANT_S, BANK_TIME_CONSTANT_S, LOAD_TIME_CONSTANT_S = 1.5, 2.0, 0
 MIN_THRUST_FRACTION = -0.2
 MAX_THRUST_FRACTION = 1.0
 
-#: The bank command's bound, ±45°: the optimizer's command box, the executor's, and the flyability grader's bank limit
-#: (`simulation/dynamics/flyability.Envelope`).
+#: The bank command's bound, ±45°: the optimizer's command box and the executor's (`executor.inverse`). Not a
+#: flyability limit: what a flown track is judged flyable against is `evaluation.flyability` (architecture review 1.9).
 MAX_BANK_RAD = math.pi / 4.0
 
 #: The commanded load factor's band, g: the optimizer's command box (the user's decision of 2026-11-03: the executor's)
-#: and the flyability grader's (`simulation/dynamics/flyability.Envelope`) — this project's working numbers, not
-#: certified limits.
+#: — this project's working numbers, not certified limits, and not the flyability judgement (`evaluation.flyability`).
 LOAD_FACTOR_BAND = (0.5, 2.0)
 
 #: p, deg/s: the largest rate the ACTUAL bank is rolled at (executor design §4.4, D2: the user's decision of 2026-10-11,

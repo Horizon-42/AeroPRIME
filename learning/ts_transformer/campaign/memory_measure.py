@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Callable, Sequence
 import numpy as np
 import torch
 
-from ts_transformer.post.branches import samples
+from ts_transformer.post.branches import EasyWindows, samples, samples_apart
 from ts_transformer.campaign.round_pass import piece_packing
 from ts_transformer.post.loss import PassStart, PieceMemory, Samples, piece_step, update_step
 from ts_transformer.prior.batch import collate
@@ -109,7 +109,8 @@ def fitted(points: Sequence[tuple[int, int, int]]) -> dict[str, Any]:
 
 def pass_memory(model: Any, context: Context, directory: Path, settings: Settings, counts: Sequence[int],
                 saved: Callable[[dict[str, Any]], None] = lambda part: None, *, windows_per_piece: int = 1,
-                piece_gib: float | None = None, data_term: bool = True) -> dict[str, Any]:
+                piece_gib: float | None = None, data_term: bool = True, tied: tuple[float, float, float, bool],
+                easy: EasyWindows | None = None) -> dict[str, Any]:
     """The measure of the module docstring: for each k of ``counts`` (ascending), one update's forward and backward on
     k groups written in ``directory``, in memory pieces of a group each (of window samples, of ``windows_per_piece``
     windows each, `Samples.pieces`) as the campaign runs it (`update_step`): its peak is its largest piece's (a piece
@@ -128,7 +129,11 @@ def pass_memory(model: Any, context: Context, directory: Path, settings: Setting
     measured but never formed; the first update's time includes the process's first backward. With ``piece_gib`` the
     pieces' memory is fitted first on the groups held (`piece_memory_fit`, recorded as ``piece_memory``) and each
     group's pieces packed within ``piece_gib`` GiB by it (`Samples.packed`), as the campaign's pass packs them.
-    ``data_term`` False: the updates without the data term (stage D's pass, `round_pass.pass_parts`)."""
+    ``data_term`` False: the updates without the data term (stage D's pass, `round_pass.pass_parts`). ``tied``: the pass's
+    weights of a group whose rewards are all the same (reversals, waste, shortfall) and stage C's shortfall row by row
+    (D325): `post.branches.samples`' arguments after the scale, so that such a group written gives its samples as in
+    the pass; ``easy`` likewise (stage C's `Settings.easy`, `post.branches.samples_apart`'s ``easy``; not with
+    ``piece_gib``)."""
     device = context.device
     wanted = max(counts)
     longest: list[Any] = []
@@ -163,12 +168,14 @@ def pass_memory(model: Any, context: Context, directory: Path, settings: Setting
                            "largest_traffic": max([0] + [n for _, n in sizes]), "updates": {}, "piece_memory": None}
 
     def cut(group: Any) -> list[Samples]:                                    # the campaign's pieces (`update_pairs`)
-        one = samples([group], device)
-        return one.pieces(windows_per_piece) if piece_gib is None else one.packed(*packing)
+        if piece_gib is None:
+            return [piece for part in samples_apart([group], device, 1.0, *tied, easy=easy)
+                    for piece in part.pieces(windows_per_piece)]
+        return samples([group], device, 1.0, *tied).packed(*packing)
 
     if piece_gib is not None:                     # the pieces' memory fitted first on every group held, then packed
         kept = {id(g): g for g in [*longest, widest, densest] if g is not None}.values()
-        held = [one for one in (samples([g], device) for g in kept) if one.traffic.windows is not None]
+        held = [one for one in (samples([g], device, 1.0, *tied) for g in kept) if one.traffic.windows is not None]
         out["piece_memory"] = piece_memory_fit(model, start, context.base, held, device)
         packing = piece_packing(out["piece_memory"], piece_gib)
         held = None

@@ -18,7 +18,7 @@ observed flight from the same row as its reference, ADE / FDE against it), their
 chooses its own runway, so a sentence may cross another one (a parallel, mostly) and fail there however it flew. Each
 recorded sentence that crossed another runway than the observed flight's (an approach crossing: landed or
 landing_failed) is graded again on the runway it crossed (``landed_runway/sample_<k>/<ICAO>``: its evaluation record with
-``source.runway`` that runway and its target that runway's threshold, `judge.landing.threshold_target`; its states read
+``source.runway`` that runway and its target that runway's threshold, `landing_judge.threshold_target`; its states read
 from the original states file; no reference). The viewer draws a sentence passing there in its own colour
 (``otherRunway``, the comparison builder's ``--landed-runway-report``).
 
@@ -48,8 +48,8 @@ from typing import Any, Sequence
 import numpy as np
 import torch
 
-from judge.landing import TIMEOUT
-from labeller.closed_loop import open_closed_loop
+from landing_judge import TIMEOUT
+from ts_transformer.autopilot.closed_loop import open_closed_loop
 from labeller.faults import faulty_flights
 from traffic_scene.grid import interval_rows
 from traffic_windows.motion import NO_MOVE
@@ -66,8 +66,10 @@ from ts_transformer.prior import training_files as files
 from ts_transformer.prior.checkpoint import holds_written_claim, written_claim
 from ts_transformer.prior.selection import SIDES, side
 from io_utils import utc_now, write_json_atomic
-from ts_transformer.repo_layout import REPO_ROOT, git_state, repo_relative, this_checkout
+from ts_transformer.repo_layout import git_state, repo_relative, this_checkout
 from vocabulary.airport import AirportGeometry
+from vocabulary.masks.contracts import readout_contract
+from data_roots import repo_path
 
 #: v3 (2026-11-15): only the sentences of the flights inside the selection, the others counted. v2 (2026-11-14): written
 #: from a `ts-prior-free-generation-v6` readout, the landed-runway grading inside (v1 was the instruction-v3 runner
@@ -104,7 +106,7 @@ def fly_and_record(start: Start, items: Sequence[Stored], sentences: dict[int, A
     by_index = {s.index: s for s in items}
     every = interval_rows(start.interval_s, start.words.spec.step_s)
     first = start_row(start.interval_s)
-    flown = step_words(loop, [by_index[i].words for i in order])
+    flown = step_words(loop, [by_index[i].words for i in order], [by_index[i].positions for i in order])
     ended = np.ceil((loop.executor.done_cycle.cpu().numpy() + 1) / loop.row_cycles).astype(int)
     executed, inputs = loop.executor.flown(), loop.executor.inputs
     records, metrics, rows = [], [], {}
@@ -191,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device", default="cpu", help="the executor's device when the sentences are flown again")
     parser.add_argument("--smoke", action="store_true", help="SMOKE: allowed from a tree with changes; recorded")
     args = parser.parse_args(argv)
-    readout_dir, out = (p if p.is_absolute() else REPO_ROOT / p for p in (args.readout, args.out))
+    readout_dir, out = (repo_path(p) for p in (args.readout, args.out))
     if out.exists():
         parser.error(f"{out} exists; records are written once, into a new directory")
     git = git_state()
@@ -257,8 +259,7 @@ def main(argv: list[str] | None = None) -> int:
         "readout": {"directory": repo_relative(readout_dir), "schema": readout["schema"], "split": split,
                     "prior": repo_relative(prior_dir), "checkpoint_sha256": readout["checkpoint_sha256"],
                     "row_interval_s": interval, "samples": readout["samples"], "per_airport": readout["per_airport"],
-                    "seed": readout["seed"], "procedure_masks": readout["procedure_masks"],
-                    "procedure_rules": readout["procedure_rules"], "airports": airports,
+                    "seed": readout["seed"], "mask_contract": readout_contract(readout).name, "airports": airports,
                     "selection": readout["selection"]},
         "executor": {"directory": repo_relative(executor), "sha256": opened["sha256"]},
         "predictor": PREDICTOR, "horizon": HORIZON, "reference": REFERENCE,

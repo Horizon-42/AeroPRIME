@@ -1,19 +1,12 @@
 """End-to-end build wiring: manifest arrival + aircraft -> FlightScenario."""
 
-import json
 import math
-from pathlib import Path
 
 import pytest
 
 from aircraft.aircraft_sets import A320
 from aircraft.performance_index import PERFORMANCE_INDEX_SCHEMA, performance_index_identity
-from flight_scenarios.__main__ import (
-    airport_for_manifest,
-    discover_arrival_manifests,
-    scenario_output_name,
-)
-from flight_scenarios.build import NoAircraftDynamics, build_scenario, build_scenarios_from_arrivals
+from flight_scenarios.build import NoAircraftDynamics, build_scenario
 
 # A minimal model-ready arrival record.
 # icao24 3949ea is a real Air France transponder address -> resolves to B772 via OpenAP.
@@ -145,30 +138,6 @@ def test_build_scenario_raises_when_unresolvable_and_no_fallback():
         build_scenario(flight)
 
 
-def test_the_batch_layer_drops_and_names_a_flight_without_dynamics(monkeypatch):
-    import flight_scenarios.dataset as dataset
-
-    flights = [FLIGHT, {**FLIGHT, "id": "PC1", "type": "PC12", "icao24": None}]
-    report = dataset.SelectionReport(
-        airport="KRDU", target="track-end", max_per_runway=None, available=2, selected=2,
-        per_runway={"05L": dataset.RunwaySelection(available=2, selected=2)},
-    )
-    monkeypatch.setattr(dataset, "select_flight_keys", lambda *a, **k: (["x", "y"], report, "KRDU"))
-    monkeypatch.setattr(dataset, "load_model_arrivals_subset", lambda *a, **k: flights)
-
-    scenarios, selection = dataset.build_scenario_dataset("unused", target="track-end")
-
-    assert [s.aircraft.code for s in scenarios] == ["B772"]
-    assert selection.selected == 1 and selection.per_runway["05L"].selected == 1
-    (dropped,) = selection.excluded_no_dynamics
-    assert dropped["typecode"] == "PC12" and "propeller" in dropped["reason"]
-    payload = selection.to_dict()
-    assert payload["schema_version"] == "flight-scenarios-selection-v2"
-    assert payload["performance_index"] == performance_index_identity()
-    assert payload["per_runway"]["05L"]["excluded_no_dynamics"] == 1
-    assert "1 dropped: no aircraft dynamics" in selection.summary_line()
-
-
 def test_build_scenario_rejects_mutually_exclusive_targets_before_processing():
     with pytest.raises(ValueError, match="mutually exclusive"):
         build_scenario(
@@ -176,12 +145,6 @@ def test_build_scenario_rejects_mutually_exclusive_targets_before_processing():
             target_from_threshold=True,
             target_from_fitted_adsb=True,
         )
-
-
-def test_build_scenarios_from_list_resolves_each_flight():
-    scens = build_scenarios_from_arrivals([FLIGHT, FLIGHT])
-    assert len(scens) == 2
-    assert all(s.aircraft.code == "B772" for s in scens)
 
 
 def test_build_scenario_target_from_threshold():
@@ -206,46 +169,7 @@ def test_a_threshold_target_that_cannot_be_built_is_refused_not_the_track_end():
         build_scenario({**no_tch, "arr_airport": "KRDU"}, target_from_threshold=True)
 
 
-# ── CLI discovery (one manifest per airport) ─────────────────────────────────
-
-def _make_manifest_tree(root: Path) -> None:
-    for code in ("KRDU", "KMSY"):
-        directory = root / code / "arrivals"
-        directory.mkdir(parents=True)
-        (directory / "manifest.json").write_text(
-            json.dumps({"schema_version": "harvest-arrivals-v1", "airport": code}),
-            encoding="utf-8",
-        )
-
-
-def test_discover_arrival_manifests_single_input(tmp_path):
-    _make_manifest_tree(tmp_path)
-    manifest = tmp_path / "KRDU" / "arrivals" / "manifest.json"
-    assert discover_arrival_manifests(input_path=manifest) == [manifest]
-    assert airport_for_manifest(manifest) == "KRDU"
-
-
-def test_discover_arrival_manifest_for_one_airport(tmp_path):
-    _make_manifest_tree(tmp_path)
-    found = discover_arrival_manifests(airport="krdu", harvest_root=tmp_path)
-    assert found == [tmp_path / "KRDU" / "arrivals" / "manifest.json"]
-
-
-def test_discover_arrival_manifests_for_all_airports(tmp_path):
-    _make_manifest_tree(tmp_path)
-    found = discover_arrival_manifests(harvest_root=tmp_path)
-    assert found == [
-        tmp_path / "KMSY" / "arrivals" / "manifest.json",
-        tmp_path / "KRDU" / "arrivals" / "manifest.json",
-    ]
-
-
-def test_scenario_output_name_distinguishes_target_mode():
-    assert scenario_output_name("KRDU", threshold=False) == "KRDU_arrivals_scenarios.json"
-    assert scenario_output_name(
-        "KRDU", threshold=False, fitted_adsb=True
-    ) == "KRDU_arrivals_fitted_adsb_scenarios.json"
-    assert scenario_output_name("KRDU", threshold=True) == "KRDU_arrivals_threshold_scenarios.json"
+# ── Airframe resolution ─────────────────────────────────
 
 
 def test_resolve_airframe_names_the_type_even_when_openap_has_no_dynamics(monkeypatch):

@@ -1,11 +1,11 @@
 """Multi-aircraft batches in the shared traffic windows (multi-aircraft design §5.4, §5.6, §9).
 
-    python optimization/traffic_optimization.py windows \
+    ./py -m optimization.traffic_optimization windows \
         --windows <stage D campaign>/round_0/round.json --instructions <the campaign's instruction artefact> \
         --split train --interval-s 4 --per-group 2 --seed 11 --airports KSJC --output-dir <scratch> --jobs 2
-    python optimization/traffic_optimization.py fixed --joint \
+    ./py -m optimization.traffic_optimization fixed --joint \
         --fixed-windows <a fixed set of the train, select or val days>/real.json --output-dir <new> --jobs 3
-    OMP_NUM_THREADS=1 nice -n 19 python optimization/traffic_optimization.py read \
+    OMP_NUM_THREADS=1 nice -n 19 ./py -m optimization.traffic_optimization read \
         --windows <a fixed set of the val days> --list real \
         --recipe docs/paper_materials/results/optimizer/recipe_traffic_windows_it1000.json --out <new> --jobs 3
 
@@ -29,12 +29,12 @@ own start, the recorded traffic the window's scene; the split is read once, in t
 
 Each scenario is built as the constrained batch builds it (runway-threshold target, shortest IAF). Every solved one
 gets the usual ``*_states.json`` + ``*_eval.json`` (the record of its last successful solve, so ``evaluation`` grades
-it unchanged) and a ``*_traffic.json`` sidecar (``traffic.loop.TRAFFIC_RECORD_SCHEMA``); each worker gets only the
+it unchanged) and a ``*_traffic.json`` sidecar (``traffic.TRAFFIC_RECORD_SCHEMA``); each worker gets only the
 aircraft that can share its window.
 
 M1 (a seeded sample of an airport's arrivals, each flown alone in the recorded traffic) and M2 (every arrival landing
 inside a block, scheduled and flown in slot order) are archived (the thesis repository,
-architecture plan step 4.5a); their records on disk are still read (`traffic.readout`).
+architecture plan step 4.5a); their readouts were deleted 2026-11-20 (architecture review §5).
 """
 
 from __future__ import annotations
@@ -57,37 +57,38 @@ if str(_REPO_ROOT) not in sys.path:
 import import_roots  # noqa: E402
 
 import_roots.install()
-_OPT_DIR = Path(__file__).resolve().parent
-if str(_OPT_DIR) not in sys.path:
-    sys.path.insert(0, str(_OPT_DIR))
 
 from flight_scenarios import FlightScenario  # noqa: E402
-from collocation.optimizer import DEFAULT_N_SEGMENTS, DEFAULT_N_SEG_PER_PHASE  # noqa: E402
-from optimization_run_config import DEFAULT_MAX_DURATION_S, DEFAULT_ROLLOUT_DT_S, build_optimization_config  # noqa: E402
-from scenario_batch import (  # noqa: E402
+from optimization.collocation.optimizer import DEFAULT_N_SEGMENTS, DEFAULT_N_SEG_PER_PHASE  # noqa: E402
+from optimization.optimization_run_config import DEFAULT_MAX_DURATION_S, DEFAULT_ROLLOUT_DT_S, build_optimization_config  # noqa: E402
+from optimization.scenario_batch import (  # noqa: E402
     _clear_stale_records,
     limit_solver_threads,
     resolve_jobs,
     write_failed_record,
     write_solved_record,
 )
-from scenario_solve import DEFAULT_FITTING, DEFAULT_MAX_ITERATIONS, DEFAULT_PROCEDURE_ROOT  # noqa: E402
-from traffic import WINDOWS_JOINT_MODE, WINDOWS_SEQ_MODE  # noqa: E402
-from traffic.block import BLOCK_RECORD_SCHEMA, fly_block, judge_block, no_phase, no_progress  # noqa: E402
-from traffic.joint import members_of, repair_jointly  # noqa: E402
-from traffic.layer_window import optimizer_window, runway_targets  # noqa: E402
-from traffic.loop import LoopSettings, failed_sidecar  # noqa: E402
-from traffic.readout import fixed_readout  # noqa: E402
-from traffic.scene import Traffic  # noqa: E402
+from optimization.scenario_solve import DEFAULT_FITTING, DEFAULT_MAX_ITERATIONS, DEFAULT_PROCEDURE_ROOT  # noqa: E402
+from optimization.traffic import WINDOWS_JOINT_MODE, WINDOWS_SEQ_MODE  # noqa: E402
+from optimization.traffic import BLOCK_RECORD_SCHEMA  # noqa: E402
+from optimization.traffic.block import fly_block, judge_block, no_phase, no_progress  # noqa: E402
+from optimization.traffic.joint import members_of, repair_jointly  # noqa: E402
+from optimization.traffic.layer_window import optimizer_window, runway_targets  # noqa: E402
+from optimization.traffic.loop import LoopSettings, failed_sidecar  # noqa: E402
+from optimization.traffic.readout import fixed_readout  # noqa: E402
+from optimization.traffic.scene import Traffic  # noqa: E402
 from traffic_windows.fixed_sets import SplitWindows, rebuilt, rebuilt_as_drawn, split_windows  # noqa: E402
 from traffic_windows.kind_names import REAL  # noqa: E402
 from traffic_windows.record import WindowRecord, read_fixed_windows, read_round_windows  # noqa: E402
-from traffic.test_read import LISTS, TEST_READ_SCHEMA, checked_set, read_recipe, reader  # noqa: E402
+from traffic_windows.traffic_levels import (ARRIVALS, ARRIVALS_ONLY, JUDGE_HELP, JUDGES_ABOVE_ARRIVALS, LEVELS,  # noqa: E402
+                                            RecordedTraffic, set_traffic)
+from traffic_windows.traffic_levels import FIELD as RECORDED_TRAFFIC  # noqa: E402
+from optimization.traffic.test_read import LISTS, TEST_READ_SCHEMA, checked_set, read_recipe, reader  # noqa: E402
 from labeller.test_reads import claim_test_read, spend_test_read  # noqa: E402
-from data_roots import git_state, repo_relative, this_checkout  # noqa: E402
+from data_roots import git_state, repo_path, repo_relative, this_checkout  # noqa: E402
 from io_utils import utc_now, write_json_atomic  # noqa: E402
 
-TRAFFIC_SUFFIX = "_traffic.json"
+from optimization.traffic import TRAFFIC_SUFFIX  # noqa: E402
 #: A window's commanded aircraft that stayed records for want of a flight model: none since the windows come from the
 #: window layer (rule 1 admits only a flight with one; a build that fails is refused by name, `traffic.layer_window`).
 #: Written so that the readout (`traffic.readout.block_counts`) reads every run's blocks alike.
@@ -221,11 +222,14 @@ def sample_windows(records: list[WindowRecord], *, per_group: int, seed: int) ->
     return sorted(taken, key=lambda r: (r.airport, r.span_s, r.row0_s))
 
 
-def layer_split(instructions: Path, split: str, interval_s: float, procedure_root: str | Path
-                ) -> tuple[SplitWindows, dict[str, dict[str, dict]]]:
+def layer_split(instructions: Path, split: str, interval_s: float, procedure_root: str | Path,
+                traffic: RecordedTraffic = ARRIVALS_ONLY) -> tuple[SplitWindows, dict[str, dict[str, dict]]]:
     """The split ``split`` of the instruction artefact ``instructions`` as the window layer rebuilds its windows
-    (`traffic_windows.fixed_sets.split_windows`), and each airport's runway targets (`traffic.layer_window`)."""
-    split_of, _anchors, _spec, geometries = split_windows(instructions, split, interval_s, Path(procedure_root))
+    (`traffic_windows.fixed_sets.split_windows`), with the kinds of recorded aircraft ``traffic`` (a fixed set's level,
+    `traffic_levels.set_traffic`; design `recorded_traffic_kinds.md` S7: a departure or other track is traffic, no
+    landing slot), and each airport's runway targets (`traffic.layer_window`)."""
+    split_of, _anchors, _spec, geometries = split_windows(instructions, split, interval_s, Path(procedure_root),
+                                                          traffic)
     return split_of, {code: runway_targets(geometry) for code, geometry in geometries.items()}
 
 
@@ -238,7 +242,8 @@ def _run_windows(args, settings: LoopSettings, config: dict[str, Any]) -> None:
     if args.spans_s:
         records = [r for r in records if r.span_s in args.spans_s]
     sample = sample_windows(records, per_group=args.per_group, seed=args.seed)
-    split, targets = layer_split(args.instructions, args.split, args.interval_s, args.procedure_root)
+    traffic = RecordedTraffic.of(config["traffic"]["selection"][RECORDED_TRAFFIC])
+    split, targets = layer_split(args.instructions, args.split, args.interval_s, args.procedure_root, traffic)
     out.mkdir(parents=True, exist_ok=True)
     (out / "summary.json").unlink(missing_ok=True)              # written last: never a stale one beside new records
     _clear_stale_records(out, sidecar_suffix=TRAFFIC_SUFFIX)
@@ -325,7 +330,7 @@ def _run_fixed(args, settings: LoopSettings, config: dict[str, Any], header: dic
         if not instructions.is_dir():
             raise SystemExit(f"the set's instruction artefact {instructions} is not here: the windows are rebuilt on it")
         split, targets = layer_split(instructions, header["split"], float(header["row_interval_s"]),
-                                     args.procedure_root)
+                                     args.procedure_root, set_traffic(header))
         params = worker_params(procedure_root=args.procedure_root, settings=settings, max_duration=args.max_duration,
                                rollout_dt_s=args.rollout_dt, max_iterations=args.max_iterations, joint=args.joint)
         windows: dict[int, Any] = {}
@@ -369,7 +374,7 @@ def _run_read(args) -> None:
     a read of the test days (``--test``) claimed in the test artefact's ledger (`labeller.test_reads`), every window
     flown as the fixed mode flies it into ``<out>/run``, the claim spent once the readout is written. A stopped read is
     resumed by the same command (``--jobs`` may differ); another recipe or list in the same directory is refused."""
-    directory, recipe_path, out = (p if p.is_absolute() else _REPO_ROOT / p for p in (args.windows, args.recipe, args.out))
+    directory, recipe_path, out = (repo_path(p) for p in (args.windows, args.recipe, args.out))
     recipe = read_recipe(recipe_path)
     windows, header = checked_set(directory, args.list, test=args.test)
     git = git_state()
@@ -434,6 +439,12 @@ def main() -> None:
     windows.add_argument("--split", required=True, choices=("train", "select", "val"),
                          help="the split the windows were drawn from (the layer rebuilds them on it)")
     windows.add_argument("--interval-s", type=float, required=True, help="the windows' row interval Δ (stage D: 4)")
+    windows.add_argument("--recorded-traffic", choices=LEVELS, default=ARRIVALS,
+                         help="the kinds of recorded aircraft of the round's campaign (traffic_windows.traffic_levels; "
+                              "default arrivals, every campaign's before it)")
+    windows.add_argument("--recorded-traffic-artefact", type=Path,
+                         help="above arrivals: the recorded-traffic artefact of --instructions (C41)")
+    windows.add_argument("--judge-contract", choices=JUDGES_ABOVE_ARRIVALS, help=JUDGE_HELP)
     windows.add_argument("--per-group", type=int, required=True, help="windows of each airport and span (a sample)")
     windows.add_argument("--seed", type=int, required=True)
     windows.add_argument("--airports", nargs="*", default=[], help="only these airports (default: every one)")
@@ -480,9 +491,11 @@ def main() -> None:
                             max_rounds=args.max_rounds)
     config = run_optimization_config(max_duration_s=args.max_duration, rollout_dt_s=args.rollout_dt,
                                      max_iterations=args.max_iterations)
+    traffic = RecordedTraffic(args.recorded_traffic, None if args.recorded_traffic_artefact is None
+                              else repo_relative(args.recorded_traffic_artefact.resolve()), args.judge_contract)
     config["traffic"] = windows_traffic_config(settings, args.windows, args.split, args.interval_s, {
         "instructions": str(args.instructions), "per_group": args.per_group, "seed": args.seed,
-        "airports": args.airports, "spans_s": args.spans_s},
+        "airports": args.airports, "spans_s": args.spans_s, RECORDED_TRAFFIC: traffic.record()},
         joint=args.joint)
     _run_windows(args, settings, config)
 

@@ -19,10 +19,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Sequence
 
+import numpy as np
 import torch
 
 from aerodynamic_model.torch_dynamics import STATE_NAMES
 from vocabulary.airport import AirportGeometry
+from vocabulary.terrain import CELL_M
 
 LAT, LON, ALT, SPEED, PSI, GAMMA, MASS = (STATE_NAMES.index(name) for name in
                                           ("lat_deg", "lon_deg", "alt_m", "V", "psi", "gamma", "mass_kg"))
@@ -38,15 +40,28 @@ class AirportCharts:
     lon0_deg: torch.Tensor          # [B]
     m_per_deg_lon: torch.Tensor     # [B]
     elevation_m: torch.Tensor       # [B], E (MSL m)
+    #: [B] each flight's airport's ground (`ground_of`), one object per airport, shared by its flights
+    grounds: tuple
 
     @classmethod
     def of(cls, geometries: Sequence[AirportGeometry], *, dtype: torch.dtype, device: torch.device) -> AirportCharts:
         def column(values: list[float]) -> torch.Tensor:
             return torch.tensor(values, dtype=dtype, device=device)
+        grounds = {code: ground_of(g) for code, g in {g.code: g for g in geometries}.items()}
         return cls(lat0_deg=column([g.frame.lat0 for g in geometries]),
                    lon0_deg=column([g.frame.lon0 for g in geometries]),
                    m_per_deg_lon=column([g.frame.m_per_deg_lon for g in geometries]),
-                   elevation_m=column([g.elevation_m for g in geometries]))
+                   elevation_m=column([g.elevation_m for g in geometries]),
+                   grounds=tuple(grounds[g.code] for g in geometries))
+
+
+def ground_of(geometry: AirportGeometry) -> "cpp.Ground":
+    """The airport's ground the executor's terrain contact reads (`ends.terrain_contact`): its terrain grid's
+    ``top_msl`` layer (`vocabulary.terrain`; refused by name where the geometry holds no grid)."""
+    from executor import _executor_cpp as cpp
+
+    grid = geometry.require_terrain()
+    return cpp.Ground(np.ascontiguousarray(grid.top_msl), grid.origin_e_m, grid.origin_n_m, CELL_M)
 
 
 @dataclass(frozen=True)

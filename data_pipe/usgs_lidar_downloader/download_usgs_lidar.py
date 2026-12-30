@@ -31,13 +31,17 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+from usgs_tnm.client import (
+    TNM_PRODUCTS_URL, Airport, bbox_center, http_json, load_airports, normalize_codes, safe_path_component,
+)
 
-TNM_PRODUCTS_URL = "https://tnmaccess.nationalmap.gov/api/v1/products"
+USER_AGENT = "usgs-lidar-downloader/1.0"
+
 
 DEM_DATASETS: dict[str, dict[str, str]] = {
     "1m": {
@@ -98,18 +102,9 @@ DEFAULT_DSM_TARGET_CRS = "auto-utm"
 DEFAULT_PDAL = "pdal"
 
 DATE_RE = re.compile(r"(\d{4})")
-SAFE_COMPONENT_RE = re.compile(r"[^0-9A-Za-z._-]+")
 STANDARD_DEM_TILE_RE = re.compile(r"\b(?P<zone>\d{1,2})\s+(?P<tile>x\d+y\d+)\b", re.I)
 S1M_TILE_RE = re.compile(r"\b(?P<tile>[ns]\d{4}[ew]\d{4})\b", re.I)
 USGS_PREFIX_RE = re.compile(r"^(USGS_(?:1M|LPC)_|USGS_)", re.I)
-
-
-@dataclass(frozen=True)
-class Airport:
-    code: str
-    name: str
-    latitude: float
-    longitude: float
 
 
 @dataclass(frozen=True)
@@ -286,69 +281,6 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def normalize_codes(raw_codes: Iterable[str]) -> list[str]:
-    codes: list[str] = []
-    seen: set[str] = set()
-    for item in raw_codes:
-        for part in item.split(","):
-            code = part.strip().upper()
-            if code and code not in seen:
-                codes.append(code)
-                seen.add(code)
-    return codes
-
-
-def load_airports(csv_path: Path, codes: list[str]) -> list[Airport]:
-    if not codes:
-        return []
-    if not csv_path.exists():
-        raise ValueError(f"Airport CSV not found: {csv_path}")
-
-    wanted = set(codes)
-    matched: dict[str, Airport] = {}
-    with csv_path.open("r", encoding="utf-8", newline="") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            aliases = {
-                (row.get("ident") or "").upper(),
-                (row.get("icao_code") or "").upper(),
-                (row.get("gps_code") or "").upper(),
-                (row.get("local_code") or "").upper(),
-                (row.get("iata_code") or "").upper(),
-            }
-            hits = wanted.intersection(alias for alias in aliases if alias)
-            if not hits:
-                continue
-
-            lat = row.get("latitude_deg")
-            lon = row.get("longitude_deg")
-            if not lat or not lon:
-                continue
-
-            airport = Airport(
-                code=(row.get("ident") or next(iter(hits))).upper(),
-                name=row.get("name") or "",
-                latitude=float(lat),
-                longitude=float(lon),
-            )
-            for hit in hits:
-                matched[hit] = airport
-
-    missing = [code for code in codes if code not in matched]
-    if missing:
-        raise ValueError(f"Airport code(s) not found in {csv_path}: {', '.join(missing)}")
-
-    airports: list[Airport] = []
-    seen_airports: set[str] = set()
-    for code in codes:
-        airport = matched[code]
-        key = f"{airport.code}:{airport.latitude}:{airport.longitude}"
-        if key not in seen_airports:
-            airports.append(airport)
-            seen_airports.add(key)
-    return airports
-
-
 def airport_bbox(airport: Airport, radius_km: float) -> list[float]:
     if radius_km <= 0:
         raise ValueError("--airport-radius-km must be greater than zero")
@@ -362,16 +294,6 @@ def airport_bbox(airport: Airport, radius_km: float) -> list[float]:
         airport.longitude + lon_delta,
         airport.latitude + lat_delta,
     ]
-
-
-def bbox_center(bbox: list[float]) -> tuple[float, float]:
-    return ((bbox[1] + bbox[3]) / 2, (bbox[0] + bbox[2]) / 2)
-
-
-def safe_path_component(value: str) -> str:
-    cleaned = SAFE_COMPONENT_RE.sub("_", value.strip())
-    cleaned = cleaned.strip("._-")
-    return cleaned or "unknown"
 
 
 def build_query_contexts(args: argparse.Namespace) -> list[QueryContext]:
@@ -414,16 +336,6 @@ def selected_specs(args: argparse.Namespace) -> list[tuple[str, str, dict[str, s
     return specs
 
 
-def tnm_payload_error(data: dict[str, Any]) -> str:
-    if data.get("error"):
-        return str(data["error"])
-    if data.get("errors"):
-        return str(data["errors"])
-    if data.get("message") and "items" not in data and "total" not in data:
-        return str(data["message"])
-    return ""
-
-
 def split_bbox(bbox: list[float]) -> list[list[float]]:
     min_lon, min_lat, max_lon, max_lat = bbox
     mid_lon = (min_lon + max_lon) / 2
@@ -434,58 +346,6 @@ def split_bbox(bbox: list[float]) -> list[list[float]]:
         [min_lon, mid_lat, mid_lon, max_lat],
         [mid_lon, mid_lat, max_lon, max_lat],
     ]
-
-
-def http_json(
-    url: str,
-    params: dict[str, Any],
-    timeout: int,
-    retries: int = DEFAULT_QUERY_RETRIES,
-) -> dict[str, Any]:
-    query = urlencode({k: v for k, v in params.items() if v is not None})
-    req = Request(f"{url}?{query}", method="GET")
-    req.add_header("Accept", "application/json")
-    req.add_header("User-Agent", "usgs-lidar-downloader/1.0")
-
-    last_error = ""
-    data: dict[str, Any] | None = None
-    for attempt in range(1, max(1, retries) + 1):
-        try:
-            with urlopen(req, timeout=timeout) as resp:
-                body = resp.read().decode("utf-8")
-            try:
-                data = json.loads(body)
-            except json.JSONDecodeError as exc:
-                detail = body[:500].replace("\n", " ")
-                last_error = f"TNM returned invalid JSON: {detail}"
-                if attempt >= retries:
-                    raise RuntimeError(last_error) from exc
-            else:
-                payload_error = tnm_payload_error(data)
-                if payload_error:
-                    last_error = f"TNM error: {payload_error}"
-                    data = None
-                    if attempt >= retries:
-                        raise RuntimeError(last_error)
-                else:
-                    break
-        except HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:500]
-            last_error = f"TNM HTTP {exc.code}: {detail}"
-            if exc.code not in {429, 500, 502, 503, 504} or attempt >= retries:
-                raise RuntimeError(last_error) from exc
-        except URLError as exc:
-            last_error = f"TNM network error: {exc}"
-            if attempt >= retries:
-                raise RuntimeError(last_error) from exc
-        time.sleep(min(2**attempt, 10))
-    else:
-        raise RuntimeError(last_error or "TNM request failed")
-
-    if data is None:
-        raise RuntimeError(last_error or "TNM request failed")
-
-    return data
 
 
 def query_tnm_products_once(
@@ -520,8 +380,9 @@ def query_tnm_products_once(
                 "max": request_size,
                 "offset": offset,
             },
-            timeout,
+            timeout=timeout,
             retries=query_retries,
+            user_agent=USER_AGENT,
         )
         items = data.get("items") or []
         for item in items:

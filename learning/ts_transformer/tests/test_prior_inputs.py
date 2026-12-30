@@ -8,9 +8,10 @@ import numpy as np
 import pytest
 
 from traffic_scene.grid import parse_utc
-from vocabulary.airport import AirportGeometry, curvature_radius_m
+from final_approach.glidepath import curvature_radius_m
+from vocabulary.airport import AirportGeometry
 from labeller.artefact import STATE_COLUMNS, signals_flights
-from vocabulary.words import HEADING, RUNWAY, Words
+from vocabulary.words import ALTITUDE, HEADING, RUNWAY, SPEED, Words
 from ts_transformer.prior.batch import CANDIDATE_FEATURES, OWN_FEATURES
 from ts_transformer.prior.inputs import (
     PATH_OFFSET_SCALE_M, SPEED_SCALE_MPS, VERTICAL_RATE_SCALE_MPS, sentence_rows, since_input,
@@ -46,7 +47,7 @@ def flight_record(split="train", i=1):
 
 
 def real_key(record, runway, landing_time_utc):
-    """``record`` with a flight key of the real format (`flight_scenarios.identity.flight_key`:
+    """``record`` with a flight key of the real format (`trajectory_data_process.identity.flight_key`:
     ``<id>_<runway>_<icao24>_<landing time stamp>``) of ``runway`` and ``landing_time_utc``."""
     import re
 
@@ -182,7 +183,7 @@ def test_the_words_in_force_follow_the_sentence_through_a_go_around():
     # the heading word of row s + 5 (5° right of the course) is in force from the row after it
     assert rows.heading_in_force[s + 5] == pytest.approx([0.0, 1.0])
     assert rows.heading_in_force[s + 6] == pytest.approx([np.sin(np.radians(5.0)), np.cos(np.radians(5.0))], abs=1e-6)
-    assert rows.words_in_force[s + 13, 1] == words.angle_climb
+    assert rows.words_in_force[s + 13, 0] == sentence.grid[12, ALTITUDE] != rows.words_in_force[s + 12, 0]
     # the time since each word, in seconds from the row it was said at; the runway's since the candidate, not the
     # go-around
     assert rows.since[s + 7, HEADING] == pytest.approx(since_input(np.array([4.0]))[0])
@@ -268,6 +269,30 @@ def test_in_a_turn_the_motion_is_the_2_s_displacement_not_the_rows():
                                                                                 abs=1e-6)
 
 
+def test_a_word_s_position_moves_the_value_in_force_and_one_said_alone_is_heard():
+    """Stage B handover §10 item 1: the heading in force is the one its class and position say (sine and cosine of the
+    exact track relative to the course); a position said alone, its class unchanged, is the position in force from the
+    next row and restarts its column's time since a word; a row's positions said are its targets, NaN elsewhere."""
+    words, signals, record = flight_record()
+    sentence = prior_closed_loop_sentence(signals, words, interval_s=2.0).rows
+    positions = sentence.positions.copy()
+    positions[5, HEADING] = 0.9                              # the heading word of row 5 at 9 tenths of its band
+    positions[7, SPEED] = 0.2                                # a speed position alone
+    rows = rows_of(replace(sentence, positions=positions), record, words, 2.0)
+    s = rows.first_step
+    relative = np.radians(words.band_value(HEADING, int(sentence.grid[5, HEADING]), 0.9))
+    assert rows.heading_in_force[s + 6] == pytest.approx([np.sin(relative), np.cos(relative)], abs=1e-6)
+    assert words.band_value(HEADING, int(sentence.grid[5, HEADING]), 0.9) != pytest.approx(5.0)
+    k = SPEED - RUNWAY - 1
+    assert rows.positions_in_force[s + 7, k] == pytest.approx(sentence.positions[0, SPEED])
+    assert rows.positions_in_force[s + 8, k] == pytest.approx(0.2)
+    assert rows.since[s + 8, SPEED] == pytest.approx(since_input(np.array([2.0]))[0])
+    assert rows.target_positions[s + 7, k] == pytest.approx(0.2)
+    heading, altitude = HEADING - RUNWAY - 1, ALTITUDE - RUNWAY - 1          # held: no position said
+    assert np.isnan(rows.target_positions[s + 7, heading]) and np.isnan(rows.target_positions[s + 7, altitude])
+    assert np.isnan(rows.target_positions[: s]).all()
+
+
 def crossing_airport():
     """`parallel_airport` with its second candidate "18" on another course (180°), 3 km north."""
     data = parallel_airport().to_dict()
@@ -284,10 +309,10 @@ def test_a_heading_word_keeps_the_track_it_was_heard_with_and_reads_against_the_
     words, signals, record = flight_record()
     geometry = crossing_airport()
     sentence = prior_closed_loop_sentence(signals, words, interval_s=2.0).rows
-    grid = sentence.grid.copy()
+    grid, positions = sentence.grid.copy(), sentence.positions.copy()
     grid[10, RUNWAY] = 1
-    grid[15, HEADING] = words.heading_index(-10.0)
-    rows = rows_of(replace(sentence, grid=grid), record, words, 2.0, geometry)
+    grid[15, HEADING], positions[15, HEADING] = words.word_of_value(HEADING, -10.0)
+    rows = rows_of(replace(sentence, grid=grid, positions=positions), record, words, 2.0, geometry)
     s = rows.first_step
 
     def angle(deg):
@@ -299,8 +324,8 @@ def test_a_heading_word_keeps_the_track_it_was_heard_with_and_reads_against_the_
 
 
 def test_the_flight_key_mirror_reads_the_dataset_id_as_the_data_plane_writes_it():
-    from flight_scenarios.identity import flight_key
-    from ts_transformer.data.series import dataset_flight_key
+    from trajectory_data_process.identity import flight_key
+    from flight_series.series import dataset_flight_key
     from ts_transformer.prior.inputs import own_flight_key
 
     source = {"arr_airport": "KRDU", "id": "AAL1007", "runway": "05L", "icao24": "abe2a3",
@@ -340,7 +365,7 @@ def test_a_checkpoint_opens_on_the_meaning_and_the_day_split_and_never_on_a_desc
 # ---- the selection of the base's sentences (B8, D75)
 
 def test_landed_keeps_exactly_the_landed_sentences_and_all_keeps_every_one():
-    from judge.landing import OUTCOMES
+    from landing_judge import OUTCOMES
     from ts_transformer.prior.selection import LANDING, Stored, kept, selection_record
 
     assert LANDING == OUTCOMES[0] == "landed"                       # the mirror of the judge's name (D74)
@@ -459,13 +484,13 @@ def test_a_loop_s_row_is_the_sentence_s_row_bit_for_bit(interval_s):
         r = t * every
         got, at = loop(t, rows.states[r: r + 1], rows.states[max(r - 1, 0): max(r - 1, 0) + 1], r > 0, [heard])
         for name, value in zip(got._fields, got):
-            if name == "targets":                    # the words to come: the training's, not an input
+            if name in ("targets", "target_positions"):   # the words to come: the training's, not an input
                 continue
             want = getattr(expected.between(t, t + 1), name)
             assert torch.equal(value, want), (t, name)
         assert at.height_m[0] == rows.states[r, 2] - geometry.elevation_m
         if t >= rows.start:
-            heard.hear(rows.grid[t - rows.start], float(rows.states[r, 2] - geometry.elevation_m), t * interval_s)
+            heard.hear(rows.grid[t - rows.start], rows.positions[t - rows.start], t * interval_s)
 
 
 def test_a_loop_s_rows_of_each_airport_at_once_are_each_aircraft_s_rows_alone():
@@ -496,8 +521,9 @@ def test_a_loop_s_rows_of_each_airport_at_once_are_each_aircraft_s_rows_alone():
         for b, one in enumerate(alone):
             mine, place = one(t, at[b: b + 1], before[b: b + 1], known[b: b + 1], heard[b: b + 1])
             for name, x, y in zip(rows._fields, rows, mine):
-                assert torch.equal(x[b: b + 1], y), (t, b, name)
-            assert all(np.array_equal(x[b: b + 1], y) for x, y in zip(position, place))
+                torch.testing.assert_close(x[b: b + 1], y, rtol=0, atol=0, equal_nan=True, msg=str((t, b, name)))
+            assert all(np.array_equal(x[b: b + 1], y) for x, y in zip(position[:4], place[:4]))
+            assert position.air is None and place.air is None
 
 
 def test_the_source_leaves_out_a_marked_flight_under_landed_and_its_mark_changes_no_input(tmp_path, monkeypatch):

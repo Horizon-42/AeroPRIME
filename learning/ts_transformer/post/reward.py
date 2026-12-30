@@ -15,7 +15,7 @@ from __future__ import annotations
 
 #: The reward of a landing after n go-arounds is ``GO_AROUND_FACTOR ** n``.
 GO_AROUND_FACTOR = 0.9
-#: MIRROR of the judge's outcome of a landing (`judge.landing.OUTCOMES`; `post/` does not import `autopilot/`, the
+#: MIRROR of the judge's outcome of a landing (`landing_judge.OUTCOMES`; `post/` does not import `autopilot/`, the
 #: architecture test): `tests/test_window_loop.py` pins the two.
 LANDED = "landed"
 #: The outcome of a window that ended because its commanded aircraft lost separation and was responsible (reward 0).

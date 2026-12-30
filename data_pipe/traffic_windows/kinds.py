@@ -53,7 +53,7 @@ B_TURN_DEG, B_HEIGHT_M, B_SPEED_SCALE = 15.0, 300.0, 0.1
 def next_ahead(window: Window, separation: Separation, time_s: float | None = None) -> str | None:
     """The key of the aircraft next ahead of the commanded one on the approach clock at ``time_s`` (its first predicted
     step when None), on its recorded runway or a runway separated as one (`Separation.one_runway`), each on its record;
-    None without one."""
+    None without one. Only an arrival is ever ahead (a departure or ``other`` aircraft has no runway)."""
     time_s = window.first_step_s if time_s is None else time_s
     geometry = window.scene.geometry
     own = window.commanded
@@ -62,7 +62,7 @@ def next_ahead(window: Window, separation: Separation, time_s: float | None = No
     ident = geometry.candidates[own.runway_index].ident
     best, best_along = None, math.inf
     for other in window.scene.in_air(time_s):
-        if other.key == own.key or not separation.one_runway(ident, geometry.candidates[other.runway_index].ident):
+        if other.key == own.key or not other.arrival or not separation.one_runway(ident, geometry.candidates[other.runway_index].ident):
             continue
         r = other.row_at(time_s)
         along = float(approach_clock_m(separation, geometry, other.runway_index, other.e_m[r], other.n_m[r]))
@@ -87,16 +87,19 @@ def inserted_window(window: Window, rng: np.random.Generator, *, landing_shift_s
     commanded flight's, drawn uniformly, inserted with its record shifted so that its landing falls the drawn
     ``landing_shift_s`` (a whole number of Δ) from the commanded flight's recorded landing. With ``opposite_deg``
     (D306), a flight whose landed runway's course differs from the course of the commanded flight's recorded runway by
-    more than ``opposite_deg`` is not drawn; None, the default: any runway. None when no flight is left. The ranges
-    are proposals, not decided values."""
+    more than ``opposite_deg`` is not drawn; None, the default: any runway. None when no flight is left. Only an
+    arrival is drawn (a departure or ``other`` aircraft has no landing). The ranges are proposals, not decided
+    values."""
     if not apart_s > 0.0:
         raise ValueError(f"window A inserts a flight of another time: apart_s {apart_s:g} s must be positive")
     if opposite_deg is not None and not 0.0 < opposite_deg < 180.0:
         raise ValueError(f"window A's opposite course: opposite_deg {opposite_deg:g} must be in (0, 180)")
     if window.kind != REAL:
         raise ValueError(f"window A is drawn from a real window, not from a window {window.kind}")
+    if window.scene.span_s is not None:
+        raise ValueError("window A draws its flight from the whole scene: not from a held one (`scene.Held`)")
     scene, own = window.scene, window.commanded
-    far = np.abs(scene.landing_s - own.landing_s) > apart_s                       # the commanded flight is never in it
+    far = scene.arrival & (np.abs(scene.landing_s - own.landing_s) > apart_s)     # the commanded flight is never in it
     if opposite_deg is not None:
         courses = np.array([c.course_deg for c in scene.geometry.candidates])
         far &= np.abs(wrap180(courses[scene.runway_index] - courses[own.runway_index])) <= opposite_deg

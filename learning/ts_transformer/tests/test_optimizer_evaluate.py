@@ -9,7 +9,7 @@ import pytest
 from geokit import wgs84_curvature_radii
 from executor.frame import ALT, LAT, LON, PSI, SPEED
 from aerodynamic_model.coordinate_frames import AirportENUFrame, AirportReference
-from ts_transformer.campaign.optimizer_tracks import track_rows
+from track_judge import track_rows
 from ts_transformer.experiments.optimizer_evaluate import start_state
 
 

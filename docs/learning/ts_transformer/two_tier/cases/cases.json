@@ -1,0 +1,109 @@
+{
+  "schema": "ts-case-library-v1",
+  "cases": [
+    {
+      "id": "terrain_r11_kmsy_ground_contact",
+      "title": "Ground contact on the final, under the glidepath (KMSY)",
+      "why": "Lined up on the centreline, a descent kept 'unchanged' below the glidepath to the threshold's elevation 130 m short of the threshold. Rule 1 removes only level words under the OCS and rule 12 acts only outside the final's region; rule 17 was added for it.",
+      "found": "2026-11-22",
+      "notes": ["docs/learning/ts_transformer/two_tier/readouts/2026-11-22_c_terrain_small_lr.zh.md"],
+      "campaign": "outputs/learning/POOLED/post/post_grpo_c_terrain_lr13_from_v7ns_r47_20261122",
+      "model": 11,
+      "masks": null,
+      "numbers": {"from": "select", "place": 15, "draw": 1},
+      "window": {"airport": "KMSY", "flight": "KMSY:AAL2552_11_aca309_20260827T044042Z", "row0_s": 1787805168.0, "kind": "real"}
+    },
+    {
+      "id": "terrain_r11_kstl_ground_contact",
+      "title": "Ground contact on the final, under the OCS (KSTL)",
+      "why": "Lined up on the centreline, the whole descent under the obstacle clearance surface, to the threshold's elevation 480 m short of the threshold. The same gap as the KMSY case; rule 17 was added for it.",
+      "found": "2026-11-22",
+      "notes": ["docs/learning/ts_transformer/two_tier/readouts/2026-11-22_c_terrain_small_lr.zh.md"],
+      "campaign": "outputs/learning/POOLED/post/post_grpo_c_terrain_lr13_from_v7ns_r47_20261122",
+      "model": 11,
+      "masks": null,
+      "numbers": {"from": "select", "place": 960, "draw": 2},
+      "window": {"airport": "KSTL", "flight": "KSTL:SWA379_12L_abd17b_20260531T135520Z", "row0_s": 1780235148.0, "kind": "real"}
+    },
+    {
+      "id": "ocs_r10_kstl_first_row_under_terrain",
+      "title": "First row under the terrain floor everywhere (KSTL, start moved down)",
+      "why": "A window B start moved 291 m down: the first row is 86 m above the airport, 23 km out, under rule 15's look-ahead floor in every direction. Rule 15 removed every heading word and a first row cannot say 'unchanged': the campaign stopped (no permitted word). Since the fix the first row keeps the heading nearest the present track.",
+      "found": "2026-11-22",
+      "notes": ["docs/CHANGELOG.md"],
+      "campaign": "outputs/learning/POOLED/post/post_grpo_c_ocs_lr13_from_terrain_r11_20261122",
+      "model": 9,
+      "masks": null,
+      "numbers": {"from": "train", "round": 10, "place": 3567, "draw": 0},
+      "window": {"airport": "KSTL", "flight": "KSTL:EJA574_12L_a75eb4_20260521T165839Z", "row0_s": 1779382260.0, "kind": "B"}
+    },
+    {
+      "id": "d325_r47_krdu_dal1279_departure_dependent",
+      "title": "Lost to a departure off the dependent parallel, 8 of 8 (KRDU 05L vs 05R)",
+      "why": "D325 round 47 training (spoken by round 46): all 8 runs of this window lost separation with the same recorded departure, so the group gives no signal to learn from. Departure-arrival rule on dependent parallels (05L arrival, SWA787 departing 05R): 2.73 km at the release, 3.70 km required, at step 63 in every run. Both aircraft responsible.",
+      "found": "2026-11-27",
+      "notes": ["notes/departures_handover.zh.md"],
+      "campaign": "outputs/learning/POOLED/post/post_grpo_c_rows_shortfall_20261126",
+      "model": 46,
+      "masks": null,
+      "numbers": {"from": "train", "round": 47, "place": 129, "draw": 0},
+      "window": {"airport": "KRDU", "flight": "KRDU:DAL1279_05L_a4a484_20260502T150054Z", "row0_s": 1777733780.0, "kind": "real"}
+    },
+    {
+      "id": "d325_r47_krdu_dal2783_departure_same_runway",
+      "title": "Lost to a departure off the same runway, 8 of 8 (KRDU 23R)",
+      "why": "D325 round 47 training (spoken by round 46): all 8 runs of this window lost separation with the same recorded departure, so the group gives no signal to learn from. Departure-arrival rule on the same runway (N510RM departing 23R): 2.02 km at the release, 3.70 km required, at step 65 in every run. Both aircraft responsible.",
+      "found": "2026-11-27",
+      "notes": ["notes/departures_handover.zh.md"],
+      "campaign": "outputs/learning/POOLED/post/post_grpo_c_rows_shortfall_20261126",
+      "model": 46,
+      "masks": null,
+      "numbers": {"from": "train", "round": 47, "place": 953, "draw": 0},
+      "window": {"airport": "KRDU", "flight": "KRDU:DAL2783_23R_a3c9b4_20260710T140609Z", "row0_s": 1783692052.0, "kind": "real"}
+    },
+    {
+      "id": "d325_r47_krdu_aal1759_departure_crossing_14",
+      "title": "Lost to a departure off the crossing runway 14, 8 of 8 (KRDU 23R)",
+      "why": "D325 round 47 training (spoken by round 46): all 8 runs of this window lost separation with the same recorded departure, so the group gives no signal to learn from. Radar or vertical separation with N43EE departing runway 14: 3.32 km and 66 m apart, 5.56 km required, at steps 55-57. The judge makes only the departure responsible; the recorded losses are charged to the commanded aircraft (--recorded-losses commanded).",
+      "found": "2026-11-27",
+      "notes": ["notes/departures_handover.zh.md"],
+      "campaign": "outputs/learning/POOLED/post/post_grpo_c_rows_shortfall_20261126",
+      "model": 46,
+      "masks": null,
+      "numbers": {"from": "train", "round": 47, "place": 370, "draw": 0},
+      "window": {"airport": "KRDU", "flight": "KRDU:AAL1759_23R_a977d4_20260901T141524Z", "row0_s": 1788271864.0, "kind": "real"}
+    },
+    {
+      "id": "d325_r47_krdu_mxy745_departure_23l_airborne",
+      "title": "Lost to an airborne departure off 23L, 8 of 8 (KRDU 23L)",
+      "why": "D325 round 47 training (spoken by round 46): all 8 runs of this window lost separation with the same recorded departure, so the group gives no signal to learn from. Radar or vertical separation with N995FG after it left 23L: 5.29 km and 27 m apart, 5.56 km required, at steps 50-53. The judge makes only the departure responsible; the recorded losses are charged to the commanded aircraft.",
+      "found": "2026-11-27",
+      "notes": ["notes/departures_handover.zh.md"],
+      "campaign": "outputs/learning/POOLED/post/post_grpo_c_rows_shortfall_20261126",
+      "model": 46,
+      "masks": null,
+      "numbers": {"from": "train", "round": 47, "place": 1458, "draw": 0},
+      "window": {"airport": "KRDU", "flight": "KRDU:MXY745_23L_a21b44_20260704T023130Z", "row0_s": 1783132004.0, "kind": "real"}
+    },
+    {
+      "id": "d325_r47_krdu_sgx221_departure_late",
+      "title": "Lost to a departure late in the flight, 8 of 8 (KRDU 05R)",
+      "why": "D325 round 47 training (spoken by round 46): all 8 runs of this window lost separation with the same recorded departure, so the group gives no signal to learn from. Radar or vertical separation with N171PS departing 05R, late (steps 139-144, not at the start): 5.42 km and 127 m apart, 5.56 km required. The judge makes only the departure responsible; the recorded losses are charged to the commanded aircraft.",
+      "found": "2026-11-27",
+      "notes": ["notes/departures_handover.zh.md"],
+      "campaign": "outputs/learning/POOLED/post/post_grpo_c_rows_shortfall_20261126",
+      "model": 46,
+      "masks": null,
+      "numbers": {"from": "train", "round": 47, "place": 180, "draw": 0},
+      "window": {"airport": "KRDU", "flight": "KRDU:SGX221_05R_a1e6ce_20260907T164229Z", "row0_s": 1788798732.0, "kind": "real"}
+    }
+  ],
+  "elsewhere": [
+    {
+      "id": "qualitative_d308_r9",
+      "title": "Qualitative cases of stage D round 9 (27 sets)",
+      "where": "Evaluate view, campaign qualitative_cases_d308_r9_20261115 (picks outputs/learning/POOLED/qualitative/cases_d308_r9_20261116)",
+      "notes": ["learning/ts_transformer/experiments/qualitative_cases.py"]
+    }
+  ]
+}

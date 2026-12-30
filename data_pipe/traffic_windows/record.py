@@ -12,7 +12,7 @@ and readouts, the fixed test windows, the optimizer), so that every method flies
 
 `window_record` writes a window (`traffic_windows.scene.Window`) as its record's JSON form (`WindowRecord.to_json`), the
 form a stage D round writes into ``round_<r>/round.json`` (key ``windows``). A flight is named by its scene key,
-``"<airport>:<flight_key>"`` (`scene_key`, a MIRROR of ``ts_transformer.data.series.FlightSeries.dataset_id``).
+``"<airport>:<flight_key>"`` (`scene_key`, a MIRROR of ``flight_series.series.FlightSeries.dataset_id``).
 
 Moved here from `scenes.windows` (architecture plan step 4.4): its kinds were a mirror of the two-tier model's, and are
 now the layer's own. It imports only the grid and the kinds' names (`traffic_windows.kind_names`), so the optimizer
@@ -41,7 +41,7 @@ _REQUIRED = ("anchor", "row0_s", "span_s", "commanded", "shifts_s", "kind")
 
 
 def scene_key(airport: str, flight_key: str) -> str:
-    """A flight's key in a scene: its airport and its `flight_scenarios.identity.flight_key`."""
+    """A flight's key in a scene: its airport and its `trajectory_data_process.identity.flight_key`."""
     return f"{airport}:{flight_key}"
 
 

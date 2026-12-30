@@ -258,8 +258,8 @@
 | τ_φ (bank) | 2.0 s，假设值 | `experiments/executor_spec.py:44` | 同上 |
 | τ_n (load factor) | 0.8 s，假设值 | `experiments/executor_spec.py:44` | 同上 |
 | Roll rate p | 15 °/s | `experiments/executor_spec.py:51` `ROLL_RATE_DEG_S` | D222 |
-| Bank limit | min(arccos(cos γ / n_up), 45°) | `simulation/dynamics/flyability.py:93` `max_bank_rad` | 可飞包线 |
-| Load factor | 0.5 – 2.0 | `simulation/dynamics/flyability.py:94–95` | 可飞包线 |
+| Bank limit | min(arccos(cos γ / n_up), 45°) | `simulation/executor/inverse.py:25`（C++ `cpp/src/inverse.cpp:35`）；45° = `simulation/aerodynamic_model/actuators.py` `MAX_BANK_RAD` | 指令范围 |
+| Load factor | 0.5 – 2.0 | `simulation/aerodynamic_model/actuators.py` `LOAD_FACTOR_BAND` | 指令范围 |
 | Thrust fraction | −0.2 – 1.0（安装推力的比例；负值是有意的） | `simulation/aerodynamic_model/actuators.py` `MIN_THRUST_FRACTION`, `MAX_THRUST_FRACTION` | C4 |
 | Lowest airspeed | 当前载荷因数下的失速速度，**无裕度** | `simulation/executor/speed.py:16`; `outputs/constraints/speed_floor.py` `stall_speed_mps` | D223 |
 
@@ -280,7 +280,7 @@
 
 | Name | Value | Code | Design |
 |---|---|---|---|
-| Landing | evaluation 对进近穿越的判定：横向在半跑道宽内，高度在 LTP + TCH ± 22 m，速度在机型窗内 | `simulation/judge/landing.py:96` `LANDING_GATES`; `simulation/judge/metrics.py` `evaluate_record`（repository root） | D196 |
+| Landing | evaluation 对进近穿越的判定：横向在半跑道宽内，高度在 LTP + TCH ± 22 m，速度在机型窗内 | `simulation/landing_judge.py:96` `LANDING_GATES`; `simulation/judge/metrics.py` `evaluate_record`（repository root） | D196 |
 | Time limit | 剩余观测时间 × 1.5，每次 go-around 加 900 s | `experiments/executor_spec.py:46` `TIMEOUT_FACTOR`; `simulation/executor/executor.py:66` `GO_AROUND_EXTRA_S` | 用户 2026-10-02 |
 | Crossing another runway | FAS 半宽 106.7 m（FAA Order 8260.58D Formula 3-1-1） | — | vocabulary §8 |
 | Conformance bound | 参考轨迹 1e-6 m | `post/branches.py:80` `STATE_BOUND_M` | C33 |

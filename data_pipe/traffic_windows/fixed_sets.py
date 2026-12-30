@@ -56,6 +56,7 @@ from traffic_windows.record import window_record
 from traffic_windows.recorded import StartMove
 from traffic_windows.runways import airport_separation
 from traffic_windows.scene import Window, airport_scenes, commandable_windows
+from traffic_windows.traffic_levels import ARRIVALS_ONLY, RecordedTraffic
 from vocabulary.airport import AirportGeometry
 from vocabulary.masks.procedure import Final
 from vocabulary.signals import FlightSignals
@@ -254,16 +255,18 @@ def _as_recorded(window: Window, record: Mapping[str, Any]) -> Window:
     return window
 
 
-def split_windows(directory: Path, split: str, interval_s: float, procedure_root: Path
+def split_windows(directory: Path, split: str, interval_s: float, procedure_root: Path,
+                  traffic: RecordedTraffic = ARRIVALS_ONLY
                   ) -> tuple[SplitWindows, list[Window], VocabularySpec, Mapping[str, AirportGeometry]]:
     """The split ``split`` of the instruction artefact ``directory`` as the layer draws and rebuilds its windows: a
     `SplitWindows` of every flight that may be commanded (`scene.commandable_windows`), no method's refusals (a caller
     that has some gives them, `dataclasses.replace`), each airport's separation minima (`runways.airport_separation`)
     and finals (`labeller.procedure.airport_finals` under ``procedure_root``, the CIFP); beside it the anchors, the
-    artefact's spec and each airport's geometry."""
+    artefact's spec and each airport's geometry. ``traffic``: the kinds of recorded aircraft of the scenes (a set's
+    level, `traffic_levels.set_traffic`)."""
     spec, geometries = load_spec(directory), load_candidates(directory)
-    scenes, signals = airport_scenes(directory, split, spec, interval_s, geometries)
-    windows = commandable_windows(scenes, signals, split_not_commandable(directory, split, signals))
+    scenes, signals = airport_scenes(directory, split, spec, interval_s, geometries, traffic=traffic)
+    windows = commandable_windows(scenes, dict(enumerate(signals)), split_not_commandable(directory, split, signals))
     by_key = {flight.dataset_id: flight for flight in signals}
     return (SplitWindows(Anchors(windows), by_key, {code: airport_separation(g) for code, g in geometries.items()},
                          {code: airport_finals(g, root=procedure_root) for code, g in geometries.items()},

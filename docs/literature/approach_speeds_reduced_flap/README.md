@@ -1,6 +1,6 @@
 # Reduced-flap approach speeds for E75L, B737, A319, E170, E190: a primary-source search
 
-Retrieved and read 2026-09-25. Background: the open items entry 21 ("Single-valued
+Retrieved and read 2026-09-25. Background: `notes/code-health-followups.md` entry 21 ("Single-valued
 FAA approach-speed rows for multi-flap types"), `simulation/aircraft/reference_speeds.json`,
 `docs/reference_speeds/README.md`. Files: `papers/` (re-fetch with `bash download.sh`; PDFs are
 git-ignored).

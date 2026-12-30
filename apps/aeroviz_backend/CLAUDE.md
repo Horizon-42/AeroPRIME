@@ -20,18 +20,25 @@ frontend reads. Solver internals and defaults live in `optimization/CLAUDE.md`.
   500 as `error`; 409/503 are the page's normal course, not logged. `/health` and the live frame log are deleted.
 - **One definition of the backend's paths and names** (audit D4, 2026-11-04): `paths.py` holds `REPO_ROOT` and `AIRPORT_CODE`;
   the data places are `data_roots.py`'s (`PUBLISHED_AIRPORTS_ROOT`, `HARVEST_ROOT`; architecture step 3) — every endpoint whose airport names a path takes it upper case as the page sends it and refuses anything else (never
-  normalised; `/trajectories` and `/traffic/arrivals` used to upper-case it). `solve/registry.py` reads `models.json` for the service and the
+  normalised; `/trajectories` used to upper-case it). `solve/registry.py` reads `models.json` for the service and the
   worker alike. `solve/optimizer_job.py` keeps its own `REPO_ROOT` and its main imports only stdlib-only modules (`parent_watch`):
   importing `paths` would put the lanes first on its `sys.path` (a test runs the main's imports).
 - **No app is built at import** (B1): `make_request_handler(app)` binds it; a spawned worker imports this module as its
   main. `OptimizerJobs` makes its /tmp root at the first job.
 - **One casadi worker a runner, no sessions** (audit D2, 2026-11-04): the first run starts it, an idle watchdog
   (`AEROVIZ_WORKER_IDLE_TIMEOUT_S`, default 600) or the backend's stop reclaims it. The page opens no session.
-- **Fly flies the optimizer's plant** (audit F, 2026-11-04): `simulation_backend` steps `LagSimulator` on the type's
-  openap airframe at its landing mass; commands `{thrustFraction, bankDeg, loadFactor}` boxed by `aerodynamic_model.actuators`,
+- **Fly flies the executor's C++ plant** (audit F, 2026-11-04; the user 2026-11-20: casadi is only the optimizer's flight
+  model): `simulation_backend` steps `executor.airframe_plant` (thrust lag one constant) on the type's openap airframe at its landing mass; commands `{thrustFraction, bankDeg, loadFactor}` boxed by `aerodynamic_model.actuators`,
   thrust capped at `max_thrust_share` where the aircraft is, bank command within τ_φ·15°/s of the actual bank; every field
   required, read before anything changes. The ten offered types and `GET /simulation/aircraft` are `fly_aircraft.py`. The
   comparison (`compare_lag_dynamics`) keeps its runs in `outputs/apps/dynamics_comparison_history/lag_openap/` (older runs untouched).
+- **Fly flies in a wind** (the user, 2026-11-20; `simulation_backend.read_wind`): a reset's required `wind` —
+  `{kind: none}` (the flight as before), `{kind: uniform, fromDeg, speedMps ≤ 60}` or `{kind: field, airport,
+  startUtcS}` (the airport's `wind.field.WindField`, read at the flight's UTC and height; an unknown point refused by
+  name). The page's V/ψ/γ are the AIR velocity; the plant's row holds the ground velocity (air + wind, `ground_row` /
+  `air_state`), the wind read at each integrator step's start and held over it, as the executor flies it (a wind change between steps keeps the ground velocity and changes the airspeed). The snapshot adds `utcS` and `wind`
+  (from, speed, head/crosswind on the heading, ground speed and track). `GET /wind/days`, `GET /wind/profile`
+  (`wind_fields.py`): the field's days and its profile at every grid height, 404 an airport without a field.
 - **The single-aircraft optimizer is deleted** (audit D1, 2026-11-04: `/optimization/run`, `/optimization/session/*`,
   `optimization_backend.py`, `trajectory_playback.py`): the page never reached it since the Solve view; the Solve
   optimizer (`solve/`) is the one optimizer of the page.
@@ -82,6 +89,13 @@ frontend reads. Solver internals and defaults live in `optimization/CLAUDE.md`.
   one); since records v2 (2026-11-15) each category's `lost_separation.json` beside them: each record's first loss of
   separation its aircraft answered for, which the Evaluate view draws red from (viewer AV70).
 
+**The wind switch** (the user 2026-11-21): the three live endpoints and `/solve/run` take a required bool `windOn`. Off, an
+air-referenced set's segment is flown in its wind to the word and from the word's cycle on in its fields made calm (`WindField.calm`,
+`fly.wind_switched`, `single.fly(then=)`; the user 2026-11-22), the rows to the word held to the export's bound, the rest
+measured but not refused (`apart_from_exported(compared=False)`); the answer says `wind: {on, comparedWithExport}` and,
+under air, its rows in the air (`track.air`). Solve off: the speaker's wind inputs (`AirportWinds.calm`), the masks and
+the executor see no wind (`Start.moved(calm_wind=True)`). A ground set or line flies the same either way.
+
 ## Solve — the two-tier model or the optimizer on an edited scene (`solve/`, design `docs/apps/frontend/38-solve-view.md`)
 
 One worker process a model line (`solve/models.json`: two campaigns and rounds; the base is the single-control
@@ -104,12 +118,10 @@ two-tier model's flown rows from the executor's record (`campaign/window_trainin
 the observed flight, the optimizer's from its record's actuators (`optimizer_job.drawn_attitude`); `computeS` is the
 model's loop only (design §3, SV13).
 
-## The arrivals of a day (`traffic_arrivals.py`)
+## The old multi-aircraft endpoints
 
-`GET /traffic/arrivals?airport=&date=YYYY-MM-DD` (the scene time readout of a published M1/M2 category asks it for a flight's
-entry) lists the arrivals that LAND on that UTC day from the arrivals roster alone (`flightKey, callsign, runway, type, entryUtc,
-landingUtc`; `type` by the identity resolver of `icao24`, null when untyped; no track is opened); 400 a bad date or airport, 404
-an airport without a roster. The old Optimize task's multi-aircraft jobs (`traffic_jobs.py`: `/traffic/jobs`,
+`GET /traffic/arrivals` (the scene time of a published M1/M2 category) is DELETED with that category's reader (2026-11-20,
+architecture review §5, the user). The old Optimize task's multi-aircraft jobs (`traffic_jobs.py`: `/traffic/jobs`,
 `/traffic/scenarios`, `--traffic-jobs-root`, `--traffic-outputs-root`) are DELETED (2026-11-03, the user): the Solve view's
 optimizer replaces them; their job process and census (`traffic_job.py`, `traffic_scenarios.py`) are archived in
 the thesis repository (2026-11-03). The batch (`traffic_optimization.py`) stays.

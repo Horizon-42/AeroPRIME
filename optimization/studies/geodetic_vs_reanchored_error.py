@@ -28,9 +28,9 @@ endpoint divergence over a terminal-area horizon, so we can show:
 
 Run
 ---
-    python -m geodetic_vs_reanchored_error                  # A320 defaults
-    python -m geodetic_vs_reanchored_error --aircraft C172 --max-range-km 5
-    python -m geodetic_vs_reanchored_error --csv out.csv
+    ./py -m optimization.studies.geodetic_vs_reanchored_error                  # A320 defaults
+    ./py -m optimization.studies.geodetic_vs_reanchored_error --aircraft C172 --max-range-km 5
+    ./py -m optimization.studies.geodetic_vs_reanchored_error --csv out.csv
 
 Outputs a per-distance and per-heading summary to stdout; ``--csv`` dumps
 the full grid for plotting.
@@ -85,7 +85,7 @@ class Steppers:
 
 def build_steppers(aircraft) -> Steppers:
     ap = AeroParams(S=aircraft.geometry.wing_area_m2)
-    aero = ca.DM([ap.S, ap.Cl_max, ap.Cd0, ap.k, ap.stall_threshold, ap.k_stall])
+    aero = ca.DM(ap.row())
     return Steppers(
         reanchored=make_geo_step_from_enu_integrator()["step_func"],
         geodetic_transport=make_geodetic_step_integrator(transport="approx")["step_func"],

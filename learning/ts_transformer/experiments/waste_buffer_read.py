@@ -50,19 +50,20 @@ import numpy as np
 import torch
 
 from io_utils import utc_now, write_json_atomic
-from labeller.closed_loop import require_conforming_closed_loop
+from ts_transformer.autopilot.closed_loop import require_conforming_closed_loop
 from ts_transformer.campaign.multi_draw import loop_options
 from ts_transformer.campaign.multi_process import host_levels
-from ts_transformer.campaign.multi_readout import readout_numbers
+from ts_transformer.campaign.multi_readout import run_readout
 from ts_transformer.campaign.multi_round import round_model, stage_d
 from ts_transformer.campaign.multi_settings import MultiSettings, multi_settings_of
 from ts_transformer.campaign.round_loop import done_rounds, inputs_here
-from ts_transformer.campaign.round_settings import ON_SPEAK_DEVICE, Context, open_context
+from ts_transformer.campaign.round_settings import ON_SPEAK_DEVICE, CampaignPaths, Context, open_context
 from ts_transformer.campaign.speaker_workers import Speakers, available_memory
 from ts_transformer.campaign.window_loop import WindowLoop, checked_edges
 from ts_transformer.multi.spacing import LEADER, window_wastes
 from ts_transformer.post.reward import LANDED, LOST_SEPARATION
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from ts_transformer.repo_layout import git_state
+from data_roots import repo_path
 
 #: The format of the read's files.
 SCHEMA = "ts-waste-buffer-read-v1"
@@ -74,18 +75,18 @@ START = "start"
 
 class MarginLoop(WindowLoop):
     """`WindowLoop` that also keeps each row's least margin (module docstring) from the pairs under 1 + k that
-    `_shortfall` is given. It changes nothing that the loop computes."""
+    `step_shortfall` is given. It changes nothing that the loop computes."""
 
     def __init__(self, *args: Any, **options: Any) -> None:
         super().__init__(*args, **options)
         self.least: list[float | None] = [None] * len(self.order)
 
-    def _shortfall(self, b, k, window, step, near, judged, commanded):      # noqa: ANN001, ANN202 (the parent's)
+    def step_shortfall(self, b, k, window, step, near, judged, commanded):      # noqa: ANN001, ANN202 (the parent's)
         mine = [pair.margin for pair in near if k in (pair.i, pair.j)
                 and k in self.answering(window, step, pair.loss(), judged, commanded)]
         if mine:
             self.least[b] = min(mine) if self.least[b] is None else min(self.least[b], min(mine))
-        return super()._shortfall(b, k, window, step, near, judged, commanded)
+        return super().step_shortfall(b, k, window, step, near, judged, commanded)
 
 
 def read_batch(model: Any, context: Context, windows: Sequence[Any], places: Sequence[int], settings: MultiSettings,
@@ -97,9 +98,7 @@ def read_batch(model: Any, context: Context, windows: Sequence[Any], places: Seq
     loop = MarginLoop.started(model, context.start_loop(split, batch), batch, context.loop_inputs(split),
                               temperature=context.readout_temperature, shortfall_margin=settings.shortfall_margin,
                               **loop_options(context))
-    numbers = [readout_numbers(settings.readout_seed, places[int(loop.window_of[b])], int(loop.member_of[b]), draw)
-               for b in range(len(loop.order))]
-    results = loop.run(numbers)
+    results = run_readout(loop, places, settings.readout_seed, draw)
     cycle_s = loop.speaking.loop.params.cycle_s
     out = []
     for window, rows in zip(batch, loop.members, strict=True):
@@ -152,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="the campaign machine's main checkout, where it is not this machine's "
                              "(`data_roots.this_checkout`)")
     args = parser.parse_args(argv)
-    campaign, out = (p if p.is_absolute() else REPO_ROOT / p for p in (args.campaign, args.out))
+    campaign, out = (repo_path(p) for p in (args.campaign, args.out))
     record = json.loads((campaign / "campaign.json").read_text(encoding="utf-8"))
     settings = multi_settings_of(record)
     if not settings.shortfall_margin > 0.0 or settings.waste_reference != LEADER:
@@ -172,14 +171,13 @@ def main(argv: list[str] | None = None) -> int:
     if git["dirty"]:
         parser.error("the read needs a clean tree")
     inputs = inputs_here(record["inputs"], main=args.campaign_main)
-    instructions, executor = Path(inputs["instructions"]), Path(inputs["executor"])
-    _, opened, _ = require_conforming_closed_loop(instructions, executor)          # this machine's build, checked
-    edges_reference = Path(inputs["windows"]) / "conformance" / "edges.npz"
-    checked_edges(edges_reference)
+    paths = CampaignPaths.of(inputs)
+    _, opened, _ = require_conforming_closed_loop(paths.instructions, paths.executor)  # this machine's build, checked
+    checked_edges(paths.edges_reference)
     cpu = torch.device("cpu")
-    context = open_context(Path(inputs["prior"]), instructions, executor, edges_reference, cpu,
-                           Path(inputs["procedure_root"]), procedure_rules=settings.procedure_rules,
-                           speed_mask=settings.speed_mask, formal=True, data=False, splits=(SPLIT,))
+    context = open_context(paths, cpu, masks=settings.masks, variation=settings.executor_variation,
+                           recorded_traffic=settings.recorded_traffic,
+                           recorded_losses=settings.recorded_losses, formal=True, data=False, splits=(SPLIT,))
     stage = replace(stage_d(), read_batch=read_batch)            # one stage: the workers are checked against it
     windows = stage.selection(context, settings, SPLIT)
     places = stage.batches(windows, settings)
@@ -188,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     out.mkdir(parents=True)
     write_json_atomic(out / "config.json", {
         "schema": SCHEMA, "written_utc": utc_now(), "campaign": str(campaign), "models": args.models,
-        "settings": inputs["settings"], "instructions": str(instructions), "executor": str(executor), "git": git,
+        "settings": inputs["settings"], "instructions": str(paths.instructions), "executor": str(paths.executor), "git": git,
         "checks": opened["checks"], "workers": args.workers, "host_budget": budget, "deferred": deferred,
         "windows": len(windows), "batches": len(places)})
     speakers = Speakers(context, settings, args.workers, cpu, stage=stage, host_budget=budget, deferred=deferred,

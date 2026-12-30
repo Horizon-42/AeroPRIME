@@ -18,6 +18,7 @@ from ts_transformer.campaign import training_sets as export
 from labeller import training_files as files
 from vocabulary.spec import READING_RULE
 from vocabulary.words import RUNWAY, RUNWAY_GO_AROUND, UNCHANGED
+from ts_transformer.tests.support import WAITS_FOR_FRONTEND
 
 
 def _strata(airport, strata):
@@ -72,22 +73,23 @@ def test_the_airports_draw_reads_each_flights_stratum_by_its_signal_index_in_any
     assert [by_id[d] for d in first["train"]] == ["straight-in"] * 3 + ["vectored"] * 3
 
 
+@WAITS_FOR_FRONTEND
 def test_the_words_of_a_sentence_are_its_events_decoded_with_the_corrections_marked():
     """Each word as the views show it, decoded by `Words` (the views decode nothing): the runway's candidate or
     go-around, a heading relative to the course of the runway in force and its track, a level above E and in MSL or "no
-    level-off", an angle's nominal, a speed or "unspecified"."""
+    level-off", an angle's nominal, a speed."""
     from vocabulary.words import Words
     from ts_transformer.tests.support import instruction_airport, instruction_spec
 
     words, geometry = Words(instruction_spec()), instruction_airport()
     grid = np.full((3, 5), UNCHANGED)
-    grid[0] = [0, 2, 10, 0, words.speed_unspecified]
+    grid[0] = [0, 2, 10, 0, words.speed_index(70.0)]
     grid[2, 1], grid[2, 2], grid[2, 0] = 3, words.altitude_no_level_off, -2
     correction = np.zeros((3, 5), bool)
     correction[2, 1] = True
     said = export.events(grid, None, geometry, words)
     assert [(e["row"], e["column"], e["value"], e["correction"]) for e in said] == [
-        (0, 0, 0, False), (0, 1, 2, False), (0, 2, 10, False), (0, 3, 0, False), (0, 4, words.speed_unspecified, False),
+        (0, 0, 0, False), (0, 1, 2, False), (0, 2, 10, False), (0, 3, 0, False), (0, 4, words.speed_index(70.0), False),
         (2, 0, -2, False), (2, 1, 3, False), (2, 2, words.altitude_no_level_off, False)]
     course = geometry.candidates[0].course_deg
     step = words.spec.heading_step_deg
@@ -96,7 +98,7 @@ def test_the_words_of_a_sentence_are_its_events_decoded_with_the_corrections_mar
     level = words.altitude_level_m(10)
     assert said[2]["says"] == {"noLevelOff": False, "levelM": level, "mslM": round(level + geometry.elevation_m, 1)}
     assert said[3]["says"] == {"angleDeg": 0.0, "climb": False, "level": True}
-    assert said[4]["says"] == {"speedMps": None}
+    assert said[4]["says"] == {"speedMps": 70.0}
     # go-around changes no runway: the heading word after it is still relative to candidate 0's course
     assert said[5]["says"] == {"goAround": True}
     assert said[6]["says"]["trackDeg"] == round((course + 3 * step) % 360.0, 3)
@@ -209,8 +211,8 @@ def test_each_candidates_height_offset_comes_from_the_published_runway_data(tmp_
     config, cifp = tmp_path / "runway_thresholds.json", tmp_path / "FAACIFP18"
     config.write_text("{}", encoding="utf-8")
     cifp.write_text("cifp", encoding="utf-8")
-    monkeypatch.setattr(export, "DEFAULT_CONFIG", config)
-    monkeypatch.setattr(export, "DEFAULT_CIFP", cifp)
+    monkeypatch.setattr(export, "RUNWAY_THRESHOLDS_CONFIG", config)
+    monkeypatch.setattr(export, "CIFP_FILE", cifp)
     published = [SimpleNamespace(ident="09", hae_minus_msl_m=-33.0), SimpleNamespace(ident="27", hae_minus_msl_m=-34.0)]
     monkeypatch.setattr(export, "load_airport", lambda code, config_file, cifp_file: SimpleNamespace(runways=published))
     recorded = {"config_sha256": hashlib.sha256(config.read_bytes()).hexdigest(),
@@ -268,6 +270,7 @@ def stage_a_fixture() -> tuple[dict, dict]:
     return index, sample
 
 
+@WAITS_FOR_FRONTEND
 def test_the_frontend_fixtures_are_what_the_export_writes():
     """The fixture the frontend's readers are tested on is the export's own output today; a change of the export moves
     it, and this test says so until it is written again (``AEROVIZ_WRITE_FIXTURES=1``)."""
@@ -290,6 +293,7 @@ def test_the_frontend_fixtures_are_what_the_export_writes():
     assert any(event["correction"] for event in flight["closedLoop"]["2"]["events"])
 
 
+@WAITS_FOR_FRONTEND
 def test_split_flights_gives_the_row_intervals_asked_of_any_split_from_the_stored_sentences(monkeypatch):
     """`split_flights` (A36; D86): only the Δ given are set up and flown, in their order, one at a time, for any split —
     val included, no formal replay row read — the flight's stratum its stored sentence's at the first Δ given (the
@@ -315,10 +319,10 @@ def test_split_flights_gives_the_row_intervals_asked_of_any_split_from_the_store
     series = SimpleNamespace(scenario=SimpleNamespace(source={"flight_key": f"{signals.dataset_id}_key"}))
     flights = SimpleNamespace(drawn=SimpleNamespace(indices=[0], signals=[signals], series=[series], groups=["own"],
                                                     geometries={geometry.code: geometry}),
-                              readings=[one.reading])
+                              readings=[one.reading], winds=SimpleNamespace(of=lambda airport: None))
     asked = []
     monkeypatch.setattr(training_flights, "open_flights", lambda *args: flights)
-    monkeypatch.setattr(training_flights, "stored_closed_loop", lambda instructions, split, interval, words: (
+    monkeypatch.setattr(training_flights, "stored_closed_loop", lambda instructions, split, interval, words, places: (
         stored[interval]))
     monkeypatch.setattr(export, "closed_loop_indices", lambda instructions, split, interval, spec: set(stored[interval]))
     monkeypatch.setattr(training_flights, "closed_loop_batch", lambda instructions, split, drawn, by_index, interval,
@@ -355,6 +359,7 @@ def test_split_flights_gives_the_row_intervals_asked_of_any_split_from_the_store
         export.split_flights(Path("artefact"), "train", [signals.dataset_id], (4.0, 8.0), one.params, words, device=cpu)
 
 
+@WAITS_FOR_FRONTEND
 def test_a_flight_flown_again_is_kept_within_the_bound_to_its_stored_outcome_and_named_otherwise():
     """D86, D305: a closed-loop sentence flown again is checked against its stored states on every 2 s row and its
     stored outcome (D74; no formal replay row is read): kept within `STORED_SENTENCE_BOUND_M` (a stored height a
@@ -394,6 +399,7 @@ def test_a_flight_flown_again_is_kept_within_the_bound_to_its_stored_outcome_and
     assert (changed.stored, changed.flown) == (other, verdict.outcome) and changed.apart_m <= 1e-6
 
 
+@WAITS_FOR_FRONTEND
 def test_an_envelope_past_the_flown_track_is_refused(monkeypatch):
     """Outline §6.2 item 8 (D135): `flown_sentence` refuses envelopes that end past the flight's flown track — the
     judge's envelopes replaced by ones whose altitude tube ends one row past the track's rows; one ending at the track's
@@ -484,7 +490,7 @@ def test_the_set_s_batch_holds_no_view_into_the_loaded_closed_loop_file(monkeypa
 
 def test_a_flight_is_drawn_to_its_outcome_s_state_but_a_dynamics_failure_s_state_before_it():
     """One rule for the export's flown track and the live answer's (the frontend's `lastStateCycle` mirrors it)."""
-    from judge.landing import OUTCOMES
+    from landing_judge import OUTCOMES
     from ts_transformer.campaign.training_flights import last_state_cycle
 
     assert [last_state_cycle(outcome, 300) for outcome in OUTCOMES] == [

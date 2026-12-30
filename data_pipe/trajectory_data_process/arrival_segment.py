@@ -39,7 +39,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from trajectory_data_process.geo import haversine_km
+from geokit import haversine_km
 
 # The terminal-entry ring. Must sit INSIDE the harvest crop radius (30 km), or
 # no track could ever be "outside" it. 25 km leaves a 5 km buffer.
@@ -206,3 +206,37 @@ def _entry_time_utc(start_time_utc: str, entry_offset_s: float) -> str:
     start = datetime.fromisoformat(start_time_utc.replace("Z", "+00:00"))
     entry = (start + timedelta(seconds=entry_offset_s)).astimezone(timezone.utc)
     return entry.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def ring_runs(
+    waypoints: list[list[float]],
+    airport_lat: float,
+    airport_lon: float,
+    *,
+    entry_radius_km: float = ENTRY_RADIUS_KM,
+    hysteresis: int = ENTRY_HYSTERESIS_SAMPLES,
+) -> list[tuple[int, int]]:
+    """Each run of a track inside the ring, ``(first, last)`` sample indices, inclusive, in time order: the slice of the
+    recorded kinds (a departure: its first run, from its first sample to its exit; an ``other`` track: every run).
+
+    The ring and its hysteresis are the arrival cut's: a run ends only at ``hysteresis`` consecutive samples outside
+    the ring (a shorter stretch outside is jitter and stays in the run); each run begins and ends on a sample inside.
+    Rows are ``[t, lon, lat, alt]``.
+    """
+    inside = [haversine_km(w[2], w[1], airport_lat, airport_lon) <= entry_radius_km for w in waypoints]
+    runs: list[tuple[int, int]] = []
+    first = last = None
+    outside = 0
+    for i, flag in enumerate(inside):
+        if flag:
+            if first is None:
+                first = i
+            last, outside = i, 0
+            continue
+        outside += 1
+        if first is not None and outside >= hysteresis:
+            runs.append((first, last))
+            first = last = None
+    if first is not None:
+        runs.append((first, last))
+    return runs

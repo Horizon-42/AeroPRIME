@@ -47,7 +47,6 @@ import type { AirportLocalTerrainSourceKind } from "../terrain/airportLocalTerra
 import type { ObservedVerdictFilter } from "../data/observedTracks";
 import { trainingSelectionKey, type TrainingColumn, type TrainingSelection } from "../data/trainingSample";
 import type { TrainingAutopilotView, TrainingPick } from "../data/trainingAutopilot";
-import type { SceneTime } from "../utils/sceneTime";
 
 // ── Layer names ──────────────────────────────────────────────────────────────
 // Extend this union if you add new data layers.
@@ -190,14 +189,6 @@ interface FlightSessionState {
   /** Selected optimization category dir (e.g. "asdb"); which comparison set to show. */
   trajectoryComparisonCategory: string | null;
   setTrajectoryComparisonCategory: (categoryDir: string | null) => void;
-
-  /**
-   * What the display epoch of the traffic scene on screen is in real UTC (a published M1/M2 category), for the
-   * "Scene time (UTC)" readout; null when no traffic scene is drawn or the real time is not known yet. Set by the comparison
-   * layer. The clock's own position is read where it is shown (`SceneTimeReadout`), never held here.
-   */
-  sceneTime: SceneTime | null;
-  setSceneTime: (time: SceneTime | null) => void;
 
   /** Per-kind visibility for the 3-colour comparison (reference / optimizer / simulator). */
   trajectoryComparisonKinds: Record<ComparisonKind, boolean>;
@@ -373,6 +364,17 @@ interface WorkbenchUiState {
    */
   solvePlayable: boolean;
   setSolvePlayable: (playable: boolean) => void;
+  /**
+   * THE WIND SWITCH (the user 2026-11-21), on by default and the page's only one: sent with every live flight of a
+   * Training set and every Solve run. Off, the backend flies an air-referenced set's segment with no wind in the
+   * executor from the picked word on (the flight to it in its wind: it starts on the stored path, the user 2026-11-22),
+   * and Solve gives the model zero wind inputs; a ground-referenced set or line flies the same either way. In Fly it is
+   * the Wind card's "No wind" (`wind/useFlyWind.ts`, AV77): off, the next flight flies no wind; on, the wind the card
+   * chose last. It is also the wind layer's switch (the user, 2026-11-22: one control): on, the wind is drawn in 3D with
+   * its panel.
+   */
+  windOn: boolean;
+  setWindOn: (on: boolean) => void;
 }
 
 /**
@@ -456,7 +458,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [trajectoryComparison, setTrajectoryComparison] = useState<boolean>(false);
   const [trajectoryComparisonCategory, setTrajectoryComparisonCategory] =
     useState<string | null>(null);
-  const [sceneTime, setSceneTime] = useState<SceneTime | null>(null);
   const [trajectoryComparisonKinds, setTrajectoryComparisonKinds] =
     useState<Record<ComparisonKind, boolean>>({
       reference: true, optimizer: false, simulator: true, predicted: true, lookback: true });
@@ -484,6 +485,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [proceduresOpen, setProceduresOpen] = useState<boolean>(false);
   const [pilotTransport, setPilotTransport] = useState<PilotTransport | null>(null);
   const [solvePlayable, setSolvePlayable] = useState<boolean>(false);
+  const [windOn, setWindOn] = useState<boolean>(true);
   const [presentationMode, setPresentationMode] = useState<boolean>(false);
   const [rightInspectorCollapsed, setRightInspectorCollapsed] = useState<boolean>(false);
   const [airportLocalTerrain, setAirportLocalTerrain] = useState<AirportLocalTerrainState>({
@@ -634,8 +636,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTrajectoryComparison,
     trajectoryComparisonCategory,
     setTrajectoryComparisonCategory,
-    sceneTime,
-    setSceneTime,
     trajectoryComparisonKinds,
     setTrajectoryComparisonKind,
     trajectorySampleCount,
@@ -645,7 +645,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     observedVerdictFilter,
     setObservedVerdictFilter,
   }), [selectedFlightId, selectedRunway, trajectoryDataSource, optimizedTrajectoryDataSource,
-    trajectoryComparison, trajectoryComparisonCategory, sceneTime, trajectoryComparisonKinds,
+    trajectoryComparison, trajectoryComparisonCategory, trajectoryComparisonKinds,
     setTrajectoryComparisonKind, trajectorySampleCount, thickTrajectories, observedVerdictFilter]);
   const procedureSessionState: ProcedureSessionState = useMemo(() => ({
     procedureVisibility,
@@ -711,7 +711,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPilotTransport,
     solvePlayable,
     setSolvePlayable,
-  }), [mode, proceduresOpen, presentationMode, rightInspectorCollapsed, pilotTransport, solvePlayable]);
+    windOn,
+    setWindOn,
+  }), [mode, proceduresOpen, presentationMode, rightInspectorCollapsed, pilotTransport, solvePlayable, windOn]);
 
   return (
     <AirportSessionContext.Provider value={airportSessionState}>

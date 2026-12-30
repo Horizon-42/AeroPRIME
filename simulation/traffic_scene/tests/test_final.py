@@ -1,4 +1,6 @@
-"""Established on the final: the region and the angle (`traffic_scene.final`)."""
+"""The final's region and the course outside it (`traffic_scene.final`); "established", their composition with the
+angle, is tested where it is composed (`vocabulary.established`, through `traffic_windows.established`:
+`learning/ts_transformer/tests/test_post_separation.py`)."""
 
 from __future__ import annotations
 
@@ -7,7 +9,7 @@ import pytest
 
 from final_approach.fas_geometry import course_halfwidth_m, fas_course_geometry
 from traffic_scene.final import (
-    ESTABLISHED_MAX_ANGLE_DEG, ESTABLISHED_OUTER_M, OUTSIDE_SCALE, established, inside_final, on_course_outside,
+    ESTABLISHED_OUTER_M, OUTSIDE_SCALE, inside_final, on_course_outside,
     relative_to_threshold,
 )
 
@@ -22,14 +24,6 @@ def test_the_final_runs_from_the_threshold_to_the_faf_inside_the_cone():
     assert inside_final(before, right, FAF_M, CONE).tolist() == [False, True, True, True, False, True, False]
 
 
-def test_established_needs_the_track_within_the_angle_any_wrap():
-    angles = np.array([ESTABLISHED_MAX_ANGLE_DEG, -ESTABLISHED_MAX_ANGLE_DEG, ESTABLISHED_MAX_ANGLE_DEG + 0.1,
-                       360.0 - 10.0, 180.0])
-    on = established(np.full(5, 2000.0), np.zeros(5), angles, FAF_M, CONE)
-    assert on.tolist() == [True, True, False, True, False]
-    assert not established(np.array([-0.05]), np.zeros(1), np.zeros(1), FAF_M, CONE)[0]   # past the threshold
-
-
 def test_outside_the_faf_on_the_course_to_10_nm_within_half_scale():
     # D279: beyond the FAF, at most 10 NM before the threshold, within half the cone's full-scale half-width there
     at = 15000.0
@@ -37,14 +31,6 @@ def test_outside_the_faf_on_the_course_to_10_nm_within_half_scale():
     before = np.array([at, at, at, ESTABLISHED_OUTER_M, ESTABLISHED_OUTER_M + 1.0, FAF_M])
     right = np.array([half, -half, half + 1.0, 0.0, 0.0, 0.0])
     assert on_course_outside(before, right, FAF_M, CONE).tolist() == [True, True, False, True, False, False]
-    assert established(before, right, np.zeros(6), FAF_M, CONE).tolist() == [True, True, False, True, False, True]
-    assert not established(np.array([at]), np.zeros(1), np.array([ESTABLISHED_MAX_ANGLE_DEG + 0.1]), FAF_M, CONE)[0]
-
-
-def test_inside_the_faf_the_full_cone_still_holds():
-    # the final's own region is unchanged: full scale inside the FAF, though half scale is the rule beyond it
-    half = float(course_halfwidth_m(5000.0, CONE))
-    assert established(np.array([5000.0]), np.array([0.9 * half]), np.zeros(1), FAF_M, CONE)[0]
 
 
 def test_relative_to_a_threshold_is_before_right_and_the_track_off_the_course():

@@ -6,15 +6,13 @@
  * judge's outcome two ways.
  */
 
-import type { TrainingAutopilotSegment } from "./trainingAutopilot";
-import {
-  TRAINING_AUTOPILOT_SEGMENT_END,
-  type TrainingAutopilotView,
-} from "./trainingAutopilot";
+import { TRAINING_AUTOPILOT_SEGMENT_END, type TrainingAutopilotSegment, type TrainingAutopilotView } from "./trainingAutopilot";
+import type { AutopilotFailure } from "./trainingAutopilotRequest";
 import type {
   TrainingColumn, TrainingCrossing, TrainingDecision, TrainingFlownEnd, TrainingLandingEvaluation, TrainingLandingGate,
   TrainingReplay,
 } from "./trainingSample";
+import type { TrainingTrafficClass } from "./trainingWindowSample";
 
 /** The four kinds of sets as the views name them (the user, 2026-11-14): stage A's labelled read-back, stage B's base
  *  model, stage C's windows with one commanded aircraft, stage D's with every arrival commanded. */
@@ -34,7 +32,7 @@ export const TRAINING_COLUMN_MEANING: Record<TrainingColumn, string> = {
   speed: "the ground speed to fly, or left to the pilot",
 };
 
-/** How the executor's flight ended (the judge's outcomes, `simulation/judge/landing.py`), in words. */
+/** How the executor's flight ended (the judge's outcomes, `simulation/landing_judge.py`), in words. */
 export const TRAINING_OUTCOME_TEXT: Record<TrainingFlownEnd, string> = {
   landed: "landed: crossed the threshold lined up, and the evaluation passed the crossing (lateral, vertical and speed)",
   landing_failed: "crossed the threshold lined up, but the evaluation failed the crossing (lateral, vertical or speed)",
@@ -43,6 +41,11 @@ export const TRAINING_OUTCOME_TEXT: Record<TrainingFlownEnd, string> = {
   timeout: "did not get there within its time limit",
   dynamics_failure: "left the dynamics (a non-finite state, no airspeed or a stall)",
   lost_separation: "lost separation from another aircraft of its window: its flight ended there",
+};
+
+/** A class of a window's traffic, in words. */
+export const TRAINING_TRAFFIC_CLASS_TEXT: Record<TrainingTrafficClass, string> = {
+  recorded: "recorded", departure: "recorded departure", inserted: "inserted", moved: "moved",
 };
 
 /** A loss of separation's kind (the rule that was broken), in words. MIRROR of `traffic_scene.separation`'s kinds. */
@@ -152,6 +155,44 @@ export function segmentEndText(segment: TrainingAutopilotSegment): string {
   }
   const crossing = segment.crossing;
   return `${TRAINING_OUTCOME_TEXT[end]}${crossing === null ? "" : ` — ${crossingText(crossing)}`}`;
+}
+
+/** Why a word was not flown, one short phrase for the bar: the backend's own words for a request it refuses; never a path,
+ *  an address or an exception, which stay in the tooltip (`autopilotFailureDetail`). */
+export function autopilotFailureText(failure: AutopilotFailure): string {
+  if (failure.kind === "noAnswer") return "the backend did not answer";
+  if (failure.kind === "unreadable") return "the answer cannot be read";
+  if (failure.status === 500) {
+    return failure.error.startsWith("FileNotFoundError") ? "the data this set was flown with is deleted" : "the backend failed";
+  }
+  return /\S\/\S+\/\S/.test(failure.error) ? "the backend refused this set" : failure.error;
+}
+
+/** The same in full, for the tooltip. */
+export function autopilotFailureDetail(failure: AutopilotFailure): string {
+  if (failure.kind === "refused") return `the backend refused (${failure.status}): ${failure.error}`;
+  if (failure.kind === "unreadable") return failure.problem;
+  return `the backend at ${failure.backendUrl} did not answer (is it running? ./start_app.sh): ${failure.error}`;
+}
+
+/** How far the live segment is from the stored flight at the same times, as the view says it: the check against the
+ *  export, or — an air set flown with the wind off — another flight, its distance only. */
+export function autopilotStoredText(segment: TrainingAutopilotSegment): string {
+  const { horizontalM, verticalM } = segment.stored;
+  return segment.wind.comparedWithExport
+    ? `${horizontalM.toFixed(3)} m from the exported flight`
+    : `wind off from the instruction on: ${horizontalM.toFixed(0)} m horizontally and ${verticalM.toFixed(0)} m vertically from where ` +
+      "the stored flight, which flew on in the wind, was at the same time";
+}
+
+/** Where the live segment is against the drawn flown path, in place: "412 m off the stored path". */
+export function autopilotPathText({ path }: TrainingAutopilotSegment): string {
+  switch (path.kind) {
+    case "on": return "on the stored path";
+    case "aside": return `${path.metres.toFixed(0)} m off the stored path`;
+    case "height": return `${path.metres.toFixed(0)} m off the stored path in height`;
+    case "ends": return "ends otherwise than the stored flight";
+  }
 }
 
 /** The live answer, one short phrase for the bar. */

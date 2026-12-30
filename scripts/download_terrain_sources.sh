@@ -37,7 +37,7 @@ if [ "$REBUILD" = 1 ]; then
   done
   for icao in "${AIRPORTS[@]}"; do
     echo "== $icao: local-terrain sources and heightmap"
-    ./py apps/frontend/python/preprocess_usgs_tnm_terrain.py --airport "$icao"
+    ./py -m airport_data.preprocess_usgs_tnm_terrain --airport "$icao"
   done
 fi
 echo "done: data/usgs_tnm_elevation/"

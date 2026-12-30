@@ -53,11 +53,11 @@ describe("the request", () => {
     const request = priorRequestOf(raw, selection);
     expect(request.flightKey).toContain("~prior-0");
     expect(trainingPriorRequestBody(request, selection)).toEqual({
-      airport: "KXXX", setId: "fixture_set", flightKey: sample.flights[0].head.flightKey, sentence: 0, column: "heading", row: raw.segment.row,
+      airport: "KXXX", setId: "fixture_set", flightKey: sample.flights[0].head.flightKey, sentence: 0, column: "heading", row: raw.segment.row, windOn: true,
     });
     const closed = stageBSelection(sample, "closedLoop");
     const pick = { rowIntervalS: 4, column: "heading" as const, row: 4, attempt: 0 };
-    expect(trainingPriorRequestBody(trainingAutopilotRequest(closed, pick), closed).sentence).toBe("closedLoop");
+    expect(trainingPriorRequestBody(trainingAutopilotRequest(closed, pick, true), closed).sentence).toBe("closedLoop");
     expect(trainingPriorFlightView(sample, sample.flights[0], 0)).toBe(selection.flight);
   });
 });

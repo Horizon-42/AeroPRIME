@@ -293,7 +293,7 @@ realization、发布分辨率和用途不同，不能在代码里无来源标记
   LTP position、ellipsoidal height、GPA、course width、TCH；
 - `final_approach`：要求 track altitude 与 runway-frame elevation
   使用同一个 datum，本身不负责转换；
-- `harvest/observed.py`：已经使用一个
+- `observed_evaluation/observed.py`：已经使用一个
   runway-local constant `geoid_undulation_m` 转换整条 observed track；问题只在该常数
   当前来自 EGM96，而不是 CIFP 同点 HAE/MSL。
 

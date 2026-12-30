@@ -31,8 +31,17 @@ double load_ceiling(const Kin& kin, double thrust_now, double density, const Aer
     return tmin(0.5 * density * (end_speed * end_speed) * aero[0] * aero[1] / (mass * GRAVITY_MPS2), LOAD_FACTOR_MAX);
 }
 
-double bank_limit_rad(double gamma_rad, double ceiling) {
-    return tclamp(std::acos(tclamp(std::cos(gamma_rad) / ceiling, -INF, 1.0)), -INF, BANK_MAX_RAD);
+double bank_limit_rad(double gamma_rad, double ceiling, double bank_max_rad) {
+    return tclamp(std::acos(tclamp(std::cos(gamma_rad) / ceiling, -INF, 1.0)), -INF, bank_max_rad);
+}
+
+double bank_cap_rad(const Kin& kin, double ceiling, const Config& config, bool go_around_climb) {
+    double cap = bank_limit_rad(kin.gamma_rad, ceiling, radians(config.bank_max_deg));
+    // A coordinated turn at bank phi turns at g tan(phi) / V: the largest turn rate caps the bank at atan(V omega / g).
+    if (config.turn_rate_max_deg_s > 0.0)
+        cap = tmin(cap, std::atan(kin.speed_mps * radians(config.turn_rate_max_deg_s) / GRAVITY_MPS2));
+    if (go_around_climb && config.go_around_bank_max_deg > 0.0) cap = tmin(cap, radians(config.go_around_bank_max_deg));
+    return cap;
 }
 
 double stop_bank_rad(double error_deg, double bank_now, double speed_mps, const Config& config,
@@ -73,14 +82,17 @@ BankStep bank(const Kin& kin, double track_rate_deg_s, double error_deg, double 
 
 // Thesis: bank_mean_rad is μ̄, the mean bank over the cycle (design symbols.md).
 LoadStep load(const Kin& kin, double gamma_rate_rad_s, double bank_mean_rad, double load_now, double ceiling,
-              double decay_load) {
+              double decay_load, double normal_accel_max_mps2) {
+    // The largest normal acceleration a bounds the path-angle rate: V |dgamma/dt| <= a (0: no such bound).
+    const bool bounded = normal_accel_max_mps2 > 0.0;
+    const double most = bounded ? normal_accel_max_mps2 / kin.speed_mps : INF;
+    const double rate = bounded ? tclamp(gamma_rate_rad_s, -most, most) : gamma_rate_rad_s;
     // The path-angle equation solved for n: V dgamma/dt = g (n cos(phi) - cos(gamma)).
-    const double solved = (gamma_rate_rad_s * kin.speed_mps / GRAVITY_MPS2 + std::cos(kin.gamma_rad)) /
-                          std::cos(bank_mean_rad);
+    const double solved = (rate * kin.speed_mps / GRAVITY_MPS2 + std::cos(kin.gamma_rad)) / std::cos(bank_mean_rad);
     const double wanted = tmin(tclamp(solved, LOAD_FACTOR_MIN), ceiling);
     const double steered = steer(wanted, load_now, decay_load);
     const double command = tclamp(steered, LOAD_FACTOR_MIN, LOAD_FACTOR_MAX);
-    return LoadStep{wanted, command, wanted != solved || command != steered};
+    return LoadStep{wanted, command, (bounded && rate != gamma_rate_rad_s) || wanted != solved || command != steered};
 }
 
 double thrust_fraction(const Kin& kin, double accel_mps2, double load, double density, const Aero& aero,

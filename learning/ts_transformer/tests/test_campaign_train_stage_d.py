@@ -11,6 +11,8 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+
+from ts_transformer.campaign.record_fields import MissingFields
 import torch
 
 from ts_transformer.campaign import round_draw, round_settings
@@ -25,15 +27,18 @@ from ts_transformer.campaign.multi_readout import selection_windows
 from traffic_windows.record import window_record
 from ts_transformer.campaign.multi_round import stage_d
 from ts_transformer.campaign.multi_settings import (
-    D_KEPT, MULTI_CAMPAIGN_SCHEMA, MULTI_CHECKPOINT_SCHEMA, MULTI_CLAIM_READER, MultiSettings, span_counts,
+    D_KEPT, MULTI_CAMPAIGN_SCHEMA, MULTI_CHECKPOINT_SCHEMA, MULTI_CLAIM_READER, MultiSettings, multi_settings_of,
+    span_counts,
 )
 from traffic_windows.kind_names import COMPRESSED_C_MIN
 from ts_transformer.multi.joint import joint_modules
-from ts_transformer.multi.separation import PAIRS
+from traffic_windows.answering import PAIRS
 from traffic_windows.multi import COMPRESSED, ALIGNED_WINDOWS, REAL_KIND
 from ts_transformer.post.branches import EQUAL, SPREAD
 from traffic_windows.kind_names import WINDOW_KINDS
-from ts_transformer.tests.support import INSTRUCTION_STEP_S
+from ts_transformer.tests.support import (INSTRUCTION_STEP_S, V9_FORCED_GO_AROUND, V9_FULL_NO_GO_AROUND_NO_SEPARATION,
+                                          V9_NO_SEPARATION)
+from vocabulary.masks.contracts import DEFAULT_CONTRACT, contract_given
 from ts_transformer.tests.test_multi_windows import built  # noqa: F401
 from ts_transformer.tests.test_grpo_round import _ahead
 from ts_transformer.tests.test_round_loop import _Spoken, _context, _settings, short_round
@@ -78,8 +83,37 @@ def _multi_settings(spans_s=(1.0,), **changed):
                   continuations=2, seed=2024, prior_lr=1e-4, traffic_lr=1e-3, weight_decay=0.0, update_groups=1,
                   select_per_airport=1,
                   start={"campaign": "c", "round": 0, "checkpoint_sha256": "0" * 64}, method=round_settings.GRPO,
-                  joint_heads=4, **D_KEPT)
+                  joint_heads=4, mask_contract=DEFAULT_CONTRACT.name, group_weight=SPREAD, **D_KEPT)
     return MultiSettings(**{**values, **changed})
+
+
+def test_stage_d_takes_the_forced_go_around_with_its_rule_and_gives_its_batches_the_drawn_flights(monkeypatch):
+    """The forced go-around (the user 2026-11-21) in stage D: the setting exactly with a contract that has the rule,
+    read back from a record and as none from a record without it; a batch's loops are given the round's drawn flights
+    (`round_speak.forced_flights`)."""
+    from vocabulary.masks.forced import ForcedGoAround
+
+    forced = ForcedGoAround(seed=3, share=0.2)
+    with pytest.raises(ValueError, match="forced_go_around"):
+        _multi_settings(mask_contract=V9_FORCED_GO_AROUND.name)
+    with pytest.raises(ValueError, match="forced_go_around"):
+        _multi_settings(forced_go_around=forced)
+    settings = _multi_settings(mask_contract=V9_FORCED_GO_AROUND.name, forced_go_around=forced.record())
+    assert settings.forced_go_around == forced and _multi_settings().forced_go_around is None
+    seen = {}
+
+    def spoken(*args, **kwargs):
+        seen.update(kwargs["loop_options"])
+        raise _Spoken
+
+    monkeypatch.setattr(multi_round, "sampled_round", spoken)
+    monkeypatch.setattr(multi_round, "loop_options", lambda context: {})
+    context = SimpleNamespace(start_loop=lambda split, batch: None, loop_inputs=lambda split: None,
+                              draws_together=1, copy_rows=None)
+    windows = [SimpleNamespace(signal_indices=(i,), commanded_all=(SimpleNamespace(key=f"k{i}"),)) for i in range(30)]
+    with pytest.raises(_Spoken):
+        multi_round.speak_batch(None, context, windows, list(range(30)), settings, 2, None, 0)
+    assert seen["forced_go_around"] == {i for i in range(30) if forced.drawn(2, f"k{i}")}
 
 
 @pytest.mark.parametrize("attention", ["copied", "merged"])
@@ -100,7 +134,7 @@ def test_a_batch_is_spoken_with_its_campaigns_front_attention(monkeypatch, atten
     with pytest.raises(_Spoken):
         multi_round.speak_batch(None, context, [], [], settings, 0, None, 0)
     assert seen == {"answering": "the stage's", "attention": attention, "joint": True, "shortfall_margin": 0.0,
-                    "whole_windows": True}
+                    "forced_go_around": frozenset(), "whole_windows": True}
 
 
 def _stream_context(built):
@@ -144,8 +178,9 @@ def test_stage_d_has_no_data_term_and_its_pass_gets_its_options(monkeypatch):
     multi_round.stage_d().train("model", SimpleNamespace(interval_s=INSTRUCTION_STEP_S), "optimizer", "directory",
                                 settings, "rng")
     assert seen == {"clip_norm": None, "epochs": 1, "data_term": False, "dual_clip": None, "reversal_weight": 0.0,
-                    "waste_weight": 0.0, "late_weight": 0.0, "shortfall_weight": 0.0, "windows_per_piece": 1,
-                    "packing": None, "carry_groups": False, "kl_weight": KL_WEIGHT}
+                    "waste_weight": 0.0, "shortfall_weight": 0.0, "shortfall_rows": False, "windows_per_piece": 1,
+                    "packing": None, "carry_groups": False, "kl_weight": KL_WEIGHT, "whole_windows": False,
+                    "start_recorded": True}
     # D274: the carry of a file's rest defaults to none (a record without it reads so) and reaches the pass
     recorded = asdict(settings)
     del recorded["carry_groups"]
@@ -169,14 +204,14 @@ def test_the_gpu_squares_default_to_the_code_before_them_and_are_refused_out_of_
 
 def test_the_settings_of_designs_replaced_later_take_only_the_value_kept_and_have_no_option():
     """The user (2026-11-06): the designs replaced later are archived (`multi_settings.D_KEPT`: D146's windows of the
-    spans, the window credit, the readout on the speak device, the equal group weight, the batch bound by its rows
-    squared). Every record holds their fields, so each takes only the value kept; another value, and a record without
+    spans, the window credit, the readout on the speak device, the batch bound by its rows squared; the group weight
+    was one of them until 2026-11-28, when the margin shortfall row by row came to stage D with the equal weight). Every record holds their fields, so each takes only the value kept; another value, and a record without
     the field (the archived default), is refused by name; the runner has no option of them; stage D's readout is read
     by the rule (stage C's on its speak device)."""
     settings = _multi_settings()
     assert {key: getattr(settings, key) for key in multi_settings.D_KEPT} == multi_settings.D_KEPT
     archived = {"windows": "d146", "credit": "window", "readout_devices": round_settings.ON_SPEAK_DEVICE,
-                "group_weight": EQUAL, "batch_squares": [4, 5]}
+                "batch_squares": [4, 5]}
     for key, value in archived.items():
         with pytest.raises(ValueError, match=f"'{key}'.*designs replaced later, archived"):
             _multi_settings(**{key: value})
@@ -188,8 +223,12 @@ def test_the_settings_of_designs_replaced_later_take_only_the_value_kept_and_hav
         with pytest.raises(ValueError, match=f"'{key}'.*designs replaced later, archived"):
             MultiSettings(**recorded)
     flags = {flag for stage in ("C", "D") for a in campaign_train._parser(stage)._actions for flag in a.option_strings}
-    assert not flags & {"--window-rule", "--credit", "--readout-devices", "--group-weight", "--batch-squares", "--method",
-                        "--c-min"}
+    assert not flags & {"--window-rule", "--credit", "--readout-devices", "--batch-squares", "--method", "--c-min"}
+    # the group weight is stage C's setting again (the user 2026-11-25), and stage D's since its margin shortfall row
+    # by row (the user 2026-11-28), spread by default in both
+    for stage in ("C", "D"):
+        assert "--group-weight" in {f for a in campaign_train._parser(stage)._actions for f in a.option_strings}
+        assert campaign_train._parser(stage).get_default("group_weight") == SPREAD
     assert stage_d().readout_devices(settings) == round_settings.BY_RULE
     assert round_loop.STAGE_C.readout_devices(_settings()) == round_settings.ON_SPEAK_DEVICE
 
@@ -576,8 +615,11 @@ def test_a_round_of_stage_d_from_the_base_end_to_end(setup, tmp_path, monkeypatc
     identity = torch.load(out / "round_0" / "checkpoint.pt", weights_only=False)["identity"]
     assert identity["start"] == {"base": context.base_identity, "traffic": TrafficConfig(16, 4).to_dict()}
     record = json.loads((out / "round_0" / "round.json").read_text())
+    rollouts = torch.load(out / "round_0" / "rollouts_0.pt", weights_only=False)        # the user 2026-11-23
+    assert {(r["place"], r["member"]) for r in rollouts} == {(0, 0)} and len(rollouts) == settings.continuations
     turns, readout = record["turns_readout"], record["selection_readout"]       # D214: every commanded aircraft's
     assert turns["all"]["aircraft"] == sum(readout[code]["all"]["all"]["aircraft"] for code in readout)
+    assert settings.shortfall_margin == 0.0 and record["shortfall_readout"] == {}    # no margin: none counted
     assert not multi_round.round_model(context, settings, out, 0).training
     with pytest.raises(ValueError, match="another start, base"):
         multi_round.round_model(context, replace(settings, traffic_hidden=8), out, 0)
@@ -593,6 +635,7 @@ def test_a_round_of_stage_d_from_the_base_end_to_end(setup, tmp_path, monkeypatc
     round_loop.run_campaign(out, raised, context, stage=one_process_stage_d())
     resumed = torch.load(out / "round_1" / "checkpoint.pt", weights_only=False)["identity"]
     assert resumed["start"] == identity["start"] and resumed["rounds"] == 2
+    assert not list((out / "round_0").glob("rollouts_*")) and list((out / "round_1").glob("rollouts_*"))
 
 
 def test_a_campaign_of_stage_d_starts_from_a_round_of_stage_d(setup, tmp_path, monkeypatch):
@@ -810,7 +853,7 @@ def test_the_readouts_losses_by_pair_are_the_loops_on_a_window_of_several_aircra
     readout's judgement again on the states flown (`window_losses_of`) finds, at the step of each loss the loop charged,
     that same pair; its counts hold commanded–commanded losses."""
     from ts_transformer.multi.census import flown_positions
-    from ts_transformer.multi.separation import judged_step
+    from traffic_windows.answering import judged_step
     from traffic_windows.runways import airport_separation
     from ts_transformer.tests.test_window_loop import _with_module
     from ts_transformer.tests.test_post_window_multi import JOINS, _multi, _numbers
@@ -824,7 +867,7 @@ def test_the_readouts_losses_by_pair_are_the_loops_on_a_window_of_several_aircra
                               finals=s["finals"])
     losses, steps = multi_readout.window_losses_of(multi, results, loop.speaking.start, context)
     assert steps > 0 and losses["commanded_commanded"] >= 1
-    positions = flown_positions(multi, [(r.states, r.words, loop.speaking.start, None) for r in results], s["words"])
+    positions = flown_positions(multi, [(r.states, r.words, r.positions, loop.speaking.start, None) for r in results], s["words"])
     for record, r in zip(multi.commanded_all, results):
         assert r.loss is not None
         aircraft, _, found = judged_step(multi, positions, r.loss_step, context.separations[code], s["finals"][code],
@@ -845,14 +888,14 @@ def test_a_landed_aircraft_is_judged_once_over_its_threshold_on_the_states_flown
     row0 = window.commanded.first_step_s - 16.0                         # OBSERVATION_S: the record's row 0
     for rows, over in ((7, 6), (8, 8)):
         states = np.arange(rows * 6, dtype=float).reshape(rows, 6)
-        landed = flown_positions(window, [(states, np.zeros((0, 5), dtype=np.int64), 0, 1)], words)
+        landed = flown_positions(window, [(states, np.zeros((0, 4), dtype=np.int64), np.zeros((0, 4)), 0, 1)], words)
         assert landed.end_s == row0 + over * INSTRUCTION_STEP_S
         at = landed.at(0, row0 + over * INSTRUCTION_STEP_S)
         assert at[1] == tuple(states[-1, :3]) and at[2] == tuple(states[-2, :3]) and at[4] == 1 and at[6] is True
         assert landed.at(0, row0 + (over + 2) * INSTRUCTION_STEP_S) is None
         before = landed.at(0, row0 + 2 * INSTRUCTION_STEP_S)
         assert before[1] == tuple(states[2, :3]) and before[6] is False
-        plain = flown_positions(window, [(states, np.zeros((0, 5), dtype=np.int64), 0, None)], words)
+        plain = flown_positions(window, [(states, np.zeros((0, 4), dtype=np.int64), np.zeros((0, 4)), 0, None)], words)
         assert plain.end_s == row0 + (rows - 1) * INSTRUCTION_STEP_S
         assert plain.at(0, row0 + 8 * INSTRUCTION_STEP_S) is None and plain.at(0, row0 + 6 * INSTRUCTION_STEP_S)[6] is False
 
@@ -888,10 +931,11 @@ def test_the_runner_refuses_a_smoke_source_under_a_formal_campaign_before_anythi
 
 
 def test_a_landed_aircraft_counts_in_the_readout_only_where_the_loop_judges_it(built):
-    """The review of MC4, round 2: `window_losses_of` judges a landed aircraft over its threshold only in a window of
-    several commanded aircraft (the loop's rule, `_landed`), where it counts as a recorded one (`classify`'s ``over``:
-    it answers for nothing); a window of one commanded aircraft ignores its crossing."""
-    from ts_transformer.multi.separation import classify
+    """The review of MC4, round 2: `window_losses_of` judges a landed aircraft over its threshold where the loop does
+    (`_landed`: in every window since the user's 2026-11-23 rule), where it counts as a recorded one (`classify`'s
+    ``over``) but for the threshold rules on it."""
+    from traffic_scene.separation import AT_THRESHOLD, NO_RUNWAY, PAIR_DISTANCE, RADAR_OR_VERTICAL, Loss
+    from traffic_windows.answering import classify
     from traffic_windows.multi import Anchors
 
     windows, separation, fin = built
@@ -903,20 +947,25 @@ def test_a_landed_aircraft_counts_in_the_readout_only_where_the_loop_judges_it(b
         rows = 8                                                  # its last row odd: the step over it one row later
         states = np.zeros((rows, 6))
         states[:, 0] = np.arange(rows) * 150.0 - 30_000.0
-        return [SimpleNamespace(states=states, words=np.zeros((0, 5), dtype=np.int64), crossing=crossing)
+        return [SimpleNamespace(states=states, words=np.zeros((0, 4), dtype=np.int64), positions=np.zeros((0, 4)),
+                                crossing=crossing)
                 for _ in window.commanded_all]
 
     landed = {"runway_index": 0}
     alone = windows[3]
-    assert multi_readout.window_losses_of(alone, ends(alone, landed), 0, context) == \
-        multi_readout.window_losses_of(alone, ends(alone, None), 0, context)
+    assert multi_readout.window_losses_of(alone, ends(alone, landed), 0, context)[1] > \
+        multi_readout.window_losses_of(alone, ends(alone, None), 0, context)[1]   # one commanded: judged too
     several = Anchors(windows).window_of(windows[0], 300.0)
     with_crossing = multi_readout.window_losses_of(several, ends(several, landed), 0, context)
     without = multi_readout.window_losses_of(several, ends(several, None), 0, context)
     assert with_crossing[1] > without[1]                                     # the step over the threshold judged
-    assert classify(0, 2, (2,), 2, frozenset({0})) is None                   # landed and recorded: nobody's
-    assert classify(0, 1, (1,), 2, frozenset({0})) == "commanded_answers"    # its follower answers, as behind a recorded one
-    assert classify(0, 1, (1,), 2) == "commanded_commanded"
+    def loss(i, j, responsible, kind):
+        return Loss(i, j, kind, NO_RUNWAY, 5556.0, 1000.0, 0.0, responsible, True, PAIR_DISTANCE, True)
+
+    assert classify(loss(0, 2, (2,), RADAR_OR_VERTICAL), 2, frozenset({0})) is None    # landed and recorded: nobody's
+    # its follower answers, as behind a recorded one
+    assert classify(loss(0, 1, (1,), AT_THRESHOLD), 2, frozenset({0})) == "commanded_answers"
+    assert classify(loss(0, 1, (1,), AT_THRESHOLD), 2) == "commanded_commanded"
 
 
 def test_the_runner_records_stage_ds_campaign_and_opens_its_context_formal_or_smoke(tmp_path, monkeypatch):
@@ -1062,8 +1111,6 @@ def test_a_taken_over_aircraft_lands_at_its_crossing_counted_from_its_start(buil
 def test_a_round_of_stage_d_is_refused_unless_its_identity_is_the_campaigns(setup, tmp_path, monkeypatch):
     """§7 row 3 (the review of MC4's timing, S2-3): `round_model` refuses a round whose identity is not the campaign's
     — another seed, spans, c_min, base — and a round not of that count; the campaign's own round opens."""
-    from vocabulary.masks.procedure import PROCEDURE_MASKS
-
     s = setup
     short_round(monkeypatch, s)
     context = _context(s)
@@ -1081,13 +1128,13 @@ def test_a_round_of_stage_d_is_refused_unless_its_identity_is_the_campaigns(setu
             multi_round.round_model(context, wrong, out, 0)
     with pytest.raises(ValueError, match="another start, base"):
         multi_round.round_model(replace(context, base_identity={"base": "another"}), settings, out, 0)
-    # the user, 2026-11-14: a round under the masks before the OCS floor opens under today's; another set does not
+    # a round opens under its campaign's mask contract only (`contracts.held_by_checkpoint`)
     path = out / "round_0" / "checkpoint.pt"
     stored = path.read_bytes()
     state = torch.load(path, weights_only=False)
-    assert state["identity"]["procedure_masks"] == PROCEDURE_MASKS
-    for recorded, opens in (("procedure-masks-v5", True), ("procedure-masks-v4", False)):
-        torch.save({**state, "identity": {**state["identity"], "procedure_masks": recorded}}, path)
+    assert state["identity"]["mask_contract"] == settings.mask_contract
+    for recorded, opens in ((settings.mask_contract, True), (V9_NO_SEPARATION.name, False)):
+        torch.save({**state, "identity": {**state["identity"], "mask_contract": recorded}}, path)
         if opens:
             assert not multi_round.round_model(context, settings, out, 0).training
         else:
@@ -1282,9 +1329,9 @@ def test_a_profile_is_read_for_its_measured_settings_and_refuses_an_archived_one
     del held["inputs"]["settings"]["readout_devices"]                  # absent: the archived default, not read
     (profile / "profile.json").write_text(json.dumps(held))
     assert multi_process.profiled_fit(profile, settings, inputs, 2, cuda, cuda)["speak_workers"] == 2
-    deleted = {**held, "inputs": {**held["inputs"], "settings": {**held["inputs"]["settings"],
-                                                                 "speed_mask": "separation-go-around"}}}
-    (profile / "profile.json").write_text(json.dumps(deleted))         # a value deleted, not measured
+    other = {**held, "inputs": {**held["inputs"], "settings": {**held["inputs"]["settings"],
+                                                                         "mask_contract": V9_NO_SEPARATION.name}}}
+    (profile / "profile.json").write_text(json.dumps(other))           # another mask contract: not measured
     assert multi_process.profiled_fit(profile, settings, inputs, 2, cuda, cuda)["speak_workers"] == 2
     (profile / "profile.json").write_text(json.dumps(held))
     cpu_profile = _profile(tmp_path, settings, inputs, gpu=False, campaign_gpu=True, name="cpu_profile")
@@ -1426,8 +1473,8 @@ def test_the_runner_sizes_its_workers_from_the_profile_before_any_process_uses_t
     monkeypatch.setattr(campaign_train, "git_state", lambda: {"head": "x", "dirty": False})
     monkeypatch.setattr(campaign_train, "require_conforming_closed_loop", lambda i, e: (None, {"checks": {}}, None))
     monkeypatch.setattr(campaign_train, "checked_edges", lambda reference: None)
-    monkeypatch.setattr(campaign_train, "open_context", lambda *a, **k: (calls.append(("context", a[4].type)),
-                                                                      FakeContext(a[4], base))[1])
+    monkeypatch.setattr(campaign_train, "open_context", lambda *a, **k: (calls.append(("context", a[1].type)),
+                                                                      FakeContext(a[1], base))[1])
     monkeypatch.setattr(campaign_train, "stage_d", lambda: SimpleNamespace(start=lambda c, s: calls.append(("start",))))
     monkeypatch.setattr(multi_process, "profiled_fit", lambda profile, settings, inputs, workers, device, speak_device,
                         cpu_profile, process: (
@@ -1539,7 +1586,8 @@ def test_d243_the_passes_default_to_one_reach_the_pass_and_refuse_fewer_than_one
     assert _multi_settings().epochs == 1 and "epochs" not in multi_process.PROFILED_SETTINGS
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(_multi_settings())}}
     del record["inputs"]["settings"]["epochs"]
-    assert multi_settings.multi_settings_of(record).epochs == 1
+    with pytest.raises(MissingFields, match="written before .*epochs"):
+        multi_settings.multi_settings_of(record)
     with pytest.raises(ValueError, match="at least one pass a round"):
         _multi_settings(epochs=0)
     seen = {}
@@ -1676,7 +1724,8 @@ def test_d259_the_windows_compressed_further_default_to_none_parse_and_are_profi
     assert d232.compressed_further == 0 and "compressed_further" in multi_process.PROFILED_SETTINGS
     record = {"schema": MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(d232)}}
     del record["inputs"]["settings"]["compressed_further"]
-    assert multi_settings.multi_settings_of(record) == d232
+    with pytest.raises(MissingFields, match="written before .*compressed_further"):
+        multi_settings.multi_settings_of(record)
     assert multi_settings.kind_counts(d232) == ALIGNED_COUNTS and set(span_counts(d232)) == set(ALIGNED_COUNTS)
     assert multi_round.windows_identity(d232) == {"windows": ALIGNED_WINDOWS}
     further = _aligned_settings(spans_s=[300.0, 600.0], batch_rows=[2, 2], compressed_further=3)
@@ -1726,7 +1775,8 @@ def test_d236_the_points_values_default_to_none_go_with_grpo_only_and_are_profil
     assert {"value_depths_s", "value_continuations"} <= set(multi_process.PROFILED_SETTINGS)
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(_multi_settings())}}
     del record["inputs"]["settings"]["value_depths_s"], record["inputs"]["settings"]["value_continuations"]
-    assert multi_settings.multi_settings_of(record) == _multi_settings()
+    with pytest.raises(MissingFields, match="written before .*value_depths_s"):
+        multi_settings.multi_settings_of(record)
     assert _multi_settings(method=round_settings.GRPO, continuations=2,
                            value_depths_s=[32.0, 64.0]).value_depths_s == [32.0, 64.0]
     for depths in ([64.0, 32.0], [0.0, 32.0], [32.0, 32.0]):
@@ -1779,14 +1829,17 @@ def test_d268_the_windows_of_a_piece_default_to_one_are_profiled_parse_and_reach
     assert _multi_settings().windows_per_piece == 1 and "windows_per_piece" in multi_process.PROFILED_SETTINGS
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(_multi_settings())}}
     del record["inputs"]["settings"]["windows_per_piece"]
-    assert multi_settings.multi_settings_of(record) == _multi_settings()
+    with pytest.raises(MissingFields, match="written before .*windows_per_piece"):
+        multi_settings.multi_settings_of(record)
     with pytest.raises(ValueError, match=r"windows_per_piece 0 \(D268\)"):
         _multi_settings(windows_per_piece=0)
     paired = _multi_settings(windows_per_piece=2)
     assert multi_round.pass_options(SimpleNamespace(interval_s=4.0), paired)["windows_per_piece"] == 2
     stage = one_process_stage_d()
     monkeypatch.setattr(multi_round, "pass_memory_of", lambda *args, **kwargs: kwargs)
-    assert stage.pass_memory(None, paired, None, stage) == {"windows_per_piece": 2, "piece_gib": None, "data_term": False}
+    tied = (paired.reversal_weight, paired.waste_weight, paired.shortfall_weight, False)
+    assert stage.pass_memory(None, paired, None, stage) == {"windows_per_piece": 2, "piece_gib": None, "data_term": False,
+                                                            "tied": tied}
     parser = _d_parser()
     required = ["--prior", "p", "--instructions", "i", "--executor", "e", "--windows", "w", "--rounds", "1",
                 "--windows-real", "1", "--windows-compressed", "0", "--windows-a", "0", "--windows-d", "0", "--windows-b", "0", "--spans-s", "1", 
@@ -1820,7 +1873,8 @@ def test_the_pieces_packed_by_memory_default_to_none_are_profiled_parse_and_reac
     assert "piece_gib" in multi_process.PROFILED_SETTINGS and "piece_gib" in round_loop.PIECES
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(_multi_settings())}}
     del record["inputs"]["settings"]["piece_gib"]
-    assert multi_settings.multi_settings_of(record) == _multi_settings()
+    with pytest.raises(MissingFields, match="written before .*piece_gib"):
+        multi_settings.multi_settings_of(record)
     for wrong in ({"piece_gib": 0.0}, {"piece_gib": 1.5, "windows_per_piece": 2}):
         with pytest.raises(ValueError, match="piece_gib .*: above 0, with windows_per_piece 1"):
             _multi_settings(**wrong)
@@ -1833,7 +1887,9 @@ def test_the_pieces_packed_by_memory_default_to_none_are_profiled_parse_and_reac
         multi_round.pass_options(SimpleNamespace(interval_s=4.0, piece_memory=None), packed)
     stage = one_process_stage_d()
     monkeypatch.setattr(multi_round, "pass_memory_of", lambda *args, **kwargs: kwargs)
-    assert stage.pass_memory(None, packed, None, stage) == {"windows_per_piece": 1, "piece_gib": 1.5, "data_term": False}
+    tied = (packed.reversal_weight, packed.waste_weight, packed.shortfall_weight, False)
+    assert stage.pass_memory(None, packed, None, stage) == {"windows_per_piece": 1, "piece_gib": 1.5, "data_term": False,
+                                                            "tied": tied}
     parser = _d_parser()
     required = ["--prior", "p", "--instructions", "i", "--executor", "e", "--windows", "w", "--rounds", "1",
                 "--windows-real", "1", "--windows-compressed", "0", "--windows-a", "0", "--windows-d", "0",
@@ -1853,7 +1909,8 @@ def test_d260_the_reversal_weight_defaults_to_none_goes_with_plain_grpo_parses_a
     assert _multi_settings().reversal_weight == 0.0 and "reversal_weight" not in multi_process.PROFILED_SETTINGS
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(_multi_settings())}}
     del record["inputs"]["settings"]["reversal_weight"]
-    assert multi_settings.multi_settings_of(record) == _multi_settings()
+    with pytest.raises(MissingFields, match="written before .*reversal_weight"):
+        multi_settings.multi_settings_of(record)
     grpo = {"method": round_settings.GRPO, "continuations": 16}
     weighted = _multi_settings(**grpo, group_weight=SPREAD, reversal_weight=0.1)
     assert weighted.reversal_weight == 0.1
@@ -1931,7 +1988,8 @@ def test_d277_the_waste_weight_defaults_to_none_goes_with_plain_grpo_parses_and_
     assert _multi_settings().waste_weight == 0.0 and "waste_weight" not in multi_process.PROFILED_SETTINGS
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(_multi_settings())}}
     del record["inputs"]["settings"]["waste_weight"]
-    assert multi_settings.multi_settings_of(record) == _multi_settings()
+    with pytest.raises(MissingFields, match="written before .*waste_weight"):
+        multi_settings.multi_settings_of(record)
     grpo = {"method": round_settings.GRPO, "continuations": 16}
     weighted = _multi_settings(**grpo, group_weight=SPREAD, waste_weight=0.01)
     assert multi_round.pass_options(SimpleNamespace(interval_s=4.0), weighted)["waste_weight"] == 0.01
@@ -1953,44 +2011,28 @@ def test_d277_the_waste_weight_defaults_to_none_goes_with_plain_grpo_parses_and_
     assert "--waste-weight is not profiled (D277)" in capsys.readouterr().err
 
 
-def test_d280_the_late_weight_defaults_to_none_goes_with_plain_grpo_parses_and_is_not_profiled(capsys):
-    """D280: `MultiSettings.late_weight` defaults to 0, none (a record without it reads so); it is not profiled; above
-    0 it goes with no points' values, and is not negative, each refused by name; the flag reaches it, and the pass's
-    options carry it; the profiler refuses it by name."""
-    from ts_transformer.experiments import multi_profile
-
-    assert _multi_settings().late_weight == 0.0 and "late_weight" not in multi_process.PROFILED_SETTINGS
+def test_the_later_loss_term_is_deleted_its_weight_kept_at_0_and_another_refused_by_name():
+    """D280's later-loss term is deleted (the user 2026-11-24; replaced by the margin shortfall, its weight 0 from D303
+    on): `MultiSettings.late_weight` keeps 0 (`D_KEPT`), a record without it reads so, a record with another value is
+    refused by name, the pass's options do not carry it and there is no flag."""
+    assert multi_settings.D_KEPT["late_weight"] == 0.0 and _multi_settings().late_weight == 0.0
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(_multi_settings())}}
     del record["inputs"]["settings"]["late_weight"]
-    assert multi_settings.multi_settings_of(record) == _multi_settings()
-    grpo = {"method": round_settings.GRPO, "continuations": 16}
-    weighted = _multi_settings(**grpo, group_weight=SPREAD, late_weight=0.01)
-    assert multi_round.pass_options(SimpleNamespace(interval_s=4.0), weighted)["late_weight"] == 0.01
-    for wrong in ({**grpo, "late_weight": -0.01}, {**grpo, "late_weight": 0.01, "value_depths_s": [32.0]}):
-        with pytest.raises(ValueError, match=r"late_weight -?0.01 \(D280\)"):
-            _multi_settings(**wrong)
-    parser = _d_parser()
-    required = ["--prior", "p", "--instructions", "i", "--executor", "e", "--windows", "w", "--rounds", "1",
-                "--windows-real", "1", "--windows-compressed", "0", "--windows-a", "0", "--windows-d", "0",
-                "--windows-b", "0", "--spans-s", "1", "--batch-rows", "2", "--seed", "1", "--prior-lr", "1e-4",
-                "--traffic-lr", "1e-3", "--weight-decay", "0", "--joint-heads", "4", "--update-groups", "1",
-                "--select-per-airport", "1", "--continuations", "16"]
-    start = _multi_settings().start
-    assert multi_round.settings_from(parser.parse_args(required), start).late_weight == 0.0
-    assert multi_round.settings_from(parser.parse_args(required + ["--late-weight", "0.02"]), start).late_weight \
-        == 0.02
+    with pytest.raises(MissingFields, match="written before .*late_weight"):
+        multi_settings.multi_settings_of(record)
+    with pytest.raises(ValueError, match="late_weight"):
+        _multi_settings(method=round_settings.GRPO, continuations=16, group_weight=SPREAD, late_weight=0.082)
+    assert "late_weight" not in multi_round.pass_options(SimpleNamespace(interval_s=4.0), _multi_settings())
     with pytest.raises(SystemExit):
-        multi_profile.main(required + ["--late-weight", "0.02", "--speak-workers", "2", "--out", "x"])
-    assert "--late-weight is not profiled (D280)" in capsys.readouterr().err
+        _d_parser().parse_args(REQUIRED_FLAGS + ["--late-weight", "0.02"])
 
 
-def test_d280_a_grpo_batch_records_the_later_loss_sums_and_writes_the_failed_groups_only_with_a_weight(
-        setup, tmp_path, monkeypatch):
-    """D280 through stage D's batch speaker, on a batch's groups given their rewards and times to a loss: the record
-    adds the failed groups whose times differ, their sentences and Σ|time − mean| over them, at λ_late 0 too; the groups
-    file holds such a failed group besides only with λ_late above 0; a failed group with a sentence that did not lose
-    separation has no term."""
+def test_a_grpo_batch_records_every_tied_term_by_kind_of_group(setup, tmp_path, monkeypatch):
+    """The record of the tied terms through stage D's batch speaker (the user 2026-11-24): on a batch's groups given
+    their rewards, times to a loss, shortfalls and wastes, the record's ``tied_terms`` is `tied_record` of the groups
+    (every term, every kind), at every weight."""
     from ts_transformer.campaign import grpo_round
+    from ts_transformer.post.branches import TERM_VALUES, tied_record
 
     s = setup
     short_round(monkeypatch, s)
@@ -1998,36 +2040,38 @@ def test_d280_a_grpo_batch_records_the_later_loss_sums_and_writes_the_failed_gro
     window = replace(s["windows"][0], span_s=1.0)
     monkeypatch.setattr(multi_round, "draw_windows", lambda context, settings, rng: ([window], {"drawn": {REAL_KIND: 1}}))
     sampled = grpo_round.sampled_round
-    given = [([0.0, 0.0, 0.0], [40.0, 60.0, 80.0]), ([1.0, 0.0, 1.0], [None, 20.0, None]),
-             ([0.0, 0.0, 0.0], [40.0, None, 80.0]), ([0.0, 0.0, 0.0], [60.0, 60.0, 60.0]),
-             ([1.0, 1.0, 1.0], [None, None, None])]       # failed; informative; one not lost; equal times; landed
+    given = [([0.0, 0.0, 0.0], [40.0, 60.0, 80.0], [10.0, 40.0, 70.0], [None] * 3),       # lost in every draw
+             ([1.0, 0.0, 1.0], [None, 20.0, None], [0.0, 20.0, 1.0], [2.0, None, 2.0]),    # informative
+             ([1.0, 1.0, 1.0], [None] * 3, [0.0, 3.0, 6.0], [5.0, 5.0, 8.0])]               # landed
+    crafted_groups = []
 
     def crafted(*args, **kwargs):
         found = sampled(*args, **kwargs)
         (group,) = found.groups
 
-        def made(rewards, times):
-            first, *others = [replace(x, reward=r, reversals=0, waste_s=None, lost_s=t)
-                              for x, r, t in zip(group.sentences, rewards, times, strict=True)]
+        def made(rewards, times, shortfalls, wastes):
+            first, *others = [replace(x, reward=r, reversals=0, waste_s=w, lost_s=t, shortfall=m)
+                              for x, r, t, m, w in zip(group.sentences, rewards, times, shortfalls, wastes,
+                                                       strict=True)]
             return replace(group, first=first, continuations=tuple(others))
 
-        return replace(found, groups=[made(*g) for g in given])
+        crafted_groups[:] = [made(*g) for g in given]
+        return replace(found, groups=list(crafted_groups))
 
     monkeypatch.setattr(multi_round, "sampled_round", crafted)
     start = _stage_c(s, tmp_path, context)
     for weight in (0.0, 0.01):
-        settings = _multi_settings(start=start, continuations=3, late_weight=weight)
+        settings = _multi_settings(start=start, continuations=3, shortfall_margin=0.2, shortfall_weight=weight)
         stage = multi_round.stage_d()
         model = stage.start(context, settings)[0].eval()
         windows, _ = stage.draw(context, settings, 0)
         directory = tmp_path / f"batch_{weight}"
         directory.mkdir()
         record = stage.speak_batch(model, context, windows, [0], settings, 0, directory, 0)
-        written = torch.load(directory / "groups_0.pt", weights_only=False)
-        assert [[x.lost_s for x in g.sentences] for g in written] == (
-            [given[0][1], given[1][1]] if weight else [given[1][1]])
-        assert (record["late_groups"], record["late_sentences"]) == (1, 3)
-        assert record["late_deviation"] == pytest.approx(40.0) and record["waste_groups"] == 0
+        assert record["tied_terms"] == tied_record(crafted_groups, tuple(TERM_VALUES))
+        assert record["tied_terms"]["shortfall/lost_every_run/sum"] == 120.0
+        assert record["tied_terms"]["waste/tied_above_0/deviation"] == pytest.approx(4.0)
+        assert not {"late_groups", "late_sentences", "late_deviation"} & set(record)
 
 
 REQUIRED_FLAGS = ["--prior", "p", "--instructions", "i", "--executor", "e", "--windows", "w", "--rounds", "1",
@@ -2049,7 +2093,8 @@ def test_d301_the_shortfalls_weight_and_margin_default_to_none_are_checked_parse
     assert not {"shortfall_weight", "shortfall_margin"} & set(multi_process.PROFILED_SETTINGS)
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(plain)}}
     del record["inputs"]["settings"]["shortfall_weight"], record["inputs"]["settings"]["shortfall_margin"]
-    assert multi_settings.multi_settings_of(record) == plain
+    with pytest.raises(MissingFields, match="written before .*shortfall_weight"):
+        multi_settings.multi_settings_of(record)
     grpo = {"method": round_settings.GRPO, "continuations": 16}
     weighted = _multi_settings(**grpo, group_weight=SPREAD, shortfall_weight=0.01, shortfall_margin=0.2)
     assert multi_round.pass_options(SimpleNamespace(interval_s=4.0), weighted)["shortfall_weight"] == 0.01
@@ -2071,6 +2116,71 @@ def test_d301_the_shortfalls_weight_and_margin_default_to_none_are_checked_parse
         with pytest.raises(SystemExit):
             multi_profile.main(REQUIRED_FLAGS + given + ["--speak-workers", "2", "--out", "x"])
         assert "--shortfall-weight and --shortfall-margin are not profiled (D301)" in capsys.readouterr().err
+
+
+def test_the_window_samples_default_to_one_an_aircraft_are_checked_parse_and_reach_the_pass():
+    """`MultiSettings.window_samples` (the user 2026-11-28): `PER_AIRCRAFT` by default (a record without it reads so),
+    `PER_WINDOW` only with ``piece_gib``, another name refused by name; the flag reaches it, and the pass's options
+    carry ``whole_windows``."""
+    plain = _multi_settings()
+    assert plain.window_samples == multi_settings.PER_AIRCRAFT
+    record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(plain)}}
+    del record["inputs"]["settings"]["window_samples"]
+    with pytest.raises(MissingFields, match="written before .*window_samples"):
+        multi_settings.multi_settings_of(record)
+    merged = _multi_settings(window_samples=multi_settings.PER_WINDOW, piece_gib=2.0)
+    for wrong in ({"window_samples": multi_settings.PER_WINDOW}, {"window_samples": "per_run", "piece_gib": 2.0}):
+        with pytest.raises(ValueError, match="window_samples"):
+            _multi_settings(**wrong)
+    context = SimpleNamespace(interval_s=4.0, piece_memory={"fixed": 1.0, "per_row": 1.0, "per_square": 1.0})
+    assert multi_round.pass_options(context, merged)["whole_windows"] is True
+    assert multi_round.pass_options(context, plain)["whole_windows"] is False
+    parser, start = _d_parser(), plain.start
+    parsed = multi_round.settings_from(parser.parse_args(REQUIRED_FLAGS + ["--window-samples", "per_window",
+                                                                           "--piece-gib", "2"]), start)
+    assert parsed.window_samples == multi_settings.PER_WINDOW
+
+
+def test_stage_d_takes_the_shortfall_row_by_row_its_unit_and_the_group_weight_as_stage_c_does(monkeypatch):
+    """The user 2026-11-28: stage D gives the margin shortfall as stage C does, by the same settings and checks —
+    ``shortfall_credit`` (`TIED` by default; `ROWS` only with a margin and the group weight equal, never with points'
+    values), ``shortfall_scale`` (seconds by default; per record only with a margin) and ``group_weight`` (spread by
+    the runner's default, as every campaign's record holds it); a record without the first two reads as their
+    defaults; the flags reach them, the pass's options and the memory measure carry the rows."""
+    from ts_transformer.post.branches import SHORTFALL_PER_RECORD, SHORTFALL_SECONDS
+
+    grpo = {"method": round_settings.GRPO, "continuations": 4}
+    plain = _multi_settings(**grpo)
+    assert (plain.shortfall_credit, plain.shortfall_scale) == (round_settings.TIED, SHORTFALL_SECONDS)
+    record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(plain)}}
+    del record["inputs"]["settings"]["shortfall_credit"], record["inputs"]["settings"]["shortfall_scale"]
+    with pytest.raises(MissingFields, match="written before .*shortfall_credit"):
+        multi_settings.multi_settings_of(record)
+    rows = dict(shortfall_credit=round_settings.ROWS, shortfall_margin=1.0, shortfall_weight=0.02, group_weight=EQUAL,
+                shortfall_scale=SHORTFALL_PER_RECORD)
+    assert _multi_settings(**grpo, **rows).shortfall_credit == round_settings.ROWS
+    for wrong, match in (({**rows, "group_weight": SPREAD}, r"'rows' \(D325\) only with"),
+                         ({**rows, "value_depths_s": [32.0], "shortfall_weight": 0.0}, "without the points' values"),
+                         ({"shortfall_scale": SHORTFALL_PER_RECORD}, "only with a shortfall_margin"),
+                         ({"shortfall_scale": "minutes"}, "shortfall_scale 'minutes'"),
+                         ({"group_weight": "half"}, "group_weight 'half'")):
+        with pytest.raises(ValueError, match=match):
+            _multi_settings(**grpo, **wrong)
+    parser, start = _d_parser(), plain.start
+    parsed = multi_round.settings_from(parser.parse_args(REQUIRED_FLAGS), start)
+    assert (parsed.shortfall_credit, parsed.shortfall_scale, parsed.group_weight) == (
+        round_settings.TIED, SHORTFALL_SECONDS, SPREAD)
+    flags = ["--shortfall-credit", "rows", "--shortfall-margin", "1", "--shortfall-weight", "0.02",
+             "--group-weight", "equal", "--shortfall-scale", "per_record"]
+    parsed = multi_round.settings_from(parser.parse_args(REQUIRED_FLAGS + flags), start)
+    assert (parsed.shortfall_credit, parsed.shortfall_scale, parsed.group_weight) == (
+        round_settings.ROWS, SHORTFALL_PER_RECORD, EQUAL)
+    assert multi_round.pass_options(SimpleNamespace(interval_s=4.0), parsed)["shortfall_rows"] is True
+    assert multi_round.pass_options(SimpleNamespace(interval_s=4.0), plain)["shortfall_rows"] is False
+    measured = []
+    monkeypatch.setattr(multi_round, "pass_memory_of", lambda *args, tied, **kwargs: measured.append(tied))
+    multi_round.stage_d().pass_memory(None, parsed, None, None)
+    assert measured == [(0.0, 0.0, 0.02, True)]
 
 
 def test_d301_d302_a_grpo_batch_records_the_shortfalls_sums_with_a_margin_and_its_windows_that_did_not_land(
@@ -2099,7 +2209,8 @@ def test_d301_d302_a_grpo_batch_records_the_shortfalls_sums_with_a_margin_and_it
         (group,) = found.groups
 
         def made(rewards, shortfalls):
-            first, *others = [replace(x, reward=r, reversals=0, waste_s=None, lost_s=None if r else 50.0, shortfall=m)
+            first, *others = [replace(x, reward=r, reversals=0, waste_s=None, lost_s=None if r else 50.0, shortfall=m,
+                                      shortfall_rows=np.array([0.0] * group.branch + [m]))
                               for x, r, m in zip(group.sentences, rewards, shortfalls, strict=True)]
             return replace(group, first=first, continuations=tuple(others))
 
@@ -2107,12 +2218,14 @@ def test_d301_d302_a_grpo_batch_records_the_shortfalls_sums_with_a_margin_and_it
 
     monkeypatch.setattr(multi_round, "sampled_round", crafted)
     start = _stage_c(s, tmp_path, context)
-    for weight, margin in ((0.0, 0.0), (0.0, 0.2), (0.01, 0.2)):
-        settings = _multi_settings(start=start, continuations=3, shortfall_weight=weight, shortfall_margin=margin)
+    rows = {"shortfall_credit": round_settings.ROWS, "group_weight": EQUAL}
+    for weight, margin, credit in ((0.0, 0.0, {}), (0.0, 0.2, {}), (0.01, 0.2, {}), (0.01, 0.2, rows)):
+        settings = _multi_settings(start=start, continuations=3, shortfall_weight=weight, shortfall_margin=margin,
+                                   **credit)
         stage = multi_round.stage_d()
         model = stage.start(context, settings)[0].eval()
         windows, _ = stage.draw(context, settings, 0)
-        directory = tmp_path / f"batch_{weight}_{margin}"
+        directory = tmp_path / f"batch_{weight}_{margin}_{bool(credit)}"
         directory.mkdir()
         record = stage.speak_batch(model, context, windows, [0], settings, 0, directory, 0)
         assert margins[-1] == margin and record["unlanded"] == [7]
@@ -2122,6 +2235,11 @@ def test_d301_d302_a_grpo_batch_records_the_shortfalls_sums_with_a_margin_and_it
         if margin:
             assert (record["shortfall_groups"], record["shortfall_sentences"]) == (2, 6)
             assert record["shortfall_deviation"] == pytest.approx(60.0 + 6.0)
+            # the user 2026-11-28: under the credit rows stage D writes and records as stage C (`round_speak`'s)
+            assert ("shortfall_rows" in record) == bool(credit)
+            if credit:
+                assert record["shortfall_rows"]["groups"] == 4
+                assert record["shortfall_rows"]["deviation"] == pytest.approx(60.0 + 80.0 / 3.0 + 6.0)
         else:
             assert not {"shortfall_groups", "shortfall_sentences", "shortfall_deviation"} & set(record)
 
@@ -2139,7 +2257,8 @@ def test_d302_the_windows_flown_again_default_to_none_are_not_negative_parse_and
     assert plain.replay_windows == 0 and "replay_windows" not in multi_process.PROFILED_SETTINGS
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(plain)}}
     del record["inputs"]["settings"]["replay_windows"]
-    assert multi_settings.multi_settings_of(record) == plain
+    with pytest.raises(MissingFields, match="written before .*replay_windows"):
+        multi_settings.multi_settings_of(record)
     with pytest.raises(ValueError, match=r"replay_windows -1 \(D302\): not negative"):
         _multi_settings(replay_windows=-1)
     parser = _d_parser()
@@ -2159,7 +2278,8 @@ def test_d306_window_a_without_opposite_defaults_to_any_flight_parses_and_reache
     assert plain.a_without_opposite is False and "a_without_opposite" not in multi_process.PROFILED_SETTINGS
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(plain)}}
     del record["inputs"]["settings"]["a_without_opposite"]
-    assert multi_settings.multi_settings_of(record) == plain
+    with pytest.raises(MissingFields, match="written before .*a_without_opposite"):
+        multi_settings.multi_settings_of(record)
     parser = _d_parser()
     assert multi_round.settings_from(parser.parse_args(REQUIRED_FLAGS), plain.start).a_without_opposite is False
     assert multi_round.settings_from(parser.parse_args(REQUIRED_FLAGS + ["--a-without-opposite"]),
@@ -2234,7 +2354,8 @@ def test_d282_the_waste_margin_defaults_to_none_is_not_negative_parses_and_reach
     assert _multi_settings().waste_margin == 0.0 and "waste_margin" not in multi_process.PROFILED_SETTINGS
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(_multi_settings())}}
     del record["inputs"]["settings"]["waste_margin"]
-    assert multi_settings.multi_settings_of(record) == _multi_settings()
+    with pytest.raises(MissingFields, match="written before .*waste_margin"):
+        multi_settings.multi_settings_of(record)
     with pytest.raises(ValueError, match=r"waste_margin -0.1 \(D282\)"):
         _multi_settings(waste_margin=-0.1)
     parser = _d_parser()
@@ -2274,7 +2395,8 @@ def test_d298_the_waste_reference_and_cap_default_to_the_record_and_none_are_che
     assert _multi_settings().waste_cap is None and "waste_cap" not in multi_process.PROFILED_SETTINGS
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(_multi_settings())}}
     del record["inputs"]["settings"]["waste_reference"], record["inputs"]["settings"]["waste_cap"]
-    assert multi_settings.multi_settings_of(record) == _multi_settings()
+    with pytest.raises(MissingFields, match="written before .*waste_reference"):
+        multi_settings.multi_settings_of(record)
     with pytest.raises(ValueError, match=r"waste_reference 'window' \(D298\)"):
         _multi_settings(waste_reference="window")
     for wrong in (0.0, -1.0, float("nan")):
@@ -2323,7 +2445,8 @@ def test_d288_the_speaking_temperature_defaults_to_1_is_positive_parses_and_the_
     assert _multi_settings().speak_temperature == 1.0 and "speak_temperature" not in multi_process.PROFILED_SETTINGS
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(_multi_settings())}}
     del record["inputs"]["settings"]["speak_temperature"]
-    assert multi_settings.multi_settings_of(record) == _multi_settings()
+    with pytest.raises(MissingFields, match="written before .*speak_temperature"):
+        multi_settings.multi_settings_of(record)
     for wrong in (0.0, -1.0):
         with pytest.raises(ValueError, match=r"speak_temperature .* \(D288\)"):
             _multi_settings(speak_temperature=wrong)
@@ -2375,7 +2498,8 @@ def test_d297_the_kl_weight_defaults_to_the_code_before_it_parses_and_reaches_th
     assert _multi_settings().kl_weight == KL_WEIGHT and "kl_weight" not in multi_process.PROFILED_SETTINGS
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(_multi_settings())}}
     del record["inputs"]["settings"]["kl_weight"]
-    assert multi_settings.multi_settings_of(record) == _multi_settings()
+    with pytest.raises(MissingFields, match="written before .*kl_weight"):
+        multi_settings.multi_settings_of(record)
     for wrong in (-0.01, float("nan")):
         with pytest.raises(ValueError, match=r"kl_weight .* \(D297\)"):
             _multi_settings(kl_weight=wrong)
@@ -2405,7 +2529,8 @@ def test_d290_the_draws_added_to_failed_windows_default_to_none_parse_reach_the_
     assert _multi_settings().failed_extra_draws == 0 and "failed_extra_draws" not in multi_process.PROFILED_SETTINGS
     record = {"schema": multi_settings.MULTI_CAMPAIGN_SCHEMA, "inputs": {"settings": asdict(_multi_settings())}}
     del record["inputs"]["settings"]["failed_extra_draws"]
-    assert multi_settings.multi_settings_of(record) == _multi_settings()
+    with pytest.raises(MissingFields, match="written before .*failed_extra_draws"):
+        multi_settings.multi_settings_of(record)
     for wrong in ({"failed_extra_draws": -1}, {"failed_extra_draws": 4, "value_depths_s": [8.0]}):
         with pytest.raises(ValueError, match=r"failed_extra_draws .* \(D290\)"):
             _multi_settings(**wrong)
@@ -2485,59 +2610,38 @@ def test_d277_a_grpo_batch_records_the_wastes_sums_and_writes_the_tied_groups_on
         assert record["waste_deviation"] == pytest.approx(60.0) and record["reversal_groups"] == 0
 
 
-def test_the_procedure_rules_are_a_setting_of_both_stages_final_by_default_and_given_to_every_window_loop():
-    """The procedure masks' rules (`procedure_rules`, `PROCEDURE_RULES`): a setting of stage C and of stage D, "final"
-    by default — a record without it reads so (the standing permission of 2026-10-07; stage C's `SETTINGS_ADDED`);
-    `--procedure-rules` names them, another name is refused; a context gives them to every window loop
+def test_the_mask_contract_is_a_required_setting_of_both_stages_and_given_to_every_window_loop():
+    """The mask contract (`mask_contract`, `vocabulary.masks.contracts`, the user 2026-11-21): a setting of stage C and
+    of stage D that a record must hold, by name; a name no contract has is refused; a record before the contracts holds
+    the mask groups ``masks`` and reads as their contract (`contracts.settings_record`), groups no record held refused;
+    the command line names one, `DEFAULT_CONTRACT` by default; a context gives it to every window loop
     (`Context.loop_inputs`)."""
-    for settings, of in ((_settings(), round_settings.Settings), (_multi_settings(), MultiSettings)):
-        assert settings.procedure_rules == "final"
+    for settings, of, read in ((_settings(), round_settings.Settings, round_loop.settings_of),
+                               (_multi_settings(), MultiSettings, multi_settings_of)):
+        assert settings.masks == DEFAULT_CONTRACT
         recorded = asdict(settings)
-        del recorded["procedure_rules"]
-        assert of(**recorded) == settings and of(**{**recorded, "procedure_rules": "full"}).procedure_rules == "full"
-    assert "procedure_rules" in round_loop.SETTINGS_ADDED
+        assert recorded["mask_contract"] == DEFAULT_CONTRACT.name and "masks" not in recorded
+        assert of(**recorded) == settings
+        with pytest.raises(ValueError, match="no mask contract"):
+            of(**{**recorded, "mask_contract": "approach-v99"})
+        schema = MULTI_CAMPAIGN_SCHEMA if of is MultiSettings else "ts-post-campaign"
+        before = {key: value for key, value in recorded.items() if key != "mask_contract"}
+        groups = {"procedure": "final", "general": True, "go_around": True, "separation": True}
+        old = {"schema": schema, "inputs": {"settings": {**before, "masks": groups}}}
+        with pytest.raises(ValueError, match="angle column"):                  # before the contracts: refused by name
+            read(old)
+        with pytest.raises(TypeError, match="mask_contract"):
+            of(**before)
     argv = ["--prior", "p", "--instructions", "i", "--executor", "e", "--windows", "w", "--rounds", "1", "--spans-s",
             "300", "--batch-rows", "1", "--seed", "2024", "--prior-lr", "1e-4", "--traffic-lr", "1e-3",
             "--update-groups", "1", "--windows-real", "1", "--windows-a", "0", "--windows-d", "0", "--windows-b", "0"]
-    assert _d_parser().parse_args(argv).procedure_rules == "final"
-    for name in ("lpv-cone", "full"):
-        assert _d_parser().parse_args(argv + ["--procedure-rules", name]).procedure_rules == name
+    assert contract_given(_d_parser().parse_args(argv)) == DEFAULT_CONTRACT
+    assert contract_given(_d_parser().parse_args(argv + ["--masks", V9_NO_SEPARATION.name])) == V9_NO_SEPARATION
     with pytest.raises(SystemExit):
-        _d_parser().parse_args(argv + ["--procedure-rules", "legs"])
+        _d_parser().parse_args(argv + ["--masks", "final"])
     split = {"sentences": {}, "flights": {}, "faults": {}}
+    masks = V9_FULL_NO_GO_AROUND_NO_SEPARATION
     context = SimpleNamespace(splits={"select": split}, geometries={}, finals={}, words=None, interval_s=4.0,
-                              variant="full", edges_reference=None, device=torch.device("cpu"), procedure_rules="full",
-                              speed_mask="crossing")
-    assert round_settings.Context.loop_inputs(context, "select").procedure_rules == "full"
-
-
-def test_the_speed_mask_is_a_setting_of_both_stages_crossing_by_default_and_given_to_every_window_loop():
-    """D307: the speed mask's rule (`masks.speed`, `SPEED_MASKS`) is a setting of stage C and of stage D, "crossing" by
-    default — a record without it reads so (the standing permission of 2026-10-07; stage C's `SETTINGS_ADDED`);
-    another name is refused; `--speed-mask` names it; a context gives it to every window loop
-    (`Context.loop_inputs`)."""
-    for settings, of in ((_settings(), round_settings.Settings), (_multi_settings(), MultiSettings)):
-        assert settings.speed_mask == "crossing"
-        recorded = asdict(settings)
-        del recorded["speed_mask"]
-        assert of(**recorded) == settings and of(**{**recorded, "speed_mask": "least-gap"}).speed_mask == "least-gap"
-        with pytest.raises(ValueError, match="speed_mask"):
-            of(**{**recorded, "speed_mask": "nearest"})
-        # the separation mask is refused at the settings, before a campaign writes anything, under other rules
-        with pytest.raises(ValueError, match="flown with the procedure rules 'final-intercept-missed' only"):
-            of(**{**recorded, "speed_mask": "ifr-separation", "procedure_rules": "final-intercept-da"})
-        assert of(**{**recorded, "speed_mask": "ifr-separation",
-                     "procedure_rules": "final-intercept-missed"}).speed_mask == "ifr-separation"
-    assert "speed_mask" in round_loop.SETTINGS_ADDED
-    argv = ["--prior", "p", "--instructions", "i", "--executor", "e", "--windows", "w", "--rounds", "1", "--spans-s",
-            "300", "--batch-rows", "1", "--seed", "2024", "--prior-lr", "1e-4", "--traffic-lr", "1e-3",
-            "--update-groups", "1", "--windows-real", "1", "--windows-a", "0", "--windows-d", "0", "--windows-b", "0"]
-    assert _d_parser().parse_args(argv).speed_mask == "crossing"
-    assert _d_parser().parse_args(argv + ["--speed-mask", "least-gap"]).speed_mask == "least-gap"
-    with pytest.raises(SystemExit):
-        _d_parser().parse_args(argv + ["--speed-mask", "nearest"])
-    split = {"sentences": {}, "flights": {}, "faults": {}}
-    context = SimpleNamespace(splits={"select": split}, geometries={}, finals={}, words=None, interval_s=4.0,
-                              variant="full", edges_reference=None, device=torch.device("cpu"), procedure_rules="final",
-                              speed_mask="least-gap")
-    assert round_settings.Context.loop_inputs(context, "select").speed_mask == "least-gap"
+                              variant="full", edges_reference=None, device=torch.device("cpu"), masks=masks, winds=None,
+                              recorded_losses="by_rules")
+    assert round_settings.Context.loop_inputs(context, "select").masks == masks

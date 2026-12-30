@@ -25,8 +25,9 @@ from evaluation.windows.judge import judged_line, summed
 from evaluation.windows.selection import selection_of
 from evaluation.windows.tracks import JUDGED_BY_THE_METHOD, read_tracks
 from io_utils import utc_now, write_json_atomic
-from ts_transformer.multi.separation import Answering
-from ts_transformer.repo_layout import REPO_ROOT, git_state, this_checkout
+from traffic_windows.answering import Answering
+from ts_transformer.repo_layout import git_state, this_checkout
+from data_roots import repo_path
 
 #: The format of ``judged/config.json``.
 JUDGED_SCHEMA = "window-tracks-judged-v1"
@@ -42,8 +43,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    absolute = lambda p: p if p.is_absolute() else REPO_ROOT / p                      # noqa: E731
-    tracks_dir = absolute(args.tracks)
+    tracks_dir = repo_path(args.tracks)
     out = tracks_dir / JUDGED
     if out.exists():
         raise SystemExit(f"{out} exists; a judgement is written once, into a new directory")

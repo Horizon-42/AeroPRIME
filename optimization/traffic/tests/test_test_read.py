@@ -8,8 +8,8 @@ import sys
 
 import pytest
 
-import traffic_optimization as to
-from traffic import test_read
+import optimization.traffic_optimization as to
+from optimization.traffic import test_read
 from traffic_windows.record import FIXED_WINDOWS_SCHEMA
 
 RECIPE = {"max_iterations": 3000, "max_duration_s": 2000.0, "rollout_dt_s": 0.5, "row_window_s": 60.0, "margin": 0.01,

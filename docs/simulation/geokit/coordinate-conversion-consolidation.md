@@ -393,7 +393,7 @@ half a day (+ study regen), Phase 3 ≈ half a day, Phase 4 ≈ small.
 - `FEET_TO_METERS`: `optimization/procedure/constraint.py:23`.
 
 ### C. Data pipeline (`data_pipe/trajectory_data_process/`, `apps/frontend/python/`, `bc_lidar_downloader/`)
-- Haversine: `data_pipe/trajectory_data_process/geo.py:12` (`6371.0`), `apps/frontend/python/generate_czml.py:75` (`6_371_000`), `preprocess_waypoints.py:106` (`6371.0088`), `preprocess_obstacles.py:74` (`6371.0`), `preprocess_procedures.py:96` (`6_371_008.8`).
+- Haversine: `data_pipe/trajectory_data_process/geo.py:12` (`6371.0`), `apps/publishing/generate_czml.py:75` (`6_371_000`), `preprocess_waypoints.py:106` (`6371.0088`), `preprocess_obstacles.py:74` (`6371.0`), `preprocess_procedures.py:96` (`6_371_008.8`).
 - Bearing: `generate_czml.py:57`, `preprocess_airports.py:87`.
 - HPR→quaternion: `generate_czml.py:132-222` (`_mat3_multiply`, `_mat3_to_quaternion`, `_hpr_to_ecef_quaternion`), velocity→heading/pitch `generate_czml.py:89-127`.
 - metres/deg + bbox: `geo.py:26` (`110.574`/`111.320`), `preprocess_airports.py:70-125` (`111_320`), `preprocess_usgs_tnm_terrain.py:403-416` (polynomial) + `:123` (`111.32`), `bc_lidar_downloader/download_bc_lidar.py:348` (`111.32`).

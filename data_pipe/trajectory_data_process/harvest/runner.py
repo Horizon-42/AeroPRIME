@@ -31,7 +31,7 @@ from __future__ import annotations
 import json
 import socket
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from time import sleep as _sleep
 from typing import Any, Callable, Iterator, Sequence
 
@@ -41,7 +41,7 @@ from trajectory_data_process.acquisition.opensky_history import (
     HARVEST_STATE_VECTOR_COLUMNS,
     fetch_history_dataframe,
 )
-from trajectory_data_process.geo import bounds_from_radius_km
+from geokit import bounds_from_radius_km
 from trajectory_data_process.harvest.airports import Airport
 from trajectory_data_process.harvest.classify import ClassifiedTrack, classify_tracks
 from trajectory_data_process.harvest.history_store import DiskHistoryStore
@@ -50,6 +50,7 @@ from trajectory_data_process.harvest.tracks import (
     DEFAULT_CROP_RADIUS_KM,
     reconstruct_tracks,
 )
+from traffic_scene.grid import parse_utc
 
 DEFAULT_CHUNK_HOURS = 6.0
 DEFAULT_MAX_LOOKBACK_DAYS = 30.0
@@ -138,7 +139,7 @@ def harvest_airport(
     log: Callable[[str], None] = print,
 ) -> HarvestResult:
     """Scan backward until each runway reaches its target, then reconstruct and store."""
-    stop = plan.start or datetime.now(tz=_utc())
+    stop = plan.start or datetime.now(tz=timezone.utc)
     earliest = stop - timedelta(days=plan.max_lookback_days)
     bounds = bounds_from_radius_km(airport.lat, airport.lon, plan.radius_km)
 
@@ -154,7 +155,7 @@ def harvest_airport(
 
     checkpoint = _load_checkpoint(paths, airport, plan, stop)
     if checkpoint is not None:
-        cursor = _parse_utc(checkpoint["cursor_utc"])
+        cursor = parse_utc(checkpoint["cursor_utc"])
         chunks = int(checkpoint["chunks_fetched"])
         per_runway = _integer_counts(checkpoint["per_runway"], per_runway)
         per_aircraft = {
@@ -163,7 +164,7 @@ def harvest_airport(
             if isinstance(counts, dict)
         }
         last_new = {
-            ident: _parse_utc(checkpoint["last_new"].get(ident, stop.isoformat()))
+            ident: parse_utc(checkpoint["last_new"].get(ident, stop.isoformat()))
             for ident in per_runway
         }
         given_up = {
@@ -401,7 +402,7 @@ def checkpoint_start(paths: HarvestPaths) -> datetime | None:
         state = json.loads(paths.checkpoint_state.read_text(encoding="utf-8"))
         if state.get("version") != CHECKPOINT_VERSION:
             return None
-        return _parse_utc(state["start_utc"])
+        return parse_utc(state["start_utc"])
     except (FileNotFoundError, json.JSONDecodeError, KeyError, TypeError, ValueError):
         return None
 
@@ -516,12 +517,3 @@ def _integer_counts(
     return counts
 
 
-def _parse_utc(value: str) -> datetime:
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=_utc())
-
-
-def _utc():
-    from datetime import timezone
-
-    return timezone.utc

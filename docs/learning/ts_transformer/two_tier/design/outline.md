@@ -60,7 +60,7 @@ generation), `campaign/window_loop.py` (a traffic window), `simulation/executor/
 
 | Document | What it holds | Thesis |
 |---|---|---|
-| `vocabulary.md` | The five instruction primitives and their values, the step grid and the lead, the grammar, the procedure masks | Methodology, Instruction Primitives |
+| `vocabulary.md` | The four columns (the thesis's five primitives, alt and fpa in one column), classes and positions, the step grid, the vertical reach, the grammar, the masks and their contracts | Methodology, Instruction Primitives |
 | `executor.md` | The point-mass plant, the dynamic inversion and its limits, the ends of a flight, the landing judge | Methodology, Tier-2; Experiment, Metrics |
 | `prior.md` | The network: inputs and their embedding, the three attentions, the constrained decoding, the key–value cache | Methodology, Model Architecture; Implementation, Core Model |
 | `training.md` | The training data (instruction labelling, splits, traffic windows), the pre-training, the two phases of post-training with GRPO | Methodology, Training; Implementation, Data |

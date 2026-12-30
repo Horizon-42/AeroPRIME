@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from ts_transformer.data.channels import states_from_channels
-from ts_transformer.data.series import FlightSeries
+from flight_series.channels import states_from_channels
+from flight_series.series import FlightSeries
 
 
 def rollout_context(series: FlightSeries, anchor: int) -> dict[str, np.ndarray]:

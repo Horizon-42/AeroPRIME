@@ -1,22 +1,20 @@
 import casadi as ca
 
+from .common import GRAVITY_MPS2
+from .isa import ISA_DENSITY_EXPONENT, ISA_LAPSE_K_PER_M, ISA_RHO0_KG_M3, ISA_T0_K
+
 def clamp_expr(x, lower, upper):
     return ca.fmin(ca.fmax(x, lower), upper)
 
 def isa_density_expr(h):
-    T0 = 288.15  # Sea level standard temperature (K)
-    L = 0.0065   # Temperature lapse rate (K/m)
-    RHO0 = 1.225  # Sea level standard density (kg/m^3)
-
-    T_h = T0 - L * h
-    rho_h = RHO0 * (T_h / T0)**4.25588
-    return rho_h
+    """`isa.isa_density` as a casadi expression (the constants are `isa`'s)."""
+    T_h = ISA_T0_K - ISA_LAPSE_K_PER_M * h
+    return ISA_RHO0_KG_M3 * (T_h / ISA_T0_K)**ISA_DENSITY_EXPONENT
 
 def aerodynamic_coefficients_expr(n_cmd, V, m, rho, aero_params):
+    # the aero row in `aircraft.aero_params.AERO_ROW_FIELDS`' order (a mirror: unpacked by position)
     S, Cl_max, Cd0, k, stall_threshold, k_stall = aero_params[0], aero_params[1], aero_params[2], aero_params[3], aero_params[4], aero_params[5]
-    g = 9.81  # gravity (m/s^2)
-
-    Cl_req = n_cmd*m*g/(0.5*rho*S*V**2)
+    Cl_req = n_cmd*m*GRAVITY_MPS2/(0.5*rho*S*V**2)
     r = Cl_req / Cl_max
     stalled = r > 1.0
     Cl = ca.if_else(stalled, Cl_max, Cl_req)  # cap Cl at Cl_max to model stall

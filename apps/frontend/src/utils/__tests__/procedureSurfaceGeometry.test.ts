@@ -6,8 +6,9 @@ import {
   buildFinalApproachSurfaceStatus,
   buildLnavFinalOea,
   buildLnavVnavOcs,
-  buildPrecisionFinalSurfaces,
+  buildWOcsSurface,
 } from "../procedureSurfaceGeometry";
+import type { AirportWOcs } from "../../data/trainingProcedure";
 
 const finalGeoPositions: GeoPoint[] = [
   { lonDeg: -78.84, latDeg: 35.84, altM: 670.56 },
@@ -241,40 +242,80 @@ describe("procedure surface geometry", () => {
     ]);
   });
 
-  it("builds independent LPV W/X/Y debug-estimate surfaces from GPA and TCH", () => {
+  it("builds the LPV W OCS from the airport's procedure file, in the exporter's layout", () => {
     const lpvSegment: ProcedureSegment = {
       ...finalSegment,
       segmentType: "FINAL_LPV",
       verticalRule: { kind: "LPV_GLS_SURFACES", gpaDeg: 3, tchFt: 50 },
       constructionFlags: { collapsedApproachModes: ["LPV", "LNAV"] },
     };
-    const oea = buildLnavFinalOea(lpvSegment, finalCenterline).geometry;
-    const precisionResult = buildPrecisionFinalSurfaces(lpvSegment, finalCenterline, oea, {
-      samplingStepNm: 0.25,
-    });
-
-    expect(precisionResult.diagnostics).toEqual([]);
-    expect(precisionResult.geometries.map((surface) => surface.surfaceType)).toEqual([
-      "LPV_W",
-      "LPV_X",
-      "LPV_Y",
-    ]);
-    expect(precisionResult.geometries.map((surface) => surface.geometryId)).toEqual([
-      "segment:final:lpv-w",
-      "segment:final:lpv-x",
-      "segment:final:lpv-y",
-    ]);
+    const result = buildWOcsSurface(lpvSegment, "05L", W_OCS);
+    expect(result.diagnostics).toEqual([]);
+    const [surface] = result.geometries;
+    expect(surface.surfaceType).toBe("LPV_W");
+    // the floor is the centerline, from the FAF to the threshold, the origin of its rise among its points
+    expect(surface.centerline.geoPositions.map((point) => point.altM)).toEqual([...W_OCS.ocsFloor.heightMslM].reverse());
+    // each side is the outline's, at the floor's height where the two meet (the origin is not an outline point)
+    expect(surface.ribbon.rightGeoBoundary.map((point) => [point.latDeg, point.altM])).toEqual([
+      [35.003, 113], [35.002, 112], [35.001, 111], [35.0, 110]]);
+    expect(surface.ribbon.leftGeoBoundary.map((point) => [point.latDeg, point.altM])).toEqual([
+      [35.003, 113], [35.002, 112], [35.001, 111], [35.0, 110]]);
+    // flown southbound (the FAF north of the threshold): right of the course is west
+    expect(surface.ribbon.rightGeoBoundary.every((point) => point.lonDeg === -79.001)).toBe(true);
+    expect(surface.ribbon.leftGeoBoundary.every((point) => point.lonDeg === -78.999)).toBe(true);
+    expect(surface.ribbon.halfWidthNmSamples.map((sample) => sample.stationNm * 1852)).toEqual([0, 100, 200, 300]);
 
     const statusResult = buildFinalApproachSurfaceStatus(
-      lpvSegment,
-      oea,
-      null,
-      precisionResult.geometries,
-    );
+      lpvSegment, buildLnavFinalOea(lpvSegment, finalCenterline).geometry, null, result.geometries);
     expect(statusResult.status).toMatchObject({
-      constructedSurfaceTypes: ["LNAV_FINAL_OEA", "LPV_W", "LPV_X", "LPV_Y"],
-      missingSurfaceTypes: [],
-      constructionStatus: "MODE_SPECIFIC_SURFACES_CONSTRUCTED",
+      constructedSurfaceTypes: ["LNAV_FINAL_OEA", "LPV_W"],
+      missingSurfaceTypes: ["LPV_X", "LPV_Y"],             // the masks use the W surface only; X and Y are not drawn
     });
   });
+
+  it("keeps every floor point when the origin of the rise is one of the outline's distances", () => {
+    const lpvSegment: ProcedureSegment = { ...finalSegment, segmentType: "FINAL_LPV", constructionFlags: {} };
+    const onOutline = { ...W_OCS, ocsFloor: { ...W_OCS.ocsFloor, originBeforeThresholdM: 100,
+      beforeThresholdM: [0, 100, 200, 300], lat: [35.0, 35.001, 35.002, 35.003], lon: [-79, -79, -79, -79],
+      heightMslM: [110, 110, 112, 114] } };
+    const result = buildWOcsSurface(lpvSegment, "05L", onOutline);
+    expect(result.diagnostics).toEqual([]);
+    const [surface] = result.geometries;
+    expect(surface.centerline.geoPositions.map((point) => point.altM)).toEqual([114, 112, 110, 110]);
+    expect(surface.ribbon.rightGeoBoundary.map((point) => point.altM)).toEqual([114, 112, 110, 110]);
+  });
+
+  it("builds no W OCS for a runway the file does not hold, nor from a block in another layout, and says why", () => {
+    const lpvSegment: ProcedureSegment = { ...finalSegment, segmentType: "FINAL_LPV", constructionFlags: {} };
+    const absent = buildWOcsSurface(lpvSegment, "23R", undefined);
+    expect(absent.geometries).toEqual([]);
+    expect(absent.diagnostics).toEqual([expect.objectContaining({ severity: "INFO", code: "SOURCE_INCOMPLETE" })]);
+
+    const short = { ...W_OCS, ocsFloor: { ...W_OCS.ocsFloor, beforeThresholdM: [0, 61, 100],
+      lat: [35, 35, 35.001], lon: [-79, -79, -79], heightMslM: [110, 110, 111] } };
+    const broken = buildWOcsSurface(lpvSegment, "05L", short);
+    expect(broken.geometries).toEqual([]);
+    expect(broken.diagnostics).toEqual([expect.objectContaining({ severity: "ERROR" })]);
+
+    expect(buildWOcsSurface({ ...lpvSegment, segmentType: "FINAL_LNAV" }, "05L", W_OCS)).toEqual(
+      { geometries: [], diagnostics: [] });                // not an LPV final: nothing asked
+  });
 });
+
+/** A runway's block as `training_procedure.procedure_block` writes it: four distances 0..300 m before the threshold, the
+ *  outline's right side out to the FAF and its left side back, the floor at the same distances plus its origin (61 m). */
+const W_OCS: AirportWOcs = {
+  ident: "05L",
+  fafBeforeThresholdM: 300,
+  region: {
+    eM: [-1, -1, -1, -1, 1, 1, 1, 1, -1], nM: [0, 100, 200, 300, 300, 200, 100, 0, 0],
+    lat: [35.0, 35.001, 35.002, 35.003, 35.003, 35.002, 35.001, 35.0, 35.0],
+    lon: [-79.001, -79.001, -79.001, -79.001, -78.999, -78.999, -78.999, -78.999, -79.001],
+  },
+  ocsFloor: {
+    originBeforeThresholdM: 61, angleDeg: 1.68,
+    beforeThresholdM: [0, 61, 100, 200, 300],
+    lat: [35.0, 35.00061, 35.001, 35.002, 35.003], lon: [-79, -79, -79, -79, -79],
+    heightMslM: [110, 110, 111, 112, 113],
+  },
+};

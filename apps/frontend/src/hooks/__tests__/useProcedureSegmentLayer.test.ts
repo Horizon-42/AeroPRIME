@@ -364,7 +364,7 @@ const renderBundleData = {
               surfaceId: "segment:final:lpv-w",
               segmentId: "segment:final",
               sourceLegIds: ["leg:final:faf", "leg:final:rw"],
-              kind: "FINAL_PRECISION_DEBUG",
+              kind: "FINAL_W_OCS",
               status: "DEBUG_ESTIMATE",
               centerline: {
                 geoPositions,
@@ -598,7 +598,7 @@ const renderBundleData = {
                   geometryId: "segment:final:lpv-w",
                   segmentId: "segment:final",
                   surfaceType: "LPV_W",
-                  constructionStatus: "GPA_TCH_DEBUG_ESTIMATE",
+                  constructionStatus: "PROCEDURE_MASK_EXPORT",
                   centerline: {
                     geoPositions,
                     worldPositions: [],
@@ -606,13 +606,8 @@ const renderBundleData = {
                     isArc: false,
                   },
                   ribbon,
-                  widthScale: 1,
-                  verticalProfile: {
-                    gpaDeg: 3,
-                    tchFt: 50,
-                    thresholdElevationFtMsl: 800,
-                    thresholdStationNm: 3,
-                  },
+                  originBeforeThresholdM: 61,
+                  angleDeg: 1.68,
                   notes: [],
                 },
               ],
@@ -1166,7 +1161,7 @@ describe("useProcedureSegmentLayer", () => {
     const caMahfConnector = entities.find((entity) => String(entity.id).includes("-ca-mahf-connector-"));
     const finalAltitude = entities.find((entity) => String(entity.id).includes("-altitude-leg:final:faf"));
     const turnFill = entities.find((entity) => String(entity.id).includes("-turn-1-primary"));
-    const debugSurface = entities.find((entity) => String(entity.id).includes("-precision-lpv-w"));
+    const wOcs = entities.find((entity) => String(entity.id).includes("-precision-lpv-w"));    // a protection surface
     const turningDebugSurface = entities.find((entity) =>
       String(entity.id).includes("-turning-missed-debug-turning-missed-tia-boundary") &&
       entity.polygon,
@@ -1181,7 +1176,7 @@ describe("useProcedureSegmentLayer", () => {
     expect(missedConnectorSurface.show).toBe(false);
     expect(caMahfConnector.show).toBe(false);
     expect(turnFill.show).toBe(false);
-    expect(debugSurface.show).toBe(false);
+    expect(wOcs.show).toBe(true);                // a protection surface: shown from the default level
     expect(turningDebugSurface.show).toBe(false);
 
     setProcedureDisplayLevel("ESTIMATED");
@@ -1194,7 +1189,7 @@ describe("useProcedureSegmentLayer", () => {
     expect(missedConnectorSurface.show).toBe(true);
     expect(caMahfConnector.show).toBe(true);
     expect(turnFill.show).toBe(false);
-    expect(debugSurface.show).toBe(false);
+    expect(wOcs.show).toBe(true);
     expect(turningDebugSurface.show).toBe(false);
 
     setProcedureDisplayLevel("VISUAL_AID");
@@ -1202,7 +1197,7 @@ describe("useProcedureSegmentLayer", () => {
 
     expect(verticalProfile.show).toBe(true);
     expect(turnFill.show).toBe(true);
-    expect(debugSurface.show).toBe(false);
+    expect(wOcs.show).toBe(true);
     expect(turningDebugSurface.show).toBe(false);
 
     setProcedureDisplayLevel("DEBUG");
@@ -1210,7 +1205,7 @@ describe("useProcedureSegmentLayer", () => {
 
     expect(ocs.show).toBe(true);
     expect(turnFill.show).toBe(true);
-    expect(debugSurface.show).toBe(true);
+    expect(wOcs.show).toBe(true);
     expect(turningDebugSurface.show).toBe(true);
   });
 

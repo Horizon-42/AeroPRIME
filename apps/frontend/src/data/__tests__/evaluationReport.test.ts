@@ -6,7 +6,7 @@ import {
   isEvaluationReport,
 } from "../evaluationReport";
 
-function reportWith(observed: unknown) {
+function report() {
   return {
     schema_version: EVALUATION_REPORT_SCHEMA_VERSION,
     methodology: {
@@ -29,11 +29,11 @@ function reportWith(observed: unknown) {
       },
     },
     total: 0,
+    measured: 0,
     solved: 0,
     verdict_counts: { pass: 0, fail: 0, indeterminate: 0 },
     assessment_contexts: [],
     trajectories: [],
-    observed,
   };
 }
 
@@ -49,46 +49,36 @@ describe("composeVerdict (mirror of judge.metrics._composite)", () => {
 });
 
 
-describe("isEvaluationReport observed availability contract", () => {
+describe("isEvaluationReport", () => {
   it("reads a row's event and violations only when each has a name, refusing another value", () => {
-    const row = { id: "a", solved: true, verdict: "fail", bounds: {}, event_status: "threshold_not_bracketed",
+    const row = { id: "a", flight_key: "a_17L_abc123_20260101T000000Z", solved: true, verdict: "fail", bounds: {}, event_status: "threshold_not_bracketed",
       violations: ["threshold_not_bracketed"] };
-    expect(isEvaluationReport({ ...reportWith(undefined), trajectories: [row] })).toBe(true);
-    expect(isEvaluationReport({ ...reportWith(undefined), trajectories: [{ ...row, event_status: "landed_somewhere" }] }))
+    expect(isEvaluationReport({ ...report(), trajectories: [row] })).toBe(true);
+    expect(isEvaluationReport({ ...report(), trajectories: [{ ...row, event_status: "landed_somewhere" }] }))
       .toBe(false);
-    expect(isEvaluationReport({ ...reportWith(undefined), trajectories: [{ ...row, violations: ["constructor"] }] }))
+    expect(isEvaluationReport({ ...report(), trajectories: [{ ...row, violations: ["constructor"] }] }))
       .toBe(false);
   });
 
   it("refuses every other report version, the earlier speed-gated ones too", () => {
     for (const version of ["terminal-approach-evaluation-v2", "terminal-approach-evaluation-v8"]) {
-      expect(isEvaluationReport({ ...reportWith(undefined), schema_version: version })).toBe(false);
+      expect(isEvaluationReport({ ...report(), schema_version: version })).toBe(false);
     }
   });
 
   it("rejects the current schema without the auditable common RNAV vertical methodology", () => {
     expect(isEvaluationReport({
-      ...reportWith(undefined),
+      ...report(),
       methodology: {},
     })).toBe(false);
   });
 
-  it("accepts a consistent pre-filter arrival-candidate aggregate", () => {
-    expect(isEvaluationReport(reportWith({
-      denominator: "arrival_candidates_excluding_not_landing",
-      event_denominator: 3,
-      event_estimated: 1,
-      event_unavailable: 2,
-      event_estimated_rate: 1 / 3,
-      excluded_not_landing: 1,
-    }))).toBe(true);
-  });
-
-  it("rejects the old selected-record availability shape", () => {
-    expect(isEvaluationReport(reportWith({
-      event_estimated: 1,
-      event_unavailable: 0,
-      event_estimated_rate: 1,
-    }))).toBe(false);
+  it("refuses a row without its flight key: the Details list matches drawn flights by it", () => {
+    const row = { id: "a", flight_key: "a_17L_abc123_20260101T000000Z", solved: true, verdict: "pass", bounds: {},
+      event_status: "threshold_not_bracketed", violations: [] };
+    expect(isEvaluationReport({ ...report(), trajectories: [row] })).toBe(true);
+    const { flight_key: _key, ...keyless } = row;
+    expect(isEvaluationReport({ ...report(), trajectories: [keyless] })).toBe(false);
+    expect(isEvaluationReport({ ...report(), trajectories: [{ ...row, flight_key: null }] })).toBe(false);
   });
 });

@@ -129,6 +129,33 @@ describe("the sample", () => {
     expect(lossesOf(sample.windows[0].rounds[0], sample.windows[0].commanded[0].datasetId)).toEqual([]);
   });
 
+  it("reads each traffic aircraft's kind: an arrival, a recorded departure, and a set written before the kinds", () => {
+    expect(sample.windows[1].traffic[0].kind).toBe("arrival");
+    const read = (change: (traffic: Record<string, any>) => void) => {
+      const raw = stageCSampleFile();
+      change(raw.windows[1].traffic[0]);
+      return parseTrainingWindowSample(raw, stageCProcedureFile(), "C");
+    };
+    // a set written before 2026-11-22 holds no kind: not recorded, drawn as an arrival
+    const before = read((traffic) => { delete traffic.kind; });
+    if (!before.ok) throw new Error(before.problem);
+    expect(before.value.windows[1].traffic[0].kind).toBeNull();
+    // a recorded departure: no landing, its departure runway need not be a candidate
+    const departure = read((traffic) => {
+      Object.assign(traffic, { kind: "departure", role: "recorded", shiftS: null, runway: "14", landingS: null });
+    });
+    if (!departure.ok) throw new Error(departure.problem);
+    expect(departure.value.windows[1].traffic[0]).toMatchObject({ kind: "departure", runway: "14", landingS: null });
+    const unknown = read((traffic) => { traffic.kind = "other"; });
+    expect(!unknown.ok && unknown.problem).toContain("not one of arrival, departure");
+    const landed = read((traffic) => { Object.assign(traffic, { kind: "departure", role: "recorded", shiftS: null }); });
+    expect(!landed.ok && landed.problem).toContain("a departure has a landing");
+    const inserted = read((traffic) => { Object.assign(traffic, { kind: "departure", landingS: null }); });
+    expect(!inserted.ok && inserted.problem).toContain("a departure is only recorded");
+    const noLanding = read((traffic) => { traffic.landingS = null; });
+    expect(!noLanding.ok && noLanding.problem).toContain("an arrival has no landing");
+  });
+
   it("reads window B's moved start, and no other window has one", () => {
     const real = sample.windows[0].commanded[0];
     const moved = sample.windows[2].commanded[0];
@@ -220,6 +247,24 @@ describe("the sample", () => {
     expect(withMissing.value.cohort).toMatchObject({ notFound: [{ flight: "KXXX:GONE", row0S: 0 }] });
     expect(cohortText(withMissing.value.cohort)).toContain("1 of the list's windows here are none of this campaign's select windows: KXXX:GONE");
     expect(cohortText(listed.value.cohort)).not.toContain("none of this campaign's");
+  });
+
+  it("reads a case set's cohort (the case library, case_export): its case, numbers and library", () => {
+    const file = stageCListedSampleFile();
+    file.cohort = { form: "case", split: "train", windows: 1, case: "c1", title: "A title", why: "Why it matters.",
+      numbers: { from: "train", round: 10, place: 3567, draw: 0 }, library: "docs/cases.json", sha256: "a".repeat(64) };
+    file.windows = file.windows.slice(0, 1);
+    const read = parseTrainingWindowSample(file, stageCListedProcedureFile(), "C");
+    if (!read.ok) throw new Error(read.problem);
+    expect(read.value.cohort).toEqual({ form: "case", split: "train", windows: 1, case: "c1", title: "A title",
+      why: "Why it matters.", numbers: { from: "train", round: 10, place: 3567, draw: 0 }, library: "docs/cases.json",
+      sha256: "a".repeat(64) });
+    expect(cohortText(read.value.cohort)).toContain("run 0 of window 3567 of round 10's training draw");
+    // numbers from another split than the set's, refused by name
+    const other = structuredClone(file);
+    other.cohort.numbers = { from: "select", place: 3, draw: 1 };
+    const refused = parseTrainingWindowSample(other, stageCListedProcedureFile(), "C");
+    expect(!refused.ok && refused.problem).toContain("numbers from select");
   });
 
   it("refuses v4, and another schema, by name", () => {

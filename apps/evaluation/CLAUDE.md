@@ -1,6 +1,7 @@
 # evaluation — the reports
 
-The batch CLI (`cli`, `__main__`), the HTML report (`visualize`) and the record writer (`record_writer`). The judging
+The batch CLI (`cli`, `__main__`) and the HTML report (`visualize`); the record writer is `judge.record_writer`
+(architecture review 2.1). The judging
 core they run, its contracts and gotchas (EV IDs) are `simulation/judge/` — read `simulation/judge/CLAUDE.md`.
 
 - `windows/`: traffic windows flown by any method, judged by ONE judge (the user, 2026-11-16). Every producer writes

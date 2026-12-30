@@ -2,7 +2,7 @@
 model's stage D judges its windows (the user, 2026-11-15; one judge for every method, 2026-11-16).
 
 **A flown aircraft's landing outcome** (`landing_judged`): its states and load factors on the 2 s rows from its start,
-judged by the executor's events with the evaluation package's landing verdict (`judge.landing.outcome_of_track`), R its
+judged by the executor's events with the evaluation package's landing verdict (`landing_judge.outcome_of_track`), R its
 landed runway on every row, G false; the speed at the crossing read as the tracks say (`windows.tracks.METAR`: a
 ground speed plus the METAR headwind at the crossing's UTC; `NO_WIND`: as flown). A track that ends before its time
 limit with no event is ``replay_ended``.
@@ -12,17 +12,18 @@ in every share), on its record from its start in its window (judged by the posit
 it leaves the scene at), answering for no loss (``silent``). One whose record ends at its start (window B's anchor: its
 moved history ends there) leaves the scene at its start (the user, 2026-11-16).
 
-**Separation** (`window_losses`) is stage D's (`ts_transformer.multi.separation`): at each step of the window (every Δ
+**Separation** (`window_losses`) is stage D's (`traffic_windows.answering`): at each step of the window (every Δ
 from its first row 0), the judged set is the commanded aircraft in the air — before its start on its record (window B's
 anchor: its moved record; R from its record's words, G false), after it on its flown positions (R its landed runway, G
 false, never over its threshold), and a commanded aircraft that landed in the Δ before the step once more, over its
-threshold at its outcome's row (the wake minimum behind a commanded leader) — then the recorded aircraft
+threshold at its outcome's row (the wake minimum behind a commanded leader; the threshold rules on it, J14 and J15,
+the only losses it answers for, the user 2026-11-23) — then the recorded aircraft
 (`Window.others_at`). Of each loss, the commanded aircraft that answer are stage D's (`Answering`: those the rules make
 responsible, and the commanded one of a loss that the records kept). Only an aircraft that flies its own rows and is not
-silent answers: one in its record before its start, one over its threshold, and one that has answered already answer
-for nothing. An aircraft is judged at the steps after its start and before its outcome's row (stage C judges no
-aircraft at the step it ends in). No method reacts to a loss here: an aircraft that answered flies on, as stage D's
-silent aircraft does.
+silent answers: one in its record before its start and one that has answered already answer for nothing. An aircraft
+is judged at the steps after its start and before its outcome's row (stage C judges no aircraft at the step it ends
+in), and, landed, at the step over its threshold above. No method reacts to a loss here: an aircraft that answered
+flies on, as stage D's silent aircraft does.
 
 **The outcome** of an aircraft (`judged_line`) is ``lost_separation`` when it answered for a loss before its landing
 outcome's row, else its landing outcome (``landing_outcome`` keeps the landing outcome in both cases).
@@ -36,15 +37,14 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from judge.landing import LANDED, TIMEOUT, outcome_of_track
+from landing_judge import LANDED, TIMEOUT, outcome_of_track
 from traffic_scene.runway_schedule import Separation
-from traffic_windows.judge import scene_aircraft, step_losses, traffic
+from traffic_windows.judge import scene_aircraft, scene_position_at, step_losses, traffic
 from traffic_windows.kind_names import kind_of
-from traffic_windows.recorded import Aircraft, AircraftAt
-from ts_transformer.campaign.baseline_judge import Judged, judge_track
-from ts_transformer.campaign.multi_settings import span_key
-from ts_transformer.campaign.optimizer_tracks import NO_SOLUTION, REPLAY_ENDED
-from ts_transformer.multi.separation import Answering, classify
+from traffic_windows.recorded import Aircraft, AircraftAt, rows_position_at
+from track_judge import NO_SOLUTION, REPLAY_ENDED, Judged, judge_track
+from traffic_windows.multi import span_key
+from traffic_windows.answering import Answering, classify
 from vocabulary.masks.procedure import Final
 from vocabulary.spec import VocabularySpec
 
@@ -104,6 +104,11 @@ def window_losses(flight: WindowFlight, tracks: Sequence[np.ndarray], judged: Se
     window, interval = flight.window, flight.window.scene.interval_s
     found: list[dict[str, Any] | None] = [None] * len(flight.flyers)
     ends = [f.start_s + j.end_row * row_s for f, j in zip(flight.flyers, judged)]
+    # where each was at a departure's roll start (the release): its track from its start, before it its record
+    flown = {f.key: (lambda time, f=f, track=track: rows_position_at(track[:, 0], track[:, 1], f.start_s, row_s, time,
+                                                                     f.key))
+             for f, track in zip(flight.flyers, tracks)}
+    position_at = scene_position_at(window.scene, [f.record for f in flight.flyers], flown)
     step = 0
     while window.step_s(step + 1) <= max(ends) + interval + 1e-6:
         step += 1
@@ -120,14 +125,16 @@ def window_losses(flight: WindowFlight, tracks: Sequence[np.ndarray], judged: Se
                 present.append((k, _flown(f.key, track, row, f.record.runway_index, f.record.category, over=False),
                                 found[k] is None and not silent[k]))
             elif j.outcome == LANDED and time_s - interval < ends[k] - 1e-6:
+                # over its threshold it answers only for the threshold rules on it (`answering.answers`)
                 present.append((k, _flown(f.key, track, j.end_row, f.record.runway_index, f.record.category, over=True),
-                                False))
+                                found[k] is None and not silent[k]))
         if not any(answers for _, _, answers in present):
             continue
         aircraft = scene_aircraft(AircraftAt.of([a for _, a, _ in present]), window.others_at(step))
-        scene = traffic(aircraft, window.scene.geometry, separation, finals, row_s)
+        scene = traffic(aircraft, window.scene.geometry, separation, finals, row_s, time_s=time_s,
+                        position_at=position_at)
         commanded = len(present)
-        for loss in step_losses(scene, aircraft.last_step, separation):
+        for loss in step_losses(scene, aircraft.last_step, separation, window.scene.judge):
             for place in answering(window, step, loss, aircraft, commanded):
                 k, _, answers = present[place]
                 if not answers or found[k] is not None:     # its first loss: one found earlier in this step
@@ -135,7 +142,7 @@ def window_losses(flight: WindowFlight, tracks: Sequence[np.ndarray], judged: Se
                 other = loss.j if loss.i == place else loss.i
                 found[k] = {"step": step, "time_s": time_s - flight.flyers[k].start_s, "kind": loss.kind,
                             "relation": loss.relation, "other": aircraft.keys[other],
-                            "pair": classify(loss.i, loss.j, loss.responsible, commanded),
+                            "pair": classify(loss, commanded),               # the class `Answering` reads
                             "required_m": loss.required_m, "distance_m": loss.distance_m,
                             "vertical_m": loss.vertical_m}
     return found

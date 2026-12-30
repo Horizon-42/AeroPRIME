@@ -28,7 +28,7 @@ are all 0. Each flight's records, words, states and sentence are of its own rows
 **Given rows.** A flight that the start took over K rows after its first predicted step (an aircraft airborne at t0;
 the start's `Loop.given`, read from the loop) has the role `GIVEN` between observed and drawn, for its own rows
 s … s + K − 1: the speaker encodes its row with its record's state there (the start's observed rows reach its start)
-and hears its labelled instructions of the row at the height the labelling gave them at (`start.given_heights_m`);
+and hears its labelled instructions of the row;
 nothing is drawn or flown, and `step` gives `UNCHANGED` for it.
 Its sentence holds its given rows: `said` and `generated` begin with the K given words (a given row's go-around and
 word probabilities NaN, nothing permitted, blocked or on the final: no distribution was drawn), `states` with its
@@ -55,19 +55,24 @@ import numpy as np
 import torch
 
 from traffic_scene.grid import interval_rows
-from judge.landing import TIMEOUT, Outcome
-from ts_transformer.autopilot.start import Loop, given_heights_m
+from landing_judge import TIMEOUT, Outcome
+from ts_transformer.autopilot.start import Loop
 from vocabulary.airport import AirportGeometry
 from labeller.artefact import STATE_COLUMNS, ClosedLoopSentence
 from vocabulary.grammar import column_words
-from vocabulary.words import COLUMNS, RUNWAY, RUNWAY_GO_AROUND, UNCHANGED, Words
-from ts_transformer.prior.batch import RowTensors, SentenceRows
+from vocabulary.words import COLUMNS, EVERY_COLUMN, RUNWAY, RUNWAY_GO_AROUND, SPEED, UNCHANGED, Words
+from ts_transformer.prior.batch import POSITION_COLUMNS, RowTensors, SentenceRows
 from ts_transformer.prior.cache import COPIED
 from ts_transformer.prior.loop import LoopRows
+from ts_transformer.prior.inputs import row0_utc_s
 from ts_transformer.prior.model import Prior
 from vocabulary.masks.procedure import Final
+from vocabulary.masks.contracts import DEFAULT_CONTRACT, MaskContract, Rule
 from vocabulary.masks.procedure import ProcedureMasks, ProcedureRules
-from ts_transformer.prior.speaker import (ABSENT, GIVEN, OBSERVED, SAID, ColumnMasks, Given, Permitted, Speaker,
+from vocabulary.masks.speed import (ceiling_binds, speed_ceiling_checks, speed_floor_checks, target_bounds,
+                                    with_silent_rows)
+from labeller.air import AirportWinds
+from ts_transformer.prior.speaker import (ABSENT, GIVEN, OBSERVED, SAID, ColumnMasks, Given, Permitted, Reach, Speaker,
                                          go_around_bound)
 
 #: The predicted rows the speaker's cache has room for at first (it grows as the flights need, `cache.Past.grown`; the
@@ -90,7 +95,8 @@ class Generated:
 
     index: int                         # the flight's place in the split's signals
     given: int                         # the given rows from the first predicted step (0: not taken over)
-    words: np.ndarray                  # [M, 5]
+    words: np.ndarray                  # [M, 4]
+    positions: np.ndarray              # [M, 4] the positions said (`Speaker.positions_row`), NaN none
     #: [rows, 6] `STATE_COLUMNS` on the 2 s rows from row 0, to the first row at or after the cycle the executor was
     #: done in
     states: np.ndarray
@@ -98,9 +104,15 @@ class Generated:
     crossing: dict[str, Any] | None
     timed_out: bool
     go_arounds: int
-    #: [M, 5]: the probability of each word said, in the distribution it was drawn from (the masks and the temperature
+    #: [M, 4]: the probability of each word said, in the distribution it was drawn from (the masks and the temperature
     #: applied: `Speaker.drawn_probability`); NaN in a given row (nothing was drawn)
     word_probability: np.ndarray
+    #: [M, 6]: the log-probabilities as drawn of each position column's "said", then of each one's position
+    #: (`Speaker.drawn_position_log_p`); NaN in a given row
+    position_log_p: np.ndarray
+    #: [M]: the altitude position's mixture mass outside [L, U] (`Speaker.truncated_mass`), NaN where no new altitude
+    #: position was drawn
+    truncated_mass: np.ndarray
     go_around_probability: np.ndarray  # [M]: of "go-around" in the distribution each runway word was drawn from
     go_around_permitted: np.ndarray    # [M] bool: the masks permitted "go-around" (G false, the bound not met)
     #: [M] bool: inside the region of the runway in force (the FAF and the LPV cone) under which the row's runway word
@@ -128,16 +140,22 @@ class SpeakingLoop:
     ``flights`` (their records in the split's signals: airport, entry time, key) by their place in the signals;
     ``finals`` each airport's (the procedure masks); ``attention``: how its copies read the front of the speaker's cache
     they hold once (`Speaker`); ``cache``: whether the speaker keeps the cache of the time attention (`Speaker`; False
-    only for the experiment that measures it: such a loop is never copied or joined); ``procedure_rules``: the
-    procedure masks' rules (`vocabulary.masks.procedure.PROCEDURE_RULES`), their T from the loop's Δ (`ProcedureRules.of`:
-    the one place the setting acts). The executor is C++ and lives in
-    the host's memory (`executor.executor`); the speaker stays on ``device``."""
+    only for the experiment that measures it: such a loop is never copied or joined); ``masks``: the mask contract it
+    applies (`vocabulary.masks.contracts`): the procedure masks' rules, their T from the loop's Δ (`ProcedureRules.of`),
+    the general group's speed floor here (`step`), with the bound of go-arounds always (`go_around_bound`, a
+    grammar rule: the executor flies every word it is given); the separation group is the
+    window loop's. ``winds``: the artefact's wind fields (`labeller.air.AirportWinds`), given exactly when ``variant`` reads the wind
+    (`prior.inputs.reads_wind`): a flight's rows read the wind of its own recorded time (its signals' ``entry_time_utc``
+    and its sentence's first row; design `docs/wind_air_referenced_words.md` W5). The executor is C++ and lives in
+    the host's memory (`executor.executor`); the speaker stays on ``device``. ``temperature``, ``heated``: the speaker's
+    (`Speaker`)."""
 
     def __init__(self, model: Prior, loop: Loop, order: Sequence[int], sentences: Mapping[int, ClosedLoopSentence],
                  observed: Mapping[int, np.ndarray], flights: Mapping[int, Mapping[str, Any]], geometries: Mapping[str, AirportGeometry],
                  finals: Mapping[str, Sequence[Final]], words: Words, *,
                  interval_s: float, variant: str, device: torch.device, temperature: float = 1.0,
-                 attention: str = COPIED, cache: bool = True, procedure_rules: str = "final") -> None:
+                 heated: tuple[int, ...] = EVERY_COLUMN, attention: str = COPIED, cache: bool = True, masks: MaskContract = DEFAULT_CONTRACT,
+                 winds: AirportWinds | None = None) -> None:
         self.loop, self.order, self.words = loop, list(order), words
         count = len(self.order)
         rows = [sentences[i].rows for i in self.order]                   # the rows alone are read
@@ -153,11 +171,21 @@ class SpeakingLoop:
         self.given = loop.given.copy()
         self.speaker = Speaker(model, words, self.finals,
                                capacity=int((self.join_ticks + self.given).max()) + self.start + FIRST_ROWS,
-                               temperature=temperature, attention=attention, cache=cache,
-                               rules=ProcedureRules.of(procedure_rules, interval_s, words.spec))
+                               temperature=temperature, heated=heated, attention=attention, cache=cache,
+                               rules=ProcedureRules.of(masks, interval_s),
+                               reach=Reach(interval_s, loop.params.normal_accel_max_mps2,
+                                           words.spec.flyable_angles_deg()))
+        self.masks = masks
+        #: each flight's approach-speed window (`Loop.approach_window`): its lower edge the speed floor, its upper edge
+        #: the speed ceiling on the final (`step`)
+        self.approach_windows = [loop.approach_window(b) for b in range(count)]
         # the inputs of a row: the prior's one function of a loop's row
+        row0 = None if winds is None else np.array([
+            row0_utc_s(f, sentences[i].rows.first_row, words.spec.step_s) for i, f in zip(self.order, self.flights)])
         self.rows_of = LoopRows(self.geometries, self.start, variant=variant, interval_s=interval_s,
-                                step_s=words.spec.step_s, device=device, join_ticks=self.join_ticks, given=self.given)
+                                step_s=words.spec.step_s, device=device, join_ticks=self.join_ticks, given=self.given,
+                                winds=None if winds is None else [winds.of(g.code) for g in self.geometries],
+                                row0_utc_s=row0)
         lengths = (self.start + self.given) * self.every
         wrong = [i for i, n in zip(self.order, lengths) if np.shape(observed[i]) != (n, len(STATE_COLUMNS))]
         if wrong:
@@ -165,12 +193,11 @@ class SpeakingLoop:
                              f"before its start (the start's, `start_moved`)")
         #: [B, (start + most K)·every, 6]: each flight's observed rows before its start, NaN past them
         self.observed = _padded([observed[i] for i in self.order], int(lengths.max()))
-        #: each flight's given words (its closed-loop sentence's first K rows) and the heights above E they were given
-        #: at (module docstring); a flight not taken over reads nothing of its sentence's words
-        self._given_words = [(sentences[i].rows.grid[: k].astype(np.int64),
-                              given_heights_m(sentences[i], int(k), self.geometries[b])) if k
-                             else (np.zeros((0, len(COLUMNS)), dtype=np.int64), np.zeros(0))
-                             for b, (i, k) in enumerate(zip(self.order, self.given))]
+        #: each flight's given words (its closed-loop sentence's first K rows, module docstring); a flight not taken
+        #: over reads nothing of its sentence's words
+        self._given_words = [(sentences[i].rows.grid[: k].astype(np.int64), sentences[i].rows.positions[: k].copy())
+                             if k else (np.zeros((0, len(COLUMNS)), dtype=np.int64), np.zeros((0, len(COLUMNS))))
+                             for i, k in zip(self.order, self.given)]
         #: the tick the next `observe` or `step` reads (the Δ row of a flight of join tick 0)
         self.t = 0
         #: the flights still flown: not done by the executor, not ended by the caller
@@ -186,10 +213,18 @@ class SpeakingLoop:
         # each flight's records, of the rows of its sentence
         self._inputs: list[RowTensors] = []                     # every row's inputs (CPU), observed and said
         self._said: list[list[np.ndarray]] = [[] for _ in self.order]
+        #: each row said or given: its positions (NaN none)
+        self._positions: list[list[np.ndarray]] = [[] for _ in self.order]
         self._flown: list[list[np.ndarray]] = [[] for _ in self.order]
         self._probability: list[list[float]] = [[] for _ in self.order]
         self._word_probability: list[list[np.ndarray]] = [[] for _ in self.order]
+        self._position_log_p: list[list[np.ndarray]] = [[] for _ in self.order]
+        #: each row said or given: the altitude position's mixture mass outside [L, U] (`Speaker.truncated_mass`; NaN
+        #: where no new altitude position was drawn)
+        self._truncated: list[list[float]] = [[] for _ in self.order]
         self._permitted: list[list[bool]] = [[] for _ in self.order]
+        #: each row said: ``(forced, due but not permitted)`` of the forced go-around (`Speaker.forced_row`)
+        self._forced: list[list[tuple[bool, bool]]] = [[] for _ in self.order]
         self._on_final: list[list[bool]] = [[] for _ in self.order]
         self._blocked: list[list[dict[int, np.ndarray]]] = [[] for _ in self.order]
 
@@ -257,13 +292,13 @@ class SpeakingLoop:
 
     def step(self, numbers: np.ndarray, caller: Mapping[int, np.ndarray] | None = None, extra: Any = None,
              column_masks: ColumnMasks | None = None) -> np.ndarray:
-        """Draw one row of every flight and fly it (module docstring): ``numbers`` ``[B, 5]`` the caller's uniform
-        numbers (`Speaker.speak`), ``caller`` its masks by column (the runway column's joined with the bound of
+        """Draw one row of every flight and fly it (module docstring): ``numbers`` ``[B, NUMBERS_PER_ROW]`` the
+        caller's uniform numbers (`Speaker.speak`), ``caller`` its masks by column (the runway column's joined with the bound of
         go-arounds), ``extra`` its input of the added modules, ``column_masks`` its masks by column
         (`speaker.ColumnMasks`, called with the speaker's rows: the flights held, in the order of `inside`; None, the
-        default: none). ``[B, 5]`` the words drawn (an ended flight's too, which are not its sentence's; `UNCHANGED`
-        for a flight absent or observed at the tick, or one that left). A row the executor refuses (`start.RowRefused`,
-        `start.GoAroundBeyondMost`) is refused whole: the loop is as it was. With join ticks, a tick advances every
+        default: none). ``[B, 4]`` the words drawn (an ended flight's too, which are not its sentence's; `UNCHANGED`
+        for a flight absent or observed at the tick, or one that left). A row the grammar refuses (`start.RowRefused`) is refused
+        whole: the loop is as it was. With join ticks, a tick advances every
         flight by its own clock (module docstring)."""
         if self.observing:
             raise ValueError(f"{self.start - self.t} observed rows are still to be encoded (`observe`)")
@@ -292,10 +327,24 @@ class SpeakingLoop:
             at_now, before_now, known = current, previous, True
         # the speaker and the executor read and say the held flights only
         tensors, at = self.rows_of(self.t, at_now[held], before_now[held], known, self.speaker.heard)
+        at = at._replace(air=self._air_motion(held, at_now))
         masks = {c: mask[held] for c, mask in (caller or {}).items()}
+        # the caller's silent aircraft by position column, before the go-around bound and the speed masks join its own
+        silent = {c: ~mask[:, 1:].any(axis=1) for c, mask in masks.items() if c != RUNWAY}
         bound = go_around_bound(self.speaker.go_arounds, self.words, int(self.speaker.n_candidates.max()),
                                 self.loop.most_go_arounds)
         masks[RUNWAY] = bound & masks[RUNWAY] if RUNWAY in masks else bound
+        floors, ceilings = np.full(len(held), np.nan), np.full(len(held), np.nan)
+        # the caller's own speed mask, before the floor and the ceiling join it (rule 107 reads its silent rows)
+        caller_speed = masks[SPEED] if SPEED in masks else None
+        if Rule.SPEED_FLOOR in self.masks:
+            floor, floors = self._speed_floor(held, said_now, at_now)
+            masks[SPEED] = floor & masks[SPEED] if SPEED in masks else floor
+        if Rule.SPEED_CEILING in self.masks:
+            ceiling, ceilings = self._speed_ceiling(held, said_now, at_now, at)
+            masks[SPEED] = with_silent_rows(ceiling, masks[SPEED]) if SPEED in masks else ceiling
+        # rule 107: the speed target, a class's speed moved by its position, within the same floor and ceiling
+        speed_bounds = target_bounds(floors, ceilings, caller_speed) if Rule.SPEED_TARGET in self.masks else None
         before = self.speaker.in_force            # the runway in force under which the row's runway word is drawn
         flown: list[tuple[np.ndarray, np.ndarray]] = []
         flying = self.t >= self.start                        # the executor's clock: its step 0 is tick s
@@ -303,36 +352,43 @@ class SpeakingLoop:
             raise ValueError(f"the loop's executor is at its step {self.loop.steps}, not tick {self.t}'s")
         # the executor flies the row before the speaker keeps it: a row it refuses (the grammar's check) leaves the
         # speaker, the records and the loop's row as they were
-        accept = lambda said: flown.append(self.loop.step(said)) if flying else None      # noqa: E731
+        # the executor flies the classes at the positions the speaker drew (`Speaker`, Positions)
+        accept = lambda said, positions: (flown.append(self.loop.step(said, positions))  # noqa: E731
+                                          if flying else None)
         given_now = roles == GIVEN
         given = None
         if given_now.any():                                  # the given flights' words of the tick (module docstring)
-            given = Given(np.full((len(self.order), len(COLUMNS)), UNCHANGED, dtype=np.int64), np.zeros(len(self.order)))
+            given = Given(np.full((len(self.order), len(COLUMNS)), UNCHANGED, dtype=np.int64),
+                          np.full((len(self.order), len(COLUMNS)), np.nan))
             for b in np.flatnonzero(given_now):
-                given_words, heights = self._given_words[b]
+                given_words, given_positions = self._given_words[b]
                 k = self.own_row()[b] - self.start
-                given.words[b], given.height_m[b] = given_words[k], heights[k]
-        spoken = (self.speaker.speak(tensors, at, numbers[held], masks, extra, accept=accept, column_masks=column_masks)
+                given.words[b], given.positions[b] = given_words[k], given_positions[k]
+        spoken = (self.speaker.speak(tensors, at, numbers[held], masks, extra, accept=accept, column_masks=column_masks,
+                                     speed_bounds=speed_bounds, silent=silent)
                   if said_now[held].all()
                   else self.speaker.say(tensors, at, roles[held], numbers[held], masks, extra, accept=accept,
-                                        given=None if given is None else Given(given.words[held], given.height_m[held]),
-                                        column_masks=column_masks))
+                                        given=None if given is None else Given(given.words[held], given.positions[held]),
+                                        column_masks=column_masks, speed_bounds=speed_bounds, silent=silent))
         words_row = np.full((len(self.order), len(COLUMNS)), UNCHANGED, dtype=spoken.dtype)
         words_row[held] = spoken
         self._inputs.append(_on_cpu(tensors))
         self.current, self.before = current, previous
-        for b in np.flatnonzero(beginning):
-            self._flown[b].append(self.current[b])
         for b in np.flatnonzero(given_now & self.alive):     # a given row's records: no distribution was drawn
             self._said[b].append(given.words[b])
+            self._positions[b].append(given.positions[b])
             self._probability[b].append(float("nan"))
             self._word_probability[b].append(np.full(len(COLUMNS), np.nan))
+            self._position_log_p[b].append(np.full(2 * len(POSITION_COLUMNS), np.nan))
+            self._truncated[b].append(float("nan"))
             self._permitted[b].append(False)
+            self._forced[b].append((False, False))
             self._on_final[b].append(False)
             self._blocked[b].append({c: np.zeros(len(column_words(c, self.words, len(self.geometries[b].candidates))),
                                                   dtype=bool) for c in ProcedureMasks.columns})
         if not flying:
             self.t += 1
+            self._write_starts()
             return words_row
         (rows, done), = flown
         rows, done = self._each(rows), self._each(done, fill=False)
@@ -341,10 +397,14 @@ class SpeakingLoop:
             k = self._slot[b]                                # its place in the speaker and the executor
             final = self.finals[b][before[k].runway] if before[k] is not None else None
             self._said[b].append(words_row[b])
+            self._positions[b].append(self.speaker.positions_row[k].copy())
             self._flown[b] += list(rows[b])
             self._probability[b].append(float(self.speaker.go_around_probability[-1][k]))
             self._word_probability[b].append(self.speaker.drawn_probability[-1][k].copy())
+            self._position_log_p[b].append(self.speaker.drawn_position_log_p[-1][k].copy())
+            self._truncated[b].append(float(self.speaker.truncated_mass[-1][k]))
             self._permitted[b].append(bool(self.speaker.go_around_permitted[-1][k]))
+            self._forced[b].append((bool(self.speaker.forced_row[k, 0]), bool(self.speaker.forced_row[k, 1])))
             self._on_final[b].append(final is not None and bool(final.inside(np.array(at.e_m[k]), np.array(at.n_m[k]))))
             self._blocked[b].append({c: mask[k] for c, mask in self.speaker.procedure_blocked[-1].items()})
         self._halt(done)
@@ -352,7 +412,77 @@ class SpeakingLoop:
         self.before = np.where(moved, rows[:, -2] if self.every > 1 else self.current, self.before)
         self.current = np.where(moved, rows[:, -1], self.current)
         self.t += 1
+        self._write_starts()
         return words_row
+
+    def _write_starts(self) -> None:
+        """In a staggered loop, write the start state of each flight whose own row is now its start (its first said
+        tick, after its observed and given rows): the state its executor holds it in. So its states (`states`) reach
+        the loop's present tick before that tick is judged, as `observe` writes them in a loop without join ticks
+        (the release reads a flight's position up to the judged time, `traffic_windows.judge.releases`)."""
+        if not self.staggered:
+            return
+        starting = np.flatnonzero(self.own_row() == self.start + self.given)
+        if starting.size:
+            rows_now = self._each(self.loop.rows())
+            for b in starting:
+                self._flown[b].append(rows_now[b])
+
+    def _air_motion(self, held: np.ndarray, at_now: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+        """Under an air-referenced vocabulary, the motion the procedure masks read of each flight held (`Position.air`;
+        design `docs/wind_air_referenced_words.md` W6): its horizontal true airspeed and the wind at it (east, north),
+        the wind its executor flies in (`Loop.winds`) at the row's own recorded time and the flight's MSL height at the
+        start of the row (``at_now``) — the time the prior's wind input reads too (W5); the airspeed the ground velocity
+        less the wind. None under a ground-referenced vocabulary."""
+        if self.words.spec.words_frame != "air":
+            return None
+        winds = self.loop.winds
+        if winds is None:
+            raise ValueError("an air-referenced vocabulary is flown by an air-referenced executor spec: no wind given")
+        interval_s = self.every * self.words.spec.step_s
+        # the own row's time: the start's (its own cycle 0) moved by the rows from the start; a flight not joined yet
+        # reads its row 0's (its row is not present)
+        rows = np.maximum(self.own_row()[held], 0) - (self.start + self.given[held])
+        return winds.take(self._slot[held]).air_motion(
+            rows * interval_s, at_now[held, STATE_COLUMNS.index("height_m")],
+            at_now[held, STATE_COLUMNS.index("track_deg")], at_now[held, STATE_COLUMNS.index("ground_speed_mps")])
+
+    def _speed_floor(self, held: np.ndarray, said_now: np.ndarray, at_now: np.ndarray
+                     ) -> tuple[np.ndarray, np.ndarray]:
+        """``([held, speed words], [held])`` the speed floor, `Rule.SPEED_FLOOR`, and each flight's floor (NaN: not
+        said) (`vocabulary.masks.speed` module docstring): of each flight held that says its row (``said_now``), the
+        speed words at or above its floor; every word for the others. A ground-referenced vocabulary's speed word is a
+        ground speed flown as the true airspeed, so the floor is the true airspeed at the flight's height at the start
+        of the row (``at_now``); an air-referenced one's is an indicated airspeed, compared with the floor as published
+        (`ApproachWindow.edges_mps`; design `docs/wind_air_referenced_words.md` W6)."""
+        out = np.ones((len(held), len(column_words(SPEED, self.words, 1))), dtype=bool)
+        air = self.words.spec.words_frame == "air"
+        said = np.flatnonzero(said_now[held])                  # places in ``held`` of the flights that say the row
+        floors = np.full(len(held), np.nan)
+        floors[said] = [self.approach_windows[b].edges_mps(float(at_now[b, 2]), air)[0] for b in held[said]]
+        out[said] = speed_floor_checks(floors[said], self.words, 1)
+        return out, floors
+
+    def _speed_ceiling(self, held: np.ndarray, said_now: np.ndarray, at_now: np.ndarray, at: Any
+                       ) -> tuple[np.ndarray, np.ndarray]:
+        """``([held, speed words], [held])`` the speed ceiling, `Rule.SPEED_CEILING`, and each flight's ceiling (NaN
+        where it does not bind) (`vocabulary.masks.speed` module docstring): of each flight held that says its row
+        (``said_now``) on the final — inside the region of its runway in force before the row, at its position ``at``
+        (the speaker's, as `_on_final` reads it), out of a go-around — the speed words at or below its ceiling, in the
+        words' own speed as `_speed_floor` reads the floor, and "unchanged" while its speed word in force is at or below
+        it; every word for the others."""
+        out = np.ones((len(held), len(column_words(SPEED, self.words, 1))), dtype=bool)
+        air = self.words.spec.words_frame == "air"
+        ceilings, in_force = np.full(len(held), np.nan), np.full(len(held), np.nan)
+        for k, b in enumerate(held):
+            before = self.speaker.in_force[k]
+            if not said_now[b] or not ceiling_binds(before, self.finals[b], float(at.e_m[k]), float(at.n_m[k])):
+                continue
+            ceilings[k] = self.approach_windows[b].edges_mps(float(at_now[b, 2]), air)[1]
+            in_force[k] = self.words.speed_mps(before.speed)
+        on_final = np.flatnonzero(~np.isnan(ceilings))
+        out[on_final] = speed_ceiling_checks(ceilings[on_final], in_force[on_final], self.words, 1)
+        return out, ceilings
 
     @property
     def inside(self) -> np.ndarray:
@@ -401,7 +531,8 @@ class SpeakingLoop:
             masks = tuple(mask[k: k + 1, :rows, : len(column_words(c, self.words, candidates))].copy()
                           for c, mask in enumerate(record.masks))
             out.append(Permitted(masks, record.time_s[k: k + 1, :rows].copy(), record.own[k: k + 1, :rows].copy(),
-                                 record.temperature))
+                                 record.temperature, record.runway_weight[k: k + 1, :rows].copy(),
+                                 record.positions[k: k + 1, :rows].copy(), record.heated))
         return out
 
     def sentences(self, split: str, flights: Sequence[int] | None = None) -> list[SentenceRows]:
@@ -415,9 +546,12 @@ class SpeakingLoop:
             said = len(self._said[b])
             targets = np.full((self.start + said, len(COLUMNS)), UNCHANGED, dtype=np.int64)
             targets[self.start:] = np.array(self._said[b], dtype=np.int64).reshape(said, len(COLUMNS))
+            positions = np.full((self.start + said, len(COLUMNS)), np.nan, dtype=np.float32)
+            positions[self.start:] = self.positions(b)
             out.append(SentenceRows(flight_key=self.flights[b]["dataset_id"], airport=self.geometries[b].code,
-                                    split=split, first_step=self.start, targets=targets, given=int(self.given[b]),
-                                    **inputs))
+                                    split=split, first_step=self.start, targets=targets,
+                                    target_positions=positions[:, RUNWAY + 1:],
+                                    given=int(self.given[b]), **inputs))
         return out
 
     def _own_inputs(self, flight: int) -> dict[str, np.ndarray]:
@@ -432,7 +566,8 @@ class SpeakingLoop:
                 "go_around": np.array([r.go_around[k, 0] for r in rows]),
                 "heading_in_force": np.stack([r.heading_in_force[k, 0] for r in rows]),
                 "words_in_force": np.stack([r.words_in_force[k, 0] for r in rows]),
-                "since": np.stack([r.since[k, 0] for r in rows])}
+                "since": np.stack([r.since[k, 0] for r in rows]),
+                "positions_in_force": np.stack([r.positions_in_force[k, 0] for r in rows])}
 
     def _leaving(self, flights: Sequence[int]) -> list[Left]:
         """The records of held ``flights``, no longer flown, as they leave the speaker and the executor. Their
@@ -442,7 +577,8 @@ class SpeakingLoop:
             k = self._slot[b]
             left = Left(None if self.ended[b] else self.loop.outcome(k), self.states(b), self._own_inputs(b),
                         permitted)
-            for value in [left.states, *left.inputs.values(), *permitted.masks, permitted.time_s, permitted.own]:
+            for value in [left.states, *left.inputs.values(), *permitted.masks, permitted.time_s, permitted.own,
+                          permitted.positions]:
                 value.flags.writeable = False
             out.append(left)
         return out
@@ -486,11 +622,14 @@ class SpeakingLoop:
         out._given_words = [self._given_words[i] for i in index]          # read only
         out.flights, out.geometries = [self.flights[i] for i in index], [self.geometries[i] for i in index]
         out.finals = [self.finals[i] for i in index]
+        out.masks, out.approach_windows = self.masks, [self.approach_windows[i] for i in index]
         out.observed, out.alive, out.ended = self.observed[index].copy(), self.alive[index].copy(), self.ended[index].copy()
         out.current = None if self.current is None else self.current[index].copy()
         out.before = None if self.before is None else self.before[index].copy()
         out._inputs = [RowTensors(*(value[slots] for value in row)) for row in self._inputs] if len(slots) else []
-        for name in ("_said", "_flown", "_probability", "_word_probability", "_permitted", "_on_final", "_blocked"):
+        for name in ("_said", "_positions", "_flown", "_probability", "_word_probability", "_position_log_p",
+                     "_truncated", "_permitted",
+                     "_forced", "_on_final", "_blocked"):
             setattr(out, name, [list(getattr(self, name)[i]) for i in index])
         return out
 
@@ -516,7 +655,10 @@ class SpeakingLoop:
         shifts = [tick - loop.t for loop, _ in parts]
         moved = [(loop, i, shift) for (loop, _), i, shift in zip(parts, index, shifts)]
         first = parts[0][0]
+        if len({loop.masks for loop, _ in parts}) != 1:
+            raise ValueError(f"loops of several mask contracts are not one: {sorted({loop.masks.name for loop, _ in parts})}")
         out = object.__new__(SpeakingLoop)
+        out.masks = first.masks
         # each flight still flown stays in the speaker and the executor; each other one leaves them with its record,
         # made once for a flight joined more than once (each part's records in one call)
         out.held = np.concatenate([loop.held[i] & loop.alive[i] for loop, i, _ in moved])
@@ -546,7 +688,7 @@ class SpeakingLoop:
         out.words, out.every, out.start, out.t = first.words, first.every, first.start, tick
         out.join_ticks = np.concatenate([loop.join_ticks[i] + shift for loop, i, shift in moved])
         out.given = np.concatenate([loop.given[i] for loop, i, _ in moved])
-        for name in ("flights", "geometries", "finals", "_given_words"):
+        for name in ("flights", "geometries", "finals", "_given_words", "approach_windows"):
             setattr(out, name, [getattr(loop, name)[b] for loop, i, _ in moved for b in i])
         for name in ("alive", "ended"):
             setattr(out, name, np.concatenate([getattr(loop, name)[i] for loop, i, _ in moved]))
@@ -555,20 +697,39 @@ class SpeakingLoop:
         out.current = np.concatenate([loop.current[i] for loop, i, _ in moved])
         out.before = np.concatenate([loop.before[i] for loop, i, _ in moved])
         out._inputs = _inputs_together(kept, tick) if kept else []
-        for name in ("_said", "_flown", "_probability", "_word_probability", "_permitted", "_on_final", "_blocked"):
+        for name in ("_said", "_positions", "_flown", "_probability", "_word_probability", "_position_log_p",
+                     "_truncated", "_permitted",
+                     "_forced", "_on_final", "_blocked"):
             setattr(out, name, [list(getattr(loop, name)[b]) for loop, i, _ in moved for b in i])
         return out
 
     def said(self, flight: int) -> np.ndarray:
-        """``[M, 5]`` the words said to ``flight`` (its place in ``order``) from its first predicted step to the row it
+        """``[M, 4]`` the words said to ``flight`` (its place in ``order``) from its first predicted step to the row it
         ended in (or the row said last)."""
         return np.array(self._said[flight], dtype=np.int64).reshape(-1, len(COLUMNS))
 
+    def positions(self, flight: int) -> np.ndarray:
+        """``[M, 4]`` the positions said to ``flight`` (its place in ``order``), row by row as `said` gives the words,
+        NaN none."""
+        return np.array(self._positions[flight], dtype=np.float64).reshape(-1, len(COLUMNS))
+
     def word_probability(self, flight: int) -> np.ndarray:
-        """``[M, 5]`` the probability of each word drawn for ``flight`` (its place in ``order``), row by row as `said`
+        """``[M, 4]`` the probability of each word drawn for ``flight`` (its place in ``order``), row by row as `said`
         gives the words, in the distribution it was drawn from (`Speaker.drawn_probability`: the masks and the
         temperature applied); NaN in a given row (module docstring: nothing was drawn)."""
         return np.array(self._word_probability[flight], dtype=np.float64).reshape(-1, len(COLUMNS))
+
+    def position_log_p(self, flight: int) -> np.ndarray:
+        """``[M, 6]`` the log-probabilities as drawn for ``flight`` (its place in ``order``) of each position column's
+        "said", then of each one's position, row by row as `said` gives the words (`Speaker.drawn_position_log_p`); NaN
+        in a given row."""
+        return np.array(self._position_log_p[flight], dtype=np.float64).reshape(-1, 2 * len(POSITION_COLUMNS))
+
+    def truncated_mass(self, flight: int) -> np.ndarray:
+        """``[M]`` the altitude position's mixture mass outside [L, U] at each row of ``flight`` (its place in
+        ``order``), row by row as `said` gives the words (`Speaker.truncated_mass`); NaN where no new altitude position
+        was drawn (a given row, a position held)."""
+        return np.array(self._truncated[flight], dtype=np.float64)
 
     def states(self, flight: int) -> np.ndarray:
         """``[rows, 6]`` ``flight``'s states on the 2 s rows from its row 0: observed before the first predicted step,
@@ -580,10 +741,14 @@ class SpeakingLoop:
         if not self.alive[flight] and not self.ended[flight]:            # done by the executor: to its end
             done = int(self.loop.executor.done_cycle[self._slot[flight]])
             flown = flown[: int(np.ceil((done + 1) / self.loop.row_cycles)) + 1]
-        # an aircraft ended at its first predicted step before a row flown (a loop of later joins has no observe
-        # phase to write that row) has its observed rows only
         observed = self.observed[flight, : (self.start + int(self.given[flight])) * self.every]
         return np.concatenate((observed, np.array(flown).reshape(-1, self.observed.shape[2])))
+
+    def forced_go_around_rows(self, b: int) -> tuple[int, int]:
+        """Flight ``b``'s rows whose go-around was forced, and those where it was due but "go-around" was not permitted
+        (`vocabulary.masks.forced`)."""
+        forced = self._forced[b]
+        return sum(f for f, _ in forced), sum(r for _, r in forced)
 
     def generated(self, flights: Sequence[int] | None = None) -> list[Generated]:
         """The sentences of ``flights`` (places in ``order``; default every flight), each done by the executor
@@ -598,11 +763,13 @@ class SpeakingLoop:
         for b in flights:
             outcome = self.outcome(b)               # why it ended: the judge's (the loop has no time-out flag)
             said = self._said[b]
-            out.append(Generated(index=self.order[b], given=int(self.given[b]), words=self.said(b), states=self.states(b),
+            out.append(Generated(index=self.order[b], given=int(self.given[b]), words=self.said(b),
+                                 positions=self.positions(b), states=self.states(b),
                                  outcome=outcome.outcome, crossing=outcome.crossing, timed_out=outcome.outcome == TIMEOUT,
                                  # the go-arounds of its own words: the speaker says an ended flight's rows too
                                  go_arounds=int(sum(row[RUNWAY] == RUNWAY_GO_AROUND for row in said)),
-                                 word_probability=self.word_probability(b),
+                                 word_probability=self.word_probability(b), position_log_p=self.position_log_p(b),
+                                 truncated_mass=self.truncated_mass(b),
                                  go_around_probability=np.array(self._probability[b]),
                                  go_around_permitted=np.array(self._permitted[b], dtype=bool),
                                  on_final=np.array(self._on_final[b], dtype=bool),

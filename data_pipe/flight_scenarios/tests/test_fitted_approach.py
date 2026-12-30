@@ -4,7 +4,8 @@ import math
 
 import pytest
 
-from flight_scenarios.build import build_scenario, build_scenarios_from_arrivals
+from flight_scenarios.build import build_scenario
+from flight_scenarios.datum import flights_to_msl
 from flight_scenarios.fitted_approach import fit_flight_final_approach
 from geokit import METRES_PER_DEG_LAT, metres_per_deg_lon
 
@@ -106,11 +107,8 @@ def test_fitted_target_does_not_convert_an_already_msl_fit_twice():
         hae_minus_msl_m=-33.5,
     )
 
-    # This is the standard CLI seam: load_model_arrivals converts the flight first,
-    # then build_scenario receives the already-MSL dict.
-    [scenario] = build_scenarios_from_arrivals(
-        [flight],
-        target_from_fitted_adsb=True,
-    )
+    # converted to MSL first, then built: build_scenario receives the already-MSL dict
+    [converted] = flights_to_msl([flight])
+    scenario = build_scenario(converted, target_from_fitted_adsb=True)
 
     assert scenario.target.altitude == pytest.approx(133.5 + CROSSING_HEIGHT_M)

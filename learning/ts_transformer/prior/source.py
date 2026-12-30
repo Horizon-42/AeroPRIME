@@ -27,12 +27,15 @@ from labeller.artefact import (
     load_candidates,
     load_day_split,
     load_spec,
+    load_winds,
     signals_flights,
 )
+from labeller.air import AirportWinds
+from vocabulary.spec import VocabularySpec
 from vocabulary.words import Words
 from io_utils import file_sha256
 from ts_transformer.prior.batch import SentenceRows
-from ts_transformer.prior.inputs import sentence_rows
+from ts_transformer.prior.inputs import reads_wind, sentence_rows
 from ts_transformer.prior.selection import Stored, kept, require_rule, selection_record
 
 
@@ -98,6 +101,19 @@ def require_selection_of(directory: Path, interval_s: float, identity: Mapping[s
                          f"faulty-track marks changed)")
 
 
+def artefact_winds(directory: Path, spec: VocabularySpec, variant: str) -> AirportWinds | None:
+    """The wind fields of the artefact ``directory`` (spec ``spec``) that a prior of ``variant`` reads
+    (`labeller.artefact.load_winds`, each sha-checked when first read): None for a variant that reads no wind; a
+    variant that reads it refuses a ground-referenced artefact by name (the fields are recorded beside an air spec
+    only, W4). Every reader of a prior's rows takes its fields from here."""
+    if not reads_wind(variant):
+        return None
+    if spec.words_frame != "air":
+        raise ValueError(f"variant {variant!r} reads the wind: an air-referenced artefact's (its wind fields beside "
+                         f"its spec), not {directory}'s {spec.words_frame}-referenced one")
+    return load_winds(directory, spec)
+
+
 class ArtefactSource:
     """The closed-loop sentences of an artefact at one Δ that the rule ``selection`` keeps, as `SentenceRows` of a
     variant (module docstring); each split's file is read once, on first use. The artefact is not changed."""
@@ -105,7 +121,10 @@ class ArtefactSource:
     def __init__(self, directory: Path, interval_s: float, variant: str, selection: str) -> None:
         self.directory, self.interval_s, self.variant = directory, interval_s, variant
         self.selection = require_rule(selection)
-        self.words = Words(load_spec(directory))
+        spec = load_spec(directory)
+        #: the artefact's wind fields when the variant reads the wind (`artefact_winds`)
+        self.winds = artefact_winds(directory, spec, variant)
+        self.words = Words(spec)
         self.geometries = load_candidates(directory)
         self._split: dict[str, dict[str, list[SentenceRows]]] = {}
 
@@ -131,5 +150,5 @@ class ArtefactSource:
             code = flight["airport"]
             out[code].append(sentence_rows(           # the rows alone are an input
                 sentence.rows, flight, self.geometries[code], self.words, interval_s=self.interval_s, split=split,
-                variant=self.variant))
+                variant=self.variant, wind=None if self.winds is None else self.winds.of(code)))
         return out

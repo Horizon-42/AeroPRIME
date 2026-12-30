@@ -1,6 +1,6 @@
 """The aircraft the Fly view offers, and the numbers of each it flies (audit F, the user 2026-11-04).
 
-Fly flies the plant the Solve view's optimizer flies (`simulation_backend`, `aerodynamic_model.casadi_lag_dynamics`): the
+Fly flies the executor's C++ plant (`simulation_backend`, `executor.airframe_plant`; the user 2026-11-20): the
 type's ``openap`` airframe (`aircraft.openap_performance.openap_airframe`, the optimizer's only one) at its landing mass
 (``Aircraft.landing_mass``, the published MALW: the scenarios' mass), through ``flight_scenarios.scenario.aircraft_for_code``
 as every scenario resolves its type.

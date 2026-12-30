@@ -117,10 +117,10 @@ staggered 0 m apart, single 1.3e-8 m / 5.5e-10 m.
 
 ### R50 · `learning/run_ts.py instruction_closed_loop` — the closed-loop reading: every labelled flight flown on its words with the corrections its flown path needs (design §4.9)
 
-2026-10-04 (design §4.9, D32–D34, D42, D44–D46, §14.2 A9–A10, A12; contract C38; `data_pipe/labeller/closed_loop.py`). `instruction_closed_loop
+2026-10-04 (design §4.9, D32–D34, D42, D44–D46, §14.2 A9–A10, A12; contract C38; `learning/ts_transformer/autopilot/closed_loop.py`). `instruction_closed_loop
 --instructions <artefact> --executor <spec dir> --row-interval-s 2 4 [8] [--chunk 256] [--device cpu]`, from a clean tree,
 after `executor_spec`: refused unless the executor code passes the spec's reference and the labeller code the artefact's;
-every Δ must divide the 16 s observation. For each split (train, select, val) it draws every labelled flight
+every Δ must divide the 16 s observation. Where `closed_loop/` exists, the Δ given are ADDED beside the stored ones (each one held refused by name; same schema and executor spec; the stored reference read as it was read first; the same flights drawn at each split; `summary.json`, the reference and `additions.json` gain them; not for a test artefact or with `--reuse`; `--reuse` reads the airframes changed since every commit that wrote a part of the reused reading; the user 2026-12-06). For each split (train, select, val) it draws every labelled flight
 (`replay.draw_readings`, re-read and checked against the stored sentence; own dynamics and a stand-in's), puts each
 sentence on each Δ and reads it in closed loop in chunks (`closed_loop.read_chunked`), writes
 `<artefact>/closed_loop/<split>_<Δ>s.npz` and `summary.json` (the flights without a sentence by reason, the correction words
@@ -130,10 +130,10 @@ the observed heading words said — the matched point's observed time at the row
 mean and percentiles, information), then the reference sample (train, 10 flights an
 airport, every Δ written), read again before it ends. Written in a staging directory and renamed: an existing
 `closed_loop/` refuses. `--workers N` (2026-10-04) reads the splits in up to N processes, each split drawn once (the
-serial path's reading: the same files); `--train-parts P` (2026-10-05) cuts train into P consecutive blocks of its one
+serial path's reading: the same files); `--parts P` (2026-10-05 for train as `--train-parts`; every split since 2026-12-07, when val and select read whole at 2 s ran past 26 GB) cuts each split into P consecutive blocks of its one
 seeded permutation (`replay.part_of`), each drawn and read in its own process, and puts their sentences, their draw's
 description and their numbers together in order (`join_parts`, `replay.merge_descriptions`, `merge_tallies`): the files and
-the summary, its text included, are those of train read whole. Measured 2026-10-05 on A25's artefact: a sixth of train
+the summary, its text included, are those of the split read whole. Measured 2026-10-05 on A25's artefact: a sixth of train
 draws in 126 s and reads at Δ 2 s in 84 s with a 3.9 GB peak (train whole: 1,837 s, 14.4 GB); A30 ran `--workers 4
 --train-parts 8`. `--check` runs the checks every reader runs (`require_conforming_closed_loop`:
 the labeller's, the executor's, the closed loop's, D73) and writes nothing; there is no passed record. The observed words are said where the observed aircraft heard
@@ -390,7 +390,23 @@ C10, C14, C16, C17). `--method` (required, a setting of the campaign):
 Both keep the pull toward the base and the data term, and each round ends with the selection readout and a
 checkpoint.
 - The start is the base with zero-output traffic modules, or a round of another campaign (`--start-campaign`,
-  `--start-round`; D162: a seed other than the source's).
+  `--start-round`; D162: a seed other than the source's); `--start-traffic new` (2026-11-23, setting
+  `start_traffic`, default `kept`) takes that round's prior alone with new zero-output traffic modules of the
+  campaign's seed (`traffic_attention.load_prior`): the start of a new set of traffic features (`post-edges-v2`).
+- `--shortfall-credit rows` (2026-11-26, D325; setting `shortfall_credit`, default `tied` = D301's term): the margin
+  shortfall row by row in every group (design `training.md` §5, `post.branches.row_shortfall`), only with
+  `--shortfall-margin` and `--group-weight equal`; the batch records add `shortfall_rows` (the measure's sums and the
+  cuts), the groups file every group with a row advantage, the rollouts each run's `shortfall_rows`.
+- `--shortfall-margin`, `--shortfall-weight`, `--waste-weight`, `--waste-margin`, `--waste-reference`, `--waste-cap`
+  (2026-11-23; the settings of the same names, stage D's flags, one definition `arguments.add_tied_arguments`; every
+  default the behaviour before them): the margin shortfall and the spacing waste of a tied group, as stage D's D301 and
+  D277/D282/D298. With a margin or a waste weight the batch records hold `outcome_push` and the waste's sums, with a margin the
+  shortfall's, at weight 0 too, so a
+  campaign of weight 0 measures the weight ($\lambda = \rho\,S_{\mathrm{out}}/S$, design `training.md`); a weight
+  writes the tied groups whose term differs to the groups files beside the informative ones. Those groups add updates
+  to a round (each update `--update-groups` groups, each with its `--data-sentences` of the data term), so a weight
+  also raises a round's optimizer steps; the weight's formula weighs only the advantage (each round's `update_rows`
+  show the count).
 - A resume continues from the last checkpoint and may raise `--rounds` (D157) and change `--cpu-batches` /
   `--cpu-period` (D191, below; its entry holds the rule before and after). A round left half done keeps its done
   batches (D185, C27; stage D's `multi_train` alike): each batch writes its files and then `record_<k>.json` (its
@@ -716,7 +732,7 @@ parts (`stage_d`):
   airport, span and kind (each with its `all`): the
   windows, the commanded aircraft, W per aircraft (`reward_mean`) and per window, the outcomes, the go-arounds, the
   silent aircraft, the rows of the speed-word mask, the faulty points (post-training D114), and the losses of
-  separation by pair (`multi.separation.PAIRS`; judged again on the states flown, `multi.census.flown_positions`, the
+  separation by pair (`traffic_windows.answering.PAIRS`; judged again on the states flown, `multi.census.flown_positions`, the
   census's rule). No criterion is applied (D7).
 - **The identity** (§7 row 3): `MULTI_CHECKPOINT_SCHEMA`, the start's identity (`start_identity`), the procedure masks,
   the seed, the spans and their counts (`span_counts`), the kinds and c_min, the joint module's shape, the windows' rule,
@@ -777,15 +793,15 @@ the checkpoint from the readout's flights, at their first predicted steps, for t
 (`autopilot.start.Start` without checks: its start rows and labelled lengths; `replay.time_limit_s` with the
 readout's executor spec's timeout factor, to the last 2 s row within it; no go-around
 time), 8 rows a step (`baselines/rollout.py`; MAIFormer with the recorded traffic, C39), and judges every track
-(`campaign/baseline_judge.py`): states from the positions (central differences of the chart, made physical by
+(`data_pipe/track_judge.py`): states from the positions (central differences of the chart, made physical by
 `data.channels.states_from_channels`; V a ground speed, ψ, γ; the load factor
 of a coordinated level turn; the scenario's mass), `judge.outcome_of_track` with the executor's events, R the landed
 runway, G false, an approach crossing the evaluation's verdict with the speed plus the METAR headwind at the crossing's
 UTC (`CrossingWind`, evaluation EV23); and its separation from the recorded traffic at each Δ step as stage C judges a
-commanded aircraft (`baseline_judge.separation_loss`, C39). One track a flight: the baseline is deterministic. A val readout is read only
+commanded aircraft (`track_judge.separation_loss`, C39). One track a flight: the baseline is deterministic. A val readout is read only
 when the prior's written val claim names it (D85); the artefact must be the checkpoint's (sha256 of `signals.json`);
 `--smoke` from a tree with changes, never on a val readout. Writes (`ts-baseline-rollout-v2`) `config.json`, `rows.jsonl` (a flight: outcome, end row, crossing, side,
-stratum, ADE / FDE, its first loss of separation or null), `summary.json` (`baseline_judge.tally` by the prior's
+stratum, ADE / FDE, its first loss of separation or null), `summary.json` (`baseline_records.tally` by the prior's
 selection's sides, airport and stratum: each outcome, the landed share, the flights with a loss of separation and their
 share, ADE / FDE median and mean; `evaluation_agreement`: the flights whose judge outcome and
 record verdict differ), and `records/` (stage A's record format, `executor_records.write_batch`; ADE / FDE on the
@@ -793,7 +809,7 @@ common physical-time grid, `common_physical_time_flight_metrics`) with `records/
 evaluation --computed-speed-is-ground-speed`; its wind is read at the record's source landing time, the observed
 flight's, so the landing share quoted is the judge's). The two-tier readout it is read beside: B22's val readout
 (`prior_holdout_b2_20261101/val/free_generation`, 1,000 flights, 2 samples each; its share with the wind: R86).
-Tests: `tests/test_baselines.py`, `tests/test_baseline_judge.py`.
+Tests: `tests/test_baselines.py`, `tests/test_track_judge.py`.
 
 `baseline_profile --artefact <dir> --out <new file>` measures each model at the formal size before a run: the costliest
 step (time, peak GPU memory), the mean step of random batches × the epoch's batch count, the select scoring, the host
@@ -828,6 +844,12 @@ aircraft they command, not in their campaign — and the options of designs repl
   `multi_round.add_arguments`). Stage D reads its selection readout by the rule (D249), so a campaign of stage D needs
   speaking workers (`--speak-workers` above 1, or a rule that gives the CPU batches) and `--profile`, each refused by
   name without the other.
+- The edge reference a campaign checks is its census's `conformance/edges_v2.npz` (`post-edges-reference-v2`,
+  2026-11-23: the steps' aircraft with their kinds, departure runways and lift-off times, each one's "established" and
+  the releases, and the windows' judge contract). `post_windows` takes `--recorded-traffic`,
+  `--recorded-traffic-artefact` and `--judge-contract` as a campaign does (`arguments.add_recorded_traffic_arguments`),
+  so a census of the departures' windows writes a reference that checks the departures' tokens too; its `census.json`
+  records the setting (`recorded_traffic`).
 - `campaign_ceiling` (was `post_ceiling`, R64, and `multi_ceiling`, R77) and `campaign_validation` (was
   `post_validation` and `multi_validation`): the stage is the campaign's, by its format (`campaign.json`'s schema); a
   stage D validation takes `--speak-workers` and `--profile`, and `--cpu-profile` where the campaign's rule gives the
@@ -855,7 +877,8 @@ aircraft they command, not in their campaign — and the options of designs repl
   before (every one records the readout on the speak device) still sizes the workers, and `campaign_validation` checks
   its profiles before the val read's claim): `--method` (only `grpo`), `--group-weight` (only `spread`), stage D's `--window-rule` (only
   D232's windows, `d232`; D146's span windows archived), `--credit` (only `conflict`), `--readout-devices` (only `rule`),
-  `--batch-squares` (no bound) and `--c-min` (stage C's 0.8).
+  `--batch-squares` (no bound), `--c-min` (stage C's 0.8) and stage D's `--late-weight` (only 0; D280 replaced by D301,
+  deleted by the user 2026-11-24; a record without the field reads as 0, as before).
 - Defaults for settings that every campaign has held (the user, 2026-11-06; the field stays required, so a record
   always holds the value): `--weight-decay 0.01`, `--data-sentences 64`, `--select-per-airport` (stage C 200, stage
   D 100), `--front-attention` (stage C `copied`, stage D `merged`), stage C's `--batch-windows 64`,
@@ -869,6 +892,20 @@ aircraft they command, not in their campaign — and the options of designs repl
   simple; a reuse does not justify a runner of many options.
 - The profiles stay two runners: `post_profile` times stage C's parts (cProfile), `multi_profile` sizes stage D's
   workers (their memory); they share no job.
+- **The newest round's rollouts are kept** (the user, 2026-11-23: "以后默认保留最新一轮的rollout数据（可以在新一轮开始的时候
+  清空）"; branch `keep-rollouts`): each batch of either stage writes `round_<r>/rollouts_<k>.pt` beside its groups —
+  one dict per commanded aircraft per run flown, the added runs too: `place` (its window in the batch's
+  `record_<k>.json`), `run`, `member`, `key`, `flight`, `kind`, `outcome`, `reward`, `go_arounds`, `given`, `loss` (the
+  judge's `Loss` as a dict), `loss_step`, `other`, `crossing`, `states` (the 2 s rows from row 0), `words`,
+  `word_probability`; read with `torch.load(path, weights_only=False)`. The groups are still deleted at the round's end;
+  the rollouts of round r − 1 when round r starts. About 0.5 GB a stage C round of 4,000 windows × 8 runs
+  (`campaign/round_speak.py`, module docstring). A campaign launched before has none. Since 2026-11-24 (the user) each also holds `reversals` (heading + angle
+  reversals drawn), `waste_s` (spacing waste, None where it did not land) and `shortfall` (None without a margin).
+- **The tied terms' record** (the user, 2026-11-24): each batch record of either stage holds `tied_terms`
+  (`post.branches.tied_record`: per term `reversals` / `waste` / `shortfall` and kind of group `differ` /
+  `tied_above_0` / `lost_every_run` / `tied_other`, the groups, sentences, sum and deviation; flat keys, summed in the
+  round's `speaking`), at every weight; `round.json` holds `shortfall_readout`, the select readout's margin shortfalls by
+  airport and outcome (empty without `--shortfall-margin`), apart from `selection_readout` (design `training.md` §5).
 
 Tests: `tests/test_campaign_train.py`, `tests/test_campaign_train_stage_d.py`, `tests/test_campaign_ceiling.py`,
 `tests/test_campaign_ceiling_stage_d.py`, `tests/test_campaign_validation.py`,
@@ -891,7 +928,7 @@ materials' table 1 definition, `docs/paper_materials/metrics_definitions.md` §3
 against the landing gate, its three components output too. `track_end_readout --readout <dir> --out <new dir>` reads a
 stage B free-generation readout (`ts-prior-free-generation-v5`: each sentence's states from the first predicted step;
 a val readout only when the prior's written val claim names it, D85) or a baseline rollout readout
-(`baseline_judge.READOUT_SCHEMA`: each recorded flight's predicted states, put in the airport frame by the airport's
+(`baseline_records.READOUT_SCHEMA`: each recorded flight's predicted states, put in the airport frame by the airport's
 chart); nothing is flown or judged again. The observed track is the artefact's signals from the start row to the end of
 the arrival slice; a flown start more than 1 m from its observed row is refused. Per track (`campaign/track_end.py`):
 
@@ -970,7 +1007,7 @@ the recorded traffic as stage C's. Outcomes the judge does not give: `no_dynamic
 IAF solved), `replay_ended` (the replay stops before the threshold plane and before the limit); none is landed. The
 recipe (`docs/paper_materials/results/optimizer/recipe_solve_defaults.json`: the optimizer's defaults) is the "model" of
 the test ledger (`labeller.test_reads`); no smoke of val or test. Writes `baseline_evaluate`'s format under
-`ts-optimizer-rollout-v1` (`baseline_judge.OPTIMIZER_READOUT_SCHEMA`), which `track_end_readout` (R88) reads like a
+`ts-optimizer-rollout-v1` (`baseline_records.OPTIMIZER_READOUT_SCHEMA`), which `track_end_readout` (R88) reads like a
 baseline's; a flight without a solution has no record, so R88's tables count only the flown ones (its `not_recorded`).
 Run it with `OMP_NUM_THREADS=1` (one solver thread a process) under `nice -n 19`.
 
@@ -1070,10 +1107,10 @@ and the flight is named in the cohort (`changedByExecutor`); the windows kept ke
 draw. The KRDU smoke of D303 r15 (2026-11-12): the one drawn window held a flight 0.30 m apart, left out. Tests:
 `test_window_training_export.py`, `test_multi_training_export.py`.
 
-- **`--procedure-rules final|lpv-cone|full`** (the user, 2026-11-14): the set's models speak under these procedure
-  rules instead of the campaign's own (`procedure_rules` of its settings, the default); the set's model names the rules
-  it was spoken under (``procedureRules``, every set), its ``settings`` still the campaign's. The view does not draw it
-  yet: a set flown under other rules says so in its set id.
+- **The mask option** (`--masks <contract>`; the user, 2026-11-14 / 11-21): the set's models speak under the contract
+  named in place of the campaign's; the set's model names it (``procedureMasks``), its ``settings`` still the
+  campaign's (``mask_contract``); the Learning view names a set spoken under another contract by it. A set written
+  before the contracts holds the groups (``masks``) and is named by them.
 - **A set's model says how its models trained** (2026-11-14, the Learning view's comparison, frontend AV64):
   ``settings`` as the campaign READS them (`asdict` of its stage's settings class: a setting added after the record has
   its default), ``loss`` (``clip`` = `post.loss.CLIP`; ``kl_weight`` = `StageExport.kl_weight`: stage C's round passes
@@ -1108,7 +1145,7 @@ nothing is written. Per sample and airport (``records/sample_<k>/<ICAO>``): the 
 (`campaign.executor_records`, `executor_track` moved there from `executor_replay`), their summary and evaluation report.
 A recorded sentence that crossed another runway than the observed flight's (landed or landing_failed) is graded again
 on the runway it crossed (``landed_runway/sample_<k>/<ICAO>``: ``source.runway`` that runway, the target its threshold,
-`judge.landing.threshold_target` — the landing judge's own target); the comparison builder draws a pass there as
+`landing_judge.threshold_target` — the landing judge's own target); the comparison builder draws a pass there as
 ``otherRunway``. Only the sentences of the flights inside the base model's selection are flown again and recorded
 (`prior.selection.side` on the readout's `selection`, the stored sentence's withheld outcome and the faulty flights,
 `labeller.faults.faulty_flights`): the readout's readings and the thesis count those flights; the others are counted by
@@ -1148,11 +1185,15 @@ Smoke on the test readouts (2026-11-14, ~5 s each): today's verdicts equal the r
 418 pass / 485 fail of 903 recorded, MAIFormer 3 / 997 of 1000. Tests: `test_rollout_records.py`,
 `test_executor_records.py` (the cut summary), `test_publish_ts_experiment_trajectories.py`.
 
-### R99 · `run_ts.py campaign_status` — a stage D campaign at a glance, one command for every campaign (2026-11-15)
+### R99 · `run_ts.py campaign_status` — a post-training campaign at a glance (stage C or D), one command for every campaign (2026-11-15)
 
 The user, 2026-11-15: "能不能搞一个通用的status脚本？现在每次要重复写一个" — each campaign's run directory held its own
-hand-written `status.sh`. Everything is read from the campaign's own records; nothing is written. The head: the
-campaign, its start (campaign and round), the settings in which it differs from its start's campaign (the two records'
+hand-written `status.sh`. Since 2026-11-24 it reads stage C's campaigns too, the same way (the user: "应该是统一的 这两个
+阶段在各种意义上 都不应该有根本区别"): the one place the records differ is an airport's whole cell in the select readout
+(stage D splits it by window length and kind, its whole ``all`` / ``all``; stage C's is the airport's cell itself),
+read in one function (`whole_cell`). Everything is read from the campaign's own records; nothing is written. The head: the
+campaign, its start (campaign and round, or the base for a stage C campaign started from it: then no start's rounds,
+and its first round is counted alone), the settings in which it differs from its start's campaign (the two records'
 ``inputs.settings`` as written; a field one record does not hold reads "not recorded"), the commit it started at, and
 what runs on it now (a ``campaign_train`` process writing it or a ``campaign_ceiling`` process reading it, found by
 command line and working directory, with the number of processes), with the free disk. The rounds newest first, a line
@@ -1162,13 +1203,15 @@ from the others, the end; a column an older record does not hold reads ``n/a`` (
 compatibility the user granted on 2026-11-15 for this display only); a round begun shows its phase and its
 batches spoken against the last finished round's. Then the start's campaign's ``--start-rounds`` (6) rounds up to the
 start round, and every 8-draw read (``ceiling_*`` beside the campaign whose ``config.json`` names it): each model's
-landed % / lost % over its draws. Import-light (no torch, no C++): the stage D format is a mirror
-(`MULTI_CAMPAIGN_SCHEMA`, checked by the test); a campaign of another format, or with no ``campaign.json``, is refused by
-name. `tests/test_campaign_status.py`.
+landed % / lost % over its draws. Import-light (no torch, no C++): the two stages' formats are mirrors
+(`POST_CAMPAIGN_SCHEMA`, `MULTI_CAMPAIGN_SCHEMA`, checked by the test); a campaign of another format, or with no
+``campaign.json``, is refused by name. A column stage C's round records never hold (``failed``: the aircraft failed in
+the speaking, a stage D count) reads ``n/a`` there. `tests/test_campaign_status.py`.
 
     ./py learning/run_ts.py campaign_status --campaign <campaign id or directory> [--airport KRDU] [--start-rounds 6]
 
-A campaign id alone (no ``/``) is looked up in ``outputs/learning/POOLED/multi``.
+A campaign id alone (no ``/``) is looked up in ``outputs/learning/POOLED/post`` and ``…/multi`` (found in both or in
+neither: refused). `scripts/campaign_status.sh` matches its words against both stages' campaigns.
 
 ### R100 · `run_ts.py campaign_test` — a stage D round read once on a fixed multi-aircraft test list; the KAUS test (2026-11-15)
 
@@ -1191,11 +1234,10 @@ record; any tree, no claim. Writes ``config.json``, ``windows.jsonl`` (a line a 
 ``readout.json`` (``readout``: stage D's readout of the flown aircraft; ``test``: by airport, span and kind).
 
 The speaking workers get the list's windows when they are forked (`Speakers(selection=)`) and never draw them again
-(2026-11-16; before, they drew the campaign's selection and the read was refused). ``--procedure-rules final|lpv-cone|full``
-reads under other procedure rules than the campaign's (naming the campaign's own is refused); reader
-``campaign_test_<list>_<rules>``, recorded in ``config.json`` (the user, 2026-11-16: D309 r10 under full). ``--speed-mask
-crossing|least-gap|ifr-separation`` likewise reads under another speed mask (reader ``…_<mask>``; ``ifr-separation`` only
-with ``--procedure-rules final-intercept-missed``, `require_speed_mask`; the user, 2026-11-18).
+(2026-11-16; before, they drew the campaign's selection and the read was refused). The mask options
+(`--masks <contract>`) reads under another mask contract than the campaign's (the campaign's own is refused); reader
+``campaign_test_<list>_<contract>`` (e.g. ``campaign_test_real_approach-v6``), recorded in ``config.json`` as
+``mask_contract`` (the user, 2026-11-16 / 11-21; reads before 2026-11-21 were named by the groups, e.g. ``full``).
 
 On a held-out airport's test artefact the prior opens with that airport's own candidates (`prior.checkpoint.open_prior`:
 the checkpoint and the procedure masks checked against the artefact's source; the prior reads an airport only through
@@ -1298,3 +1340,120 @@ On 工作站 (2026-11-18), copy the inputs instead of the NFS mount: the instruc
 train/val signals and sentences that the executor's check reads), the executor spec, the prior, the windows'
 conformance, ``data/airports`` without terrain, and of the campaigns the ``campaign.json`` files and every start
 checkpoint of the chain back to stage C. 10 workers: about 4.5 min a model (1,500 windows), about 50 s to open.
+### R104 · `run_ts.py recorded_traffic` — the recorded-traffic artefact of an instruction artefact (2026-11-20)
+
+Writes C41's artefact into a new directory: every departure and `other` slice of the rosters of the artefact's airports,
+dealt to the artefact's splits by the day of its first row. A slice of a sealed test day, of a day another artefact
+holds, or outside the deal is counted by reason from the roster's metadata, its track never opened; a slice with fewer
+than two rows on the grid is counted out (`fewer_than_two_rows`). `--workers` processes read the tracks (6 on the
+32 GB box: 8 ran out of memory on v24).
+
+    python learning/run_ts.py recorded_traffic --artefact outputs/learning/POOLED/instruction_language/v24_20261101 \
+        --rosters data/recorded_traffic_kinds_20261120_r2/rosters \
+        --out outputs/learning/POOLED/recorded_traffic_20261120_r3/v24_20261101 --workers 6
+
+v24 (2026-11-20, about 4 min, 800 MB; rosters `other` v2, a rostered arrival on its landing day): train 5,116–14,488
+departures and 12,197–70,196 `other` slices an airport (KMSY … KSJC), select 736–2,427 / 1,741–12,166, val 1,176–3,651 /
+2,311–17,681; the slices of v24's own arrivals left out (`artefact_arrival`, 7,089–21,679 an airport); counts in
+`recorded_traffic.json`. v27 (2026-11-22, `outputs/learning/POOLED/recorded_traffic_20261122/v27_20261121`, read-only, `SHA256SUMS`): the same counts as v24 in every airport, kind and split. The earlier builds (`recorded_traffic_20261120/`, `_r2/`, and the v1 rosters) were made by
+unfinished code and were superseded and deleted 2026-11-20.
+
+### R105 · `run_ts.py recorded_traffic_census` — losses with the recorded-traffic kinds on the select windows (2026-11-20)
+
+The gate S6 of `docs/data_pipe/traffic_windows/recorded_traffic_kinds.md`: one level a run (`--level`, above arrivals
+with `--artefact`, C41's artefact). The campaign's settings at that level draw the select windows of stage D's
+selection readout; the judge is unchanged. (a) every pair of a window on the records, by pair kind (arr–arr …
+other–other): steps with a loss, losses (a pair at a step), pairs, windows; (b) the model of `--round` flies the windows
+as the readout does (draw 0): its readout summed over the airports, and each loss of a commanded aircraft by partner
+(commanded, arrival, departure, other) and class (excused: the same pair loses on the records at that step; charged:
+every other). Both count the losses a runway rule would allow (a count only): an arrival and a departure, or two
+departures, with the departure's runway (the artefact's) and the arrival's runway in force on one strip, either end.
+CPU workers as R103; a clean tree; writes `config.json` and `census.json` into `--out` (new).
+A stage C campaign (2026-11-22): its selection readout's windows at the level, flown as that readout flies them; (b) is each window's own loss by partner kind and `records_too` / `model_only` (the records lose the same pair at that step); at `arrivals` `readout_is_rounds` compares the readout with the round's own. Run it with `OMP_NUM_THREADS=1` (the campaign's speaking).
+
+    python learning/run_ts.py recorded_traffic_census --campaign outputs/learning/POOLED/multi/multi_d309_least_gap_from_d308_r11_20261115 \
+        --round 7 --level departures --artefact outputs/learning/POOLED/recorded_traffic_20261120_r3/v24_20261101 \
+        --out outputs/learning/POOLED/multi/recorded_traffic_census_d309_r7_20261120/departures --workers 8
+
+### R106 · `run_ts.py case_export` — the case library's cases as Training sets of stage C, one window each (2026-11-22)
+
+The user, 2026-11-22: "建一个案例库 导出 后面可追加案例"; "training 最好是增量导出". The library
+`docs/learning/ts_transformer/two_tier/cases/cases.json` (`ts-case-library-v1`, its README beside it) lists each case: a
+stage C campaign, the model (`start` or a round), the masks (null: the campaign's), the numbers (`train`: run d of window
+p of round r's training draw, `branches.landed_numbers`; `select`: draw d of the readout's window p,
+`round_readout.readout_numbers`) and the window's identity, checked at that place. Each case named (default every case)
+whose set `case_<id>` its airport's `index_post_v5.json` does not list is flown again under today's code, the window
+alone, and written with the cohort form `case` (the frontend's `TrainingWindowCase`); a listed case is skipped. Earlier
+cases of another export are listed under `elsewhere`, never flown. A clean tree unless `--smoke`.
+
+Since 2026-11-27 (the user: an export of one window must not open the whole training set, "为什么不只取机场context和所在
+窗口？") a training case's window is built from its round's record (`round.json`'s ``windows`` at its place,
+`round_loop.window_of_record`) on the real window of its flight, in a context of that window's flights alone
+(`open_context`'s ``held``, `traffic_windows.scene.held_for`): its airport's geometry and finals, the flights and
+recorded tracks in the air from 10 min before its flight's first row to 1 h after its last, and the flight its record
+moves; the held scene refuses by name a question outside that span (so a case flies as in the whole scene, or is
+refused), a compressed window and window A's draw on it. The signals, closed-loop sentences and recorded tracks of
+those flights alone are read, streamed out of the split's `.npz` arrays (`labeller.artefact.npz_rows`); the index files
+(``signals.json``, ``labels.json``, ``recorded_traffic.json``, the harvest manifests) are still read whole. One
+context a training case; a selection case's window is still drawn among the readout's windows, in a context of every
+airport (the selection cases of one campaign and contract share one). The five D325 KRDU cases: peak 1.74 GB, 1 min
+34 s, their sets the same as the airport-wide export's but for the commit (that export: peak about 3.8 GB, before it
+over 4 GB for the context alone).
+
+    python learning/run_ts.py case_export [--cases <id> ...]
+
+### R107 · `run_ts.py judge_step_readout` — a stage C select readout judged also at the 2 s rows between Δ steps (2026-11-24)
+
+The user, 2026-11-24 ("做", after the records' census: a 4 s judge misses 7.6 % of the recorded loss events): the
+loop judges separation once a Δ step (4 s), the flown states are on the 2 s rows. A judge of every 2 s row that leaves
+the separation mask and the traffic features on the Δ rows changes nothing before a window's first loss, so one flight
+of the select readout (draw 0, as `round_readout.read_batch`) gives the loop's end and the 2 s judge's exactly: each
+2 s row between two Δ rows is judged with the one judge (the commanded aircraft at its state, R and G of the words of
+the Δ step it flies in, the recorded aircraft at their rows, a recorded arrival's last step its last row); a loss that
+holds the commanded aircraft (``recorded_losses`` ``commanded`` only) ends the window there. The check: the same code
+at the Δ rows finds the loop's first loss and no other (``check_mismatches``); a numbered round's readout equals its
+``round.json`` (``readout_is_rounds``). CPU workers, a clean tree; writes ``config.json`` and ``judge_step.json``
+(by airport and summed: outcomes at 4 s and 2 s, the windows changed by kind, the lost windows lost earlier).
+
+    OMP_NUM_THREADS=1 python learning/run_ts.py judge_step_readout --campaign <stage C campaign> --round start|<r> \
+        --out <a new directory> --workers 4
+
+The rows judged end at the last row in the air; an aircraft the executor ended `landed` between two Δ rows is judged at
+its last state over its threshold (threshold rules only), as a 2 s loop would; the Δ rows keep the loop's judgements.
+First reads (2026-11-24, select 1000 windows, `post_grpo_c_edges2_from_cont2_r20_20261123`): the start 76.5 → 76.1 %
+landed (4 windows, departure–arrival), round 7 78.1 → 77.8 % (3); check 0 mismatches, round 7's readout its round's.
+(A first version judged the landed aircraft's last state as in the air and read 75.0 / 76.5 %: superseded.)
+
+### R108 · `run_ts.py add_record_fields` — add fields to a record written before they existed (2026-11-28)
+
+The user 2026-11-28: a default is the newest design and no reader fills a field a record does not hold. Stage C's
+`round_loop.settings_of` and resume (`open_campaign`), stage D's `multi_settings_of` and the prior's
+`prior_choice.recorded_train_config` refuse a record without a field by name (`campaign.record_fields.MissingFields`,
+a `ValueError`: the backend's Solve worker reports it). When such a record is needed, this runner adds the fields to a
+stage C or D `campaign.json` (`inputs.settings`) or a prior run's `config.json` (`train_config`):
+`--add NAME` writes the value the record read as before 2026-11-28 (`BEFORE_ADDED`, frozen from the dataclass defaults
+then), `--add NAME=VALUE` a JSON value. A field already held or not a field is refused; the record must read after the
+addition; every refusal comes before any write. Each addition is appended to `record_fields_added.json` beside the
+record (time, git state, file, values). Checked 2026-11-28 on copies of four real records (two stage C, one stage D,
+one prior run): filled, they read under the new code exactly as the originals under the old code. Adding a field to a
+real record is a data write: on the user's word.
+
+### R110 · `run_ts.py hard_windows` — the hard list: the train windows a stage C model lands in few of its runs (2026-12-28)
+
+The user 2026-12-28: 80 % of a round's windows come from the hard ones, drawn with every kind. The runner reads each
+real window of the train days that does not open inside a loss of separation (`round_readout.readout_pool`) `--draws`
+times (8) with a round's model of a stage C campaign, under that campaign's settings and the readout's numbers; a window
+landed in at most `--most-landed` runs (2) is hard. Worker processes (`Speakers`), one task a batch with all its runs;
+each task releases the flights' kept series. Progress every 40 batches; no resume. It opens the train days alone, and
+writes `hard_windows.json` (`ts-hard-windows-v1`: the campaign, the round, its checkpoint's sha256, every window with
+its airport and its landed count, the counts by airport) in a new directory. A clean tree unless `--smoke`.
+
+    OMP_NUM_THREADS=1 python learning/run_ts.py hard_windows --campaign <stage C campaign> --round <r> \
+        --out <a new directory> --device cpu --speak-workers 5
+
+The campaign takes it with `campaign_train --stage C --hard-list <hard_windows.json> --hard-windows-real … -a … -d …
+-b …` beside its `--windows-<kind>`. The file's bytes are part of the settings: a resume with another file, a list
+with a flight the train split does not hold and, for a formal campaign, a smoke's list are refused by name. A round's
+``draw`` record holds the plain windows' counts and, under ``hard``, those of the list and the place of its first
+window. `--teach-lr` adds the taught pass (training.md §5); its record is the pass's ``taught``.
+(R109 is the number of a runner on the unmerged branch `learn_executor`.)

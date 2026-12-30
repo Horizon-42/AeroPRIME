@@ -8,7 +8,7 @@ from aeroviz_backend.http_errors import Refused
 from aeroviz_backend import observed_trajectories
 from aeroviz_backend.observed_trajectories import ObservedTrajectoryBackend
 from final_approach.event_contract import EVENT_SCHEMA_VERSION
-from flight_scenarios.identity import flight_key
+from trajectory_data_process.identity import flight_key
 from trajectory_data_process.harvest.approach_minima import no_vertical_minima
 from trajectory_data_process.harvest.airports import (
     PATH_POINT_TCH_SOURCE,
@@ -439,7 +439,6 @@ def test_query_filters_by_verdict_before_sampling_and_returns_metadata(tmp_path)
     assert response["evaluation"] == {
         "total": 4,
         "verdict_counts": {"pass": 2, "fail": 1, "indeterminate": 1},
-        "observed": {"event_estimated_rate": 0.75},
         "lateral_m": {"mean": 12.5},
         "vertical_m": {"mean_abs": 4.5},
     }

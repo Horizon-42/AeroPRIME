@@ -5,12 +5,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from scenario_solve import IafSearchFailed, SolveTime, timing
-from traffic import loop, rules
-from traffic.check import Check, Conflict
+from optimization.scenario_solve import IafSearchFailed, SolveTime, timing
+from optimization.traffic import loop, rules
+from optimization.traffic.check import Check, Conflict
 
 LOSS = dict(kind=rules.RADAR_OR_VERTICAL, required_m=5556.0, distance_m=4000.0, vertical_m=100.0, above=True,
-            responsible=True)
+            responsible=True, measure=rules.PAIR_DISTANCE, heights=True)
 
 
 def _check(*conflicts):
@@ -49,7 +49,7 @@ def _run(monkeypatch, checks, *, fail_solve_at=None, max_rounds=5, baseline_erro
         iaf_result=lambda solve, *a, **k: SimpleNamespace(final_time_s=solve.final_time, simulator_states=[]),
     )
     window = SimpleNamespace(recorded=[SimpleNamespace(flight_key=key, lat_deg=np.array([35.0]), runway="09",
-                                                       end_utc_s=100.0) for key in recorded],
+                                                       end_utc_s=100.0, liftoff_utc_s=10.0) for key in recorded],
                              flight_key="OWN", uncategorised_types=(), runways={}, runway="09", t0_utc_s=0.0,
                              rules=SimpleNamespace(threshold_clock_m=lambda _r: 0.0, speed_mps=70.0),
                              frame=SimpleNamespace(east_scale_error=lambda lats: 0.002))
@@ -122,8 +122,10 @@ def test_an_aircraft_in_loss_at_every_instant_is_null_in_the_sidecar(monkeypatch
 
 
 def test_two_kinds_at_one_instant_both_get_rows_and_double_once_a_round(monkeypatch):
-    trail = Conflict(5.0, 0, rules.IN_TRAIL, 5556.0, 4000.0, 100.0, True, True)
-    wake = Conflict(5.0, 0, rules.AT_THRESHOLD, 9260.0, 4000.0, 100.0, True, True)
+    trail = Conflict(5.0, 0, rules.IN_TRAIL, 5556.0, 4000.0, 100.0, True, True,
+                     rules.PAIR_DISTANCE, False)
+    wake = Conflict(5.0, 0, rules.AT_THRESHOLD, 9260.0, 4000.0, 100.0, True, True,
+                    rules.CLOCK_GAP, False)
     _result, side, _solves = _run(monkeypatch, [_check(trail, wake), _check(trail, wake), _check()])
     first, second = side["rounds"][0]["rows_next"], side["rounds"][1]["rows_next"]
     assert sorted(r["family"] for r in first) == ["horizontal", "landing_after"]
@@ -133,15 +135,18 @@ def test_two_kinds_at_one_instant_both_get_rows_and_double_once_a_round(monkeypa
 
 def test_each_rounds_rows_take_the_family_of_their_kind(monkeypatch):
     vertical = dict(LOSS, distance_m=1000.0, vertical_m=250.0)
-    trail = Conflict(7.0, 0, rules.IN_TRAIL, 5556.0, 4000.0, 100.0, True, True)
+    trail = Conflict(7.0, 0, rules.IN_TRAIL, 5556.0, 4000.0, 100.0, True, True,
+                     rules.PAIR_DISTANCE, False)
     _result, side, _solves = _run(monkeypatch, [_check(Conflict(5.0, 0, **vertical)), _check(trail), _check()])
     families = [sorted({r["family"] for r in rnd["rows_next"]}) for rnd in side["rounds"][:2]]
     assert families == [["either"], ["either", "horizontal"]]          # the rows accumulate
 
 
 def test_at_a_fixed_time_the_baseline_is_warm_and_a_wake_loss_gets_no_row(monkeypatch):
-    wake = Conflict(5.0, 0, rules.AT_THRESHOLD, 9260.0, 4000.0, 100.0, True, True)
-    trail = Conflict(4.0, 0, rules.IN_TRAIL, 5556.0, 4000.0, 100.0, True, True)
+    wake = Conflict(5.0, 0, rules.AT_THRESHOLD, 9260.0, 4000.0, 100.0, True, True,
+                    rules.CLOCK_GAP, False)
+    trail = Conflict(4.0, 0, rules.IN_TRAIL, 5556.0, 4000.0, 100.0, True, True,
+                     rules.PAIR_DISTANCE, False)
     _result, side, (solves, fixed) = _run(monkeypatch, [_check(trail, wake), _check(wake)], fixed=300.0)
     assert solves == ["warm", "x1"] and fixed == [300.0, 300.0]       # warm baseline; every solve at the CTA
     assert [r["family"] for r in side["rounds"][0]["rows_next"]] == ["horizontal"]   # no landing_after row
@@ -190,3 +195,12 @@ def test_the_display_count_keeps_the_losses_md10_leaves_out_of_the_loop(monkeypa
     _r, side, _s = _run(monkeypatch, [_check(*at_start), _check()])
     first = side["rounds"][0]
     assert first["answered_loss_instants"] == 2 and first["counted_loss_instants"] < 2
+
+
+def test_a_release_the_record_decided_before_the_solve_gets_no_row_and_ends_the_window(monkeypatch):
+    """A flown release (M2) whose roll start is before the window's start (lift-off at 10 s: 22 s before it) gets no row
+    (`rows.row_spec` None): the window ends ``decided_before_solve`` with no re-solve, the loss counted."""
+    release = Conflict(5.0, 0, **{**LOSS, "kind": rules.DEPARTURE_ARRIVAL, "measure": rules.RELEASE, "heights": False})
+    _result, side, solves = _run(monkeypatch, [_check(release)])
+    assert side["outcome"] == loop.DECIDED_BEFORE_SOLVE and solves == []
+    assert side["rounds"][0]["counted_loss_instants"] == 1

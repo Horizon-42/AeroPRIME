@@ -36,7 +36,7 @@ gets a new ID here and ONE new line in the index.**
   rebuild their key from. Records change only when regenerated.
 
 - **Observed evaluation records carry a `crossing_span` and their resolved airframe's
-  stall facts (2026-08-24)** — `harvest/observed.py` marks the event's direct bracket or
+  stall facts (2026-08-24)** — `observed_evaluation/observed.py` marks the event's direct bracket or
   appends the one inferred crossing row (built by `flight_scenarios.crossing_span`), so
   evaluation grades the STATES through one shared interpolation instead of re-reading
   the event; and it resolves each flight's IDENTITY from its icao24
@@ -65,7 +65,7 @@ gets a new ID here and ONE new line in the index.**
   `source` field, a resolver fix); `--evaluate-only` also rebuilds `arrivals/` and
   deletes the lateral roster, `--reclassify-existing` re-derives assignment. The
   regenerated report's hash still moves the ts `data_provenance` (the roster records
-  it; the open items).
+  it; `notes/open-items.md`).
   Target kinematics and `final_time_s` stay anchored to the last MEASURED row. Records
   in `approach/records/` from before this date fail evaluation loudly ("no
   crossing_span") — rebuild with `--evaluate-only`.
@@ -307,7 +307,7 @@ by its content instead (the identity a checkpoint pins).
 - **Rebuilding `arrivals/` DELETES `lateral_pass_eligibility.json`, which nothing rebuilds
   for you.** `arrivals._clear()` unlinks every `*.json` under the directory before writing
   the new manifest, and the lateral-pass roster lives there but is owned by
-  `ts_transformer/data/lateral_eligibility.py`. So any `--evaluate-only` or
+  `data_pipe/flight_series/lateral_eligibility.py`. So any `--evaluate-only` or
   `--reclassify-existing` silently removes a file every TS train/predict requires, and the
   failure surfaces later as `FileNotFoundError` from whichever run touches it next — on
   2026-08-21 that was mid-campaign, after one arm had already trained. Rebuild it right
@@ -627,3 +627,25 @@ in with `summary.json` only on success.
   300 B737 flights' speed margins moved (KMSY 11, KRDU 29, KSJC 130, KSMF 78, KSTL 32; KAUS 0) and one verdict:
   KSTL SWA1514_11_a23d25_20260825T000011Z pass → fail (speed margin +2.90 → −1.18 m/s). Pass rates: KMSY 84.69 →
   84.69 %, KRDU 82.97 → 83.04 %, KSJC 82.86 → 83.08 %, KSMF 93.83 → 93.87 %, KSTL 89.34 → 89.34 %, KAUS 80.34 → 80.50 %.
+
+### TD31 · the rosters of the recorded kinds: `departures/` and `other/` (2026-11-20)
+
+The user's order (2026-11-20; design `docs/data_pipe/traffic_windows/recorded_traffic_kinds.md`, S1–S2): every track
+of `tracks/` near the airport that the arrival roster does not list is recorded traffic of one kind. A departure is a
+`not_landing` track that `final_approach.assign_departure_runway` calls `departed` (the arrival's assignment mirrored),
+sliced from its first sample (lift-off) to its exit from the 25 km ring (`arrival_segment.ring_runs`, the arrival
+cut's hysteresis); every other track (an overflight, a departure the assignment could not assign, an ambiguous or
+unassignable landing, an assigned landing the arrival roster excluded) is `other`, one row for each run inside the
+ring. `harvest.recorded_kinds` writes both rosters under a root of the caller's choice, never into the harvest root
+(`./py -m trajectory_data_process.harvest.recorded_kinds --out-root <dir>`): manifest-only, each row the source
+file, its SHA-256 and the inclusive slice; `tracks/` is read only. Counted out by name: `no_altitude_view` (the
+altitude filter refuses a track of outliers alone, `altitude_filter.NoAltitudeView`), `never_in_ring`,
+`single_sample_in_ring`. The datum offsets travel with the rosters: a departure's runway (`runway_targets`), an
+`other` track's airport (`airports.airport_hae_minus_msl_m`: N of the CIFP Path Point nearest the reference point,
+the rule a runway without its own Path Point takes; −26.0 to −32.7 m on the six airports, within 0.1 m of their
+runways'). The `other` roster (`harvest-other-v2`) lists the arrival roster's tracks too (`why` `assigned:rostered`),
+because the harvest does not know which of them an instruction artefact holds; the artefact's reader leaves out the
+slices of its own arrivals and keeps the others (refused or not labelled). Written 2026-11-20 to
+`data/recorded_traffic_kinds_20261120_r2/rosters/` (branch `recorded-traffic-kinds`); the audit of the departure
+assignment at `data/recorded_traffic_kinds_20261120/departure_audit.json`. The v1 rosters were superseded and deleted
+2026-11-20.

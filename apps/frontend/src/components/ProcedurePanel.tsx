@@ -121,7 +121,7 @@ function protectedGeometryStatus(data: ProcedureRenderBundleData): ProtectedGeom
       (surface) => surface.kind === "FINAL_LNAV_VNAV_OCS",
     ).length,
     precisionSurfaces: protectionSurfaces.filter(
-      (surface) => surface.kind === "FINAL_PRECISION_DEBUG",
+      (surface) => surface.kind === "FINAL_W_OCS",
     ).length,
     turningMissedPrimitives: segmentBundles.reduce(
       (sum, segment) => sum + segment.missedTurnDebugPrimitives.length,
@@ -162,8 +162,8 @@ function hiddenGeometryNotice(
   if (estimatedCount > 0 && displayLevelRank(displayLevel) < displayLevelRank("ESTIMATED")) {
     return `${estimatedCount} estimated GPA/OCS/CA geometry items are hidden at this display level.`;
   }
+  // the W OCS (`precisionSurfaces`) is a protection surface, shown from the default level: not a hidden debug item
   const debugCount =
-    status.precisionSurfaces +
     status.turningMissedPrimitives +
     status.missingFinalSurfaces;
   if (developerView && debugCount > 0 && displayLevelRank(displayLevel) < displayLevelRank("DEBUG")) {
@@ -393,7 +393,7 @@ export default function ProcedurePanel() {
           <span>CA paths {geometryStatus.caCenterlines}</span>
           <span>CA surfaces {geometryStatus.estimatedCaSurfaces}</span>
           <span>LNAV/VNAV OCS {geometryStatus.lnavVnavOcs}</span>
-          <span>W/X/Y {geometryStatus.precisionSurfaces}</span>
+          <span>W OCS {geometryStatus.precisionSurfaces}</span>
           <span>Turning debug {geometryStatus.turningMissedPrimitives}</span>
           <span>Missing final {geometryStatus.missingFinalSurfaces}</span>
           <span>Source gaps {geometryStatus.sourceIncompleteDiagnostics}</span>

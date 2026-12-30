@@ -40,6 +40,8 @@ import {
   type DeviationScatterHit,
   type DeviationScatterRenderer,
 } from "../utils/deviationScatterWebgl";
+import NotesToggle from "./training/NotesToggle";
+import { countText } from "../utils/countText";
 
 interface Props {
   report: EvaluationReport;
@@ -47,8 +49,20 @@ interface Props {
   title: string;
   /** e.g. "KRDU · Runway target (constrained)" */
   subtitle: string;
+  /** The flights drawn on the map (their flight keys): the per-trajectory list shows these rows only — the cards,
+   *  aggregates and charts stay the whole report's. */
+  shownFlightKeys: ReadonlySet<string>;
   onClose: () => void;
 }
+
+// The window's ⓘ, each beside the entry it explains: one short line in plain words, as a UI hint, never the thesis's
+// wording (the user, 2026-11-23).
+const LATERAL_GATE_NOTE = "Passes if the aircraft crosses the threshold over the runway (within half its width).";
+const VERTICAL_GATE_NOTE = "Passes if the aircraft crosses the threshold within ±22 m of the published height.";
+const SPEED_GATE_NOTE =
+  "Off: only position counts. On: the speed at the threshold must also be within the aircraft type's approach " +
+  "speed range.";
+const GROUND_SPEED_NOTE = "ADS-B ground speed at the threshold. Corrected for wind where the wind is known.";
 
 const OK_COLOR = "#3fbf72";
 const FAIL_COLOR = "#e05b5b";
@@ -90,6 +104,59 @@ const logScale = (v: number) => Math.log10(Math.max(Math.abs(v), LOG_FLOOR));
 /** Signed symlog: linear feel near 0, log beyond — keeps the ±m window visible
  * next to km-scale outliers. */
 const symlogScale = (v: number) => Math.sign(v) * Math.log10(1 + Math.abs(v));
+
+/** Dots of one colour as ONE path, a round-capped zero-length segment each: a chart of 26,000 flights stays a few DOM
+ *  nodes (one circle and title a dot took seconds to mount). */
+function DotPath({ dots, color, size }: { dots: Array<[number, number]>; color: string; size: number }) {
+  if (dots.length === 0) return null;
+  const d = dots.map(([x, y]) => `M${x.toFixed(1)} ${y.toFixed(1)}h0`).join("");
+  return <path d={d} fill="none" stroke={color} strokeOpacity={0.85} strokeWidth={size} strokeLinecap="round" />;
+}
+
+/** A pointer's position in the chart's viewBox units. */
+function chartPoint(event: ReactPointerEvent<SVGRectElement>): [number, number] {
+  const rect = (event.currentTarget.ownerSVGElement ?? event.currentTarget).getBoundingClientRect();
+  // the viewBox drawn in the box as SVG's default `xMidYMid meet` draws it: one scale, the spare side centred
+  const scale = Math.min(rect.width / CHART.width, rect.height / CHART.height);
+  return [
+    (event.clientX - rect.left - (rect.width - CHART.width * scale) / 2) / scale,
+    (event.clientY - rect.top - (rect.height - CHART.height * scale) / 2) / scale,
+  ];
+}
+
+/** The hovered dot: a ring on it and its reading at the plot's top right. */
+function HoverMark({ x, y, text }: { x: number; y: number; text: string }) {
+  return (
+    <g pointerEvents="none">
+      <circle cx={x} cy={y} r={4} fill="none" stroke="#ffffff" strokeWidth={1.2} />
+      <text x={CHART.width - CHART.right - 3} y={CHART.top + 10} textAnchor="end" className="dyncmp-chart-tick">
+        {text}
+      </text>
+    </g>
+  );
+}
+
+/** A chart's hover: a transparent layer over it that owns the hovered dot, so a pointer move re-renders this layer
+ *  only, never the chart's dots. `pick` finds the dot of `data` under the pointer, `mark` reads it; a hover belongs
+ *  to the data it was picked on, so new data shows none until the pointer moves. */
+function ChartHover({ data, pick, mark }: {
+  data: readonly unknown[];
+  pick: (px: number, py: number) => number | null;
+  mark: (index: number) => { x: number; y: number; text: string };
+}) {
+  const [hovered, setHovered] = useState<{ data: readonly unknown[]; index: number } | null>(null);
+  return (
+    <g>
+      <rect x={0} y={0} width={CHART.width} height={CHART.height} fill="transparent" pointerEvents="all"
+        onPointerMove={(event) => {
+          const index = pick(...chartPoint(event));
+          setHovered(index === null ? null : { data, index });
+        }}
+        onPointerLeave={() => setHovered(null)} />
+      {hovered !== null && hovered.data === data ? <HoverMark {...mark(hovered.index)} /> : null}
+    </g>
+  );
+}
 
 interface ProfilePoint {
   label: string;
@@ -215,13 +282,22 @@ const DeviationProfile = memo(function DeviationProfile({
             window −{formatNum(Math.abs(band[0]), 2)} / +{formatNum(band[1], 2)} m
           </text>
         ) : null}
-        {sorted.map((p, i) => (
-          <circle key={p.label + i} cx={x(i)} cy={y(transformed[i])} r={2}
-                  fill={p.result === "pass" ? OK_COLOR : p.result === "fail" ? FAIL_COLOR : INDETERMINATE_COLOR}
-                  fillOpacity={0.85}>
-            <title>{`${p.label}: ${formatNum(p.value, 2)} m`}</title>
-          </circle>
+        {(["pass", "fail", "indeterminate"] as const).map((result) => (
+          <DotPath
+            key={result}
+            dots={sorted.flatMap((p, i) => (p.result === result ? [[x(i), y(transformed[i])] as [number, number]] : []))}
+            color={result === "pass" ? OK_COLOR : result === "fail" ? FAIL_COLOR : INDETERMINATE_COLOR}
+            size={4}
+          />
         ))}
+        <ChartHover
+          data={sorted}
+          // the dots are ranked along x: the hovered one is the rank under the pointer
+          pick={(px) => !(px >= CHART.left && px <= CHART.left + plotWidth) ? null
+            : Math.min(sorted.length - 1, Math.max(0,
+              sorted.length > 1 ? Math.round(((px - CHART.left) / plotWidth) * (sorted.length - 1)) : 0))}
+          mark={(i) => ({ x: x(i), y: y(transformed[i]), text: `${sorted[i].label}: ${formatNum(sorted[i].value, 2)} m` })}
+        />
         <text x={CHART.left + plotWidth / 2} y={CHART.height - 4} textAnchor="middle" className="dyncmp-chart-axis-label">
           one dot per solved flight, ranked · m ({scale} scale)
         </text>
@@ -270,15 +346,31 @@ const TimeScatter = memo(function TimeScatter({
             </text>
           </g>
         ))}
-        {points.map((p) => (
-          <circle
-            key={p.label}
-            cx={x(p.observed)} cy={y(p.optimized)} r={3}
-            fill={verdictColor(p.verdict)} fillOpacity={0.85}
-          >
-            <title>{`${p.label}: observed ${formatNum(p.observed, 0)} s → optimized ${formatNum(p.optimized, 0)} s`}</title>
-          </circle>
+        {(["pass", "fail", "indeterminate"] as const).map((verdict) => (
+          <DotPath
+            key={verdict}
+            dots={points.flatMap((p) => (p.verdict === verdict ? [[x(p.observed), y(p.optimized)] as [number, number]] : []))}
+            color={verdictColor(verdict)}
+            size={6}
+          />
         ))}
+        <ChartHover
+          data={points}
+          // the hovered dot: the nearest within 8 chart units of the pointer
+          pick={(px, py) => {
+            let nearest: number | null = null;
+            let best = 8 * 8;
+            for (let i = 0; i < points.length; i += 1) {
+              const d = (x(points[i].observed) - px) ** 2 + (y(points[i].optimized) - py) ** 2;
+              if (d < best) { best = d; nearest = i; }
+            }
+            return nearest;
+          }}
+          mark={(i) => ({
+            x: x(points[i].observed), y: y(points[i].optimized),
+            text: `${points[i].label}: ${formatNum(points[i].observed, 0)} s → ${formatNum(points[i].optimized, 0)} s`,
+          })}
+        />
         <text x={CHART.left + plotWidth / 2} y={CHART.height - 4} textAnchor="middle" className="dyncmp-chart-axis-label">
           observed (s) — below the diagonal = optimized is faster
         </text>
@@ -301,12 +393,11 @@ const DEFAULT_3D_VIEW: DeviationOrbitView = {
 /** GPU-backed, orbitable 3D view of lateral × vertical deviation by flight. */
 const DeviationScatter3D = memo(function DeviationScatter3D({
   points,
-  lateralGate,
-  verticalBand,
+  gate,
 }: {
   points: DeviationScatterDatum[];
-  lateralGate: number;
-  verticalBand: [number, number];
+  /** null when the rows' bounds differ: no wireframe, and the note says why. */
+  gate: { lateral: number; vertical: [number, number] } | null;
 }) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -366,12 +457,7 @@ const DeviationScatter3D = memo(function DeviationScatter3D({
       setWebglAvailable(false);
       return;
     }
-    const renderer = createDeviationScatterRenderer(
-      canvas,
-      points,
-      lateralGate,
-      verticalBand,
-    );
+    const renderer = createDeviationScatterRenderer(canvas, points, gate);
     if (!renderer) {
       setWebglAvailable(false);
       return;
@@ -408,7 +494,7 @@ const DeviationScatter3D = memo(function DeviationScatter3D({
       renderer.dispose();
       rendererRef.current = null;
     };
-  }, [points, lateralGate, verticalBand[0], verticalBand[1]]);
+  }, [points, gate]);
 
   function onCanvasPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     if (event.button !== 0) {
@@ -558,7 +644,8 @@ const DeviationScatter3D = memo(function DeviationScatter3D({
         ) : null}
       </div>
       <p className="eval-chart-note">
-        drag to orbit · wheel to zoom · hover a point for L/V · wireframe = gate
+        drag to orbit · wheel to zoom · hover a point for L/V ·{" "}
+        {gate ? "wireframe = gate" : "no gate drawn: the flights' runways differ in width"}
       </p>
     </figure>
   );
@@ -577,8 +664,13 @@ function speedCellTitle(row: EvaluationRow): string | undefined {
       ? `window ${formatNum(row.bounds.speed_lower_ms)}–${formatNum(row.bounds.speed_upper_ms)} m/s` + anchor
       : undefined;
   if (row.crossing_airspeed_estimate_ms != null) {
+    // An observed row's estimate reads the airport's wind field (criterion `…_wind_field_indicated_airspeed`); a
+    // computed record read as a ground speed is corrected by the METAR headwind.
+    const estimate = row.bounds.speed_criterion?.endsWith("_wind_field_indicated_airspeed")
+      ? "Indicated airspeed in the airport's wind field"
+      : "METAR-corrected airspeed estimate";
     return (
-      `METAR-corrected airspeed estimate (ground speed ${formatNum(row.crossing_ground_speed_ms)} m/s)` +
+      `${estimate} (ground speed ${formatNum(row.crossing_ground_speed_ms)} m/s)` +
       (window ? ` · ${window}` : "")
     );
   }
@@ -599,6 +691,7 @@ type FiniteDeviationRow = EvaluationRow & { lateral_m: number; vertical_m: numbe
 type DeviationStatus =
   | "measured"
   | "not established"
+  | "no height"
   | "not measured"
   | "invalid (non-finite)"
   | "not solved";
@@ -615,6 +708,8 @@ function hasFiniteDeviations(row: EvaluationRow): row is FiniteDeviationRow {
 function deviationStatus(row: EvaluationRow): DeviationStatus {
   if (!row.solved) return "not solved";
   if (hasFiniteDeviations(row)) return "measured";
+  // a crossing whose height could not be read: lateral judged, vertical indeterminate (EV24)
+  if (typeof row.lateral_m === "number" && Number.isFinite(row.lateral_m) && row.vertical_m == null) return "no height";
 
   const values: unknown[] = [row.lateral_m, row.vertical_m];
   if (
@@ -633,16 +728,16 @@ function deviationStatusClass(status: DeviationStatus): string {
   return "is-unavailable";
 }
 
-export default function EvaluationReportWindow({ report, title, subtitle, onClose }: Props) {
+export default function EvaluationReportWindow({ report, title, subtitle, shownFlightKeys, onClose }: Props) {
   // The speed-gate toggle: verdicts re-derived CLIENT-SIDE from the per-row
   // component results the report deliberately serializes — no refetch, no
-  // schema change. The TWO-GATE view (lateral + vertical) is the default, per
-  // the owner's reading preference; switching the gate on shows the published
-  // three-gate verdicts. The two-gate recomposition applies ONLY to rows whose
+  // schema change. The published THREE-GATE verdicts are the default, so the window's counts are the Evaluation
+  // card's (the user, 2026-11-23: the card and Details disagreed); switching the gate off shows the two-gate
+  // (lateral + vertical) view. The two-gate recomposition applies ONLY to rows whose
   // published verdict actually came from the gate composite (self-checked by
   // reproducing it) — an unsolved or crossing-less row keeps its verdict, since
   // speed never participated in it.
-  const [includeSpeedGate, setIncludeSpeedGate] = useState(false);
+  const [includeSpeedGate, setIncludeSpeedGate] = useState(true);
   const useThreeGate = includeSpeedGate;
   const verdictOf = useMemo(() => {
     if (useThreeGate) return (row: EvaluationRow): EvaluationVerdict => row.verdict;
@@ -668,14 +763,16 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
     [solvedRows],
   );
   const deviationAvailability = useMemo(() => {
+    let noHeight = 0;
     let notMeasured = 0;
     let invalid = 0;
     for (const row of solvedRows) {
       const status = deviationStatus(row);
       if (status === "invalid (non-finite)") invalid += 1;
+      else if (status === "no height") noHeight += 1;
       else if (status !== "measured") notMeasured += 1;
     }
-    return { notMeasured, invalid, excluded: notMeasured + invalid };
+    return { noHeight, notMeasured, invalid, excluded: noHeight + notMeasured + invalid };
   }, [solvedRows]);
   const referenceRows = useMemo(
     () => solvedRows.filter((r) => r.reference?.flight_time_delta_s !== undefined),
@@ -690,6 +787,16 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
   const commonLateralBound = commonNumber(measuredRows.map((row) => row.bounds.lateral_m));
   const commonVerticalLower = commonNumber(measuredRows.map((row) => row.bounds.vertical_lower_m));
   const commonVerticalUpper = commonNumber(measuredRows.map((row) => row.bounds.vertical_upper_m));
+  const deviationGate = useMemo(
+    () => commonLateralBound != null && commonVerticalLower != null && commonVerticalUpper != null
+      ? { lateral: commonLateralBound, vertical: [commonVerticalLower, commonVerticalUpper] as [number, number] }
+      : null,
+    [commonLateralBound, commonVerticalLower, commonVerticalUpper],
+  );
+  const listedRows = useMemo(
+    () => report.trajectories.filter((row) => shownFlightKeys.has(row.flight_key)),
+    [report, shownFlightKeys],
+  );
   const lateralValues = useMemo(
     () =>
       measuredRows.map((r) => ({
@@ -767,53 +874,31 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
 
   // Cards are deliberately NEUTRAL: red/green in this window means exactly one thing —
   // a per-flight gate verdict (see the chart legends) — not an arbitrary rate threshold.
-  //
-  // An OBSERVED batch is labelled differently, and not merely for wording: every
-  // observed track trivially "has states", so its solve rate is 1.0 by construction and
-  // says nothing. The established rate (did the flight fly a fittable, stabilised final
-  // approach?) replaces it rather than joining it.
-  const observed = report.observed;
+  // Each count once: the flights evaluated, then what became of them (failed and indeterminate have their own cards).
   const isObserved = report.subject === "observed";
   const speedCounts = report.speed_result_counts;
-  const speedGraded = speedCounts ? speedCounts.pass + speedCounts.fail : 0;
-  // Rows the gates could actually decide. An indeterminate row is not a failed
-  // flight (typically no published speed window for the airframe), so the raw
-  // pass/total headline reads as gate failures it never measured — the card
-  // carries the decided rate and the indeterminate share beside it.
-  const decidedCount = verdictCounts.pass + verdictCounts.fail;
   const cards: { value: string; label: string }[] = [
-    {
-      value: String(report.total),
-      label: isObserved ? "evaluated observed records" : "total trajectories",
-    },
-    observed
-      ? {
-          value: `${observed.event_estimated}/${observed.event_denominator}`,
-          label: `threshold event estimated ${formatPct(observed.event_estimated_rate)}`,
-        }
-      : {
-          value: `${report.solved}/${report.total}`,
-          label: `solve rate ${formatPct(report.solve_rate)}`,
-        },
+    // ONE total: the flights evaluated (the user, 2026-11-23: any other population is noise to the reader)
+    { value: report.total.toLocaleString(), label: "flights evaluated" },
+    // a recorded track always has states: its solve rate is 1 by construction and says nothing
+    ...(isObserved ? [] : [{
+      value: `${report.solved}/${report.total}`,
+      label: `solve rate ${formatPct(report.solve_rate)}`,
+    }]),
     {
       value: `${verdictCounts.pass}/${report.total}`,
       label: `pass rate ${formatPct(report.total > 0 ? verdictCounts.pass / report.total : null)}`
-        + ` · ${formatPct(decidedCount > 0 ? verdictCounts.pass / decidedCount : null)} of decided`
-        + ` · ${formatPct(report.total > 0 ? verdictCounts.indeterminate / report.total : null)} indeterminate`
         + (useThreeGate ? "" : " (two-gate view)"),
     },
     { value: String(verdictCounts.fail), label: "failed" },
     { value: String(verdictCounts.indeterminate), label: "indeterminate" },
   ];
   if (speedCounts) {
-    // Observed batches are graded too (2026-08-24): the wind-corrected crossing
-    // ground speed judged against the type's published window — so the card is a
-    // real pass rate for every subject. The ungraded count stays informative:
-    // unresolvable airframes and speedless events for observed, records naming no
-    // type (or a type without a published entry) for computed.
+    // Over the flights evaluated, as the pass rate: the window's one total (the user, 2026-11-23). A flight whose speed
+    // could not be judged is not a pass, as an indeterminate verdict is not.
     cards.push({
-      value: `${speedCounts.pass}/${speedGraded}`,
-      label: `speed gate pass ${formatPct(speedGraded > 0 ? speedCounts.pass / speedGraded : null)} · ${speedCounts.indeterminate} ungraded`,
+      value: `${speedCounts.pass}/${report.total}`,
+      label: `speed gate pass ${formatPct(report.total > 0 ? speedCounts.pass / report.total : null)}`,
     });
   }
   if (report.final_time_s) {
@@ -859,66 +944,49 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
           ))}
         </div>
 
-        <label
-          className="eval-report-gate-toggle"
-          title="Verdicts are re-derived in the viewer from each row's per-component results; the published report always carries the three-gate verdicts"
-        >
-          <input
-            type="checkbox"
-            checked={includeSpeedGate}
-            onChange={(event) => setIncludeSpeedGate(event.target.checked)}
-          />
-          Include the speed gate in verdicts
-          {includeSpeedGate
-            ? null
-            : " — showing two-gate (lateral + vertical) verdicts; the published rate is three-gate"}
-        </label>
-
-        <p className="eval-report-gates">
-          Terminal bounds are shown in each row. Lateral is half the published runway
-          width — did the crossing lie over the pavement — which is a landing-geometry
-          claim, not a navigation-containment one. Vertical is benchmark specific: the
-          published-TCH path and the 22 m RNAV/RNP terminal bound. The result grades
-          terminal final-approach geometry, not touchdown or landing certification.
-          {" Speed is the published-V_ref crossing window [V_ref,lo·√n, V_ref,hi + 20 kt]:" +
-            " the type's FAA-published approach speed at its maximum landing weight," +
-            " scaled by √(m/MALW) — at the record's crossing mass for computed subjects," +
-            " over the type's published mass range for ground-truth tracks (their mass" +
-            " is unmeasured) — and lifted on the lower edge by the crossing load factor n" +
-            " (the last control's, or inverted from an observed flight's own kinematics)." +
-            " Computed subjects are judged on the crossing model airspeed; observed" +
-            " ground-truth tracks on the fitted crossing GROUND speed corrected by the field's" +
-            " METAR headwind when a report is usable, else on the raw ground speed as a" +
-            " stated proxy — each under its own criterion id."}
-        </p>
+        <div className="eval-report-gate-toggle">
+          <label>
+            <input
+              type="checkbox"
+              checked={includeSpeedGate}
+              onChange={(event) => setIncludeSpeedGate(event.target.checked)}
+            />
+            Include the speed gate in verdicts
+          </label>
+          <NotesToggle label="The speed gate">
+            <p>{SPEED_GATE_NOTE}</p>
+          </NotesToggle>
+        </div>
 
         {deviationAvailability.excluded > 0 ? (
           <p className="eval-report-deviation-warning" role="status">
-            {deviationAvailability.excluded} solved{" "}
-            {deviationAvailability.excluded === 1 ? "flight" : "flights"}
-            {" "}excluded from deviation charts: {deviationAvailability.notMeasured} not measured;{" "}
-            {deviationAvailability.invalid} invalid/non-finite. They remain listed below with their
-            deviation status and reason.
+            {countText(deviationAvailability.excluded, "flight")} not in the deviation charts:{" "}
+            {[
+              deviationAvailability.noHeight > 0 ? `${deviationAvailability.noHeight} with no readable height at the threshold` : null,
+              deviationAvailability.notMeasured > 0 ? `${deviationAvailability.notMeasured} not measured` : null,
+              deviationAvailability.invalid > 0 ? `${deviationAvailability.invalid} invalid/non-finite` : null,
+            ].filter(Boolean).join("; ")}.
           </p>
         ) : null}
 
         <table className="dyncmp-final-table eval-report-aggregates">
-          <caption>
-            Aggregates (over {report.measured ?? measuredRows.length} measured threshold events)
-          </caption>
+          <caption>Aggregates</caption>
           <thead>
             <tr>
-              <th scope="col">metric</th>
-              <th scope="col">mean</th>
-              <th scope="col">p95</th>
-              <th scope="col">min</th>
-              <th scope="col">max</th>
+              <th scope="col">Metric</th>
+              <th scope="col">Mean</th>
+              <th scope="col">P95</th>
+              <th scope="col">Min</th>
+              <th scope="col">Max</th>
             </tr>
           </thead>
           <tbody>
             {report.lateral_m ? (
               <tr>
-                <th scope="row">final lateral deviation (m)</th>
+                <th scope="row">
+                  <span>Final lateral deviation (m)</span>
+                  <NotesToggle label="The lateral gate"><p>{LATERAL_GATE_NOTE}</p></NotesToggle>
+                </th>
                 <td>{formatNum(report.lateral_m.mean)}</td>
                 <td>{formatNum(report.lateral_m.p95)}</td>
                 <td className="eval-report-na">—</td>
@@ -928,7 +996,10 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
             {report.vertical_m ? (
               <>
                 <tr>
-                  <th scope="row">final absolute vertical deviation (m)</th>
+                  <th scope="row">
+                    <span>Final absolute vertical deviation (m)</span>
+                    <NotesToggle label="The vertical gate"><p>{VERTICAL_GATE_NOTE}</p></NotesToggle>
+                  </th>
                   <td>{formatNum(report.vertical_m.mean_abs)}</td>
                   <td>{formatNum(report.vertical_m.p95_abs)}</td>
                   <td className="eval-report-na">—</td>
@@ -940,7 +1011,7 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
                     (signed_spread has no p95/min/max counterpart), hence one
                     mean and three dashes. */}
                 <tr>
-                  <th scope="row">final vertical deviation, signed (m, + = high)</th>
+                  <th scope="row">Final vertical deviation, signed (m, + = high)</th>
                   <td>{formatNum(report.vertical_m.mean_signed)}</td>
                   <td className="eval-report-na">—</td>
                   <td className="eval-report-na">—</td>
@@ -950,7 +1021,7 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
             ) : null}
             {report.crossing_speed_ms ? (
               <tr>
-                <th scope="row">crossing speed (m/s)</th>
+                <th scope="row">Crossing speed (m/s)</th>
                 <td>{formatNum(report.crossing_speed_ms.mean)}</td>
                 <td>{formatNum(report.crossing_speed_ms.p95)}</td>
                 <td className="eval-report-na">—</td>
@@ -959,11 +1030,9 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
             ) : null}
             {report.crossing_ground_speed_ms ? (
               <tr>
-                <th
-                  scope="row"
-                  title="ADS-B reported ground speed at the estimated crossing — the observed speed gate's input: corrected by the METAR headwind into the airspeed estimate it judges when a report is usable, judged as-is (a stated proxy, wind unmodelled) otherwise"
-                >
-                  crossing ground speed (m/s, ADS-B)
+                <th scope="row">
+                  <span>Crossing ground speed (m/s, ADS-B)</span>
+                  <NotesToggle label="The crossing ground speed"><p>{GROUND_SPEED_NOTE}</p></NotesToggle>
                 </th>
                 <td>{formatNum(report.crossing_ground_speed_ms.mean)}</td>
                 <td>{formatNum(report.crossing_ground_speed_ms.p95)}</td>
@@ -973,7 +1042,7 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
             ) : null}
             {report.final_time_s ? (
               <tr>
-                <th scope="row">flight time (s)</th>
+                <th scope="row">Flight time (s)</th>
                 <td>{formatNum(report.final_time_s.mean)}</td>
                 <td className="eval-report-na">—</td>
                 <td>{formatNum(report.final_time_s.min)}</td>
@@ -990,7 +1059,7 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
                   <td>{formatNum(report.reference.flight_time_delta_s.max)}</td>
                 </tr>
                 <tr>
-                  <th scope="row">path-shape deviation, lateral (m)</th>
+                  <th scope="row">Path-shape deviation, lateral (m)</th>
                   <td>{formatNum(report.reference.path_lateral_m.mean)}</td>
                   <td className="eval-report-na">—</td>
                   <td className="eval-report-na">—</td>
@@ -1003,6 +1072,7 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
 
         {measuredRows.length > 0 || timePoints.length > 0 ? (
           <div className="dyncmp-charts-grid">
+            {deviation3DPoints.length > 0 ? <DeviationScatter3D points={deviation3DPoints} gate={deviationGate} /> : null}
             {measuredRows.length > 0 ? (
               <>
                 <DeviationProfile
@@ -1021,14 +1091,6 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
                 />
               </>
             ) : null}
-            {deviation3DPoints.length > 0 && commonLateralBound != null &&
-            commonVerticalLower != null && commonVerticalUpper != null ? (
-              <DeviationScatter3D
-                points={deviation3DPoints}
-                lateralGate={commonLateralBound}
-                verticalBand={[commonVerticalLower, commonVerticalUpper]}
-              />
-            ) : null}
             {timePoints.length > 0 ? <TimeScatter points={timePoints} /> : null}
           </div>
         ) : (
@@ -1041,7 +1103,10 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
 
         <div className="eval-report-rows">
           <table className="dyncmp-final-table eval-report-table">
-            <caption>Per-trajectory verdicts</caption>
+            <caption>
+              Per-trajectory verdicts: the {countText(listedRows.length, "flight")} drawn on the map, of{" "}
+              {report.trajectories.length.toLocaleString()} evaluated
+            </caption>
             <thead>
               <tr>
                 <th scope="col">flight</th>
@@ -1061,7 +1126,7 @@ export default function EvaluationReportWindow({ report, title, subtitle, onClos
               </tr>
             </thead>
             <tbody>
-              {report.trajectories.map((row, i) => (
+              {listedRows.map((row, i) => (
                 <tr
                   key={`${row.file ?? row.id}-${i}`}
                   className={!row.solved ? "eval-row-unsolved" : verdictOf(row) === "fail" ? "eval-row-fail" : ""}

@@ -24,9 +24,10 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from data_roots import ADSB_METADATA_ROOT, HARVEST_ROOT, PUBLISHED_AIRPORTS_ROOT, STATIC_AIRPORTS_ROOT
-from evaluation.cli import DEFAULT_CIFP, DEFAULT_METAR_ROOT
-from judge.wind import load_wind_tables
+from data_roots import (
+    ADSB_METADATA_ROOT, CIFP_FILE, HARVEST_ROOT, PUBLISHED_AIRPORTS_ROOT, RUNWAY_THRESHOLDS_CONFIG, STATIC_AIRPORTS_ROOT, WIND_FIELD_ROOT,
+)
+from judge.field_wind import load_wind_fields
 from trajectory_data_process.harvest.assessment_context import contexts_for_airport
 
 from trajectory_data_process.acquisition.opensky_history import install_query_cancel_on_interrupt
@@ -38,7 +39,7 @@ from trajectory_data_process.harvest.adsb_metadata import (
     reclassification_metadata,
 )
 from trajectory_data_process.harvest.arrivals import arrival_manifest_path, write_arrival_records
-from trajectory_data_process.harvest.observed import (
+from observed_evaluation.observed import (
     evaluate_observed,
     write_observed_records,
     write_observed_reports,
@@ -47,7 +48,7 @@ from trajectory_data_process.harvest.czml import render_observed_czml
 from trajectory_data_process.harvest.freshness_rebuild import rebuild_fresh_tracks
 from trajectory_data_process.harvest.generations import FROZEN_MARKER
 from trajectory_data_process.harvest.merge import merge_stored_tracks
-from trajectory_data_process.harvest.publish import publish_observed_report
+from observed_evaluation.publish import publish_observed_report
 from trajectory_data_process.harvest.runner import (
     HarvestPlan,
     checkpoint_start,
@@ -62,8 +63,6 @@ from trajectory_data_process.harvest.staging import (
 )
 from trajectory_data_process.harvest.store import HarvestPaths, read_manifest
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_CONFIG = REPO_ROOT / "data_pipe/trajectory_data_process/config/runway_thresholds.json"
 DEFAULT_OUTPUT = HARVEST_ROOT
 DEFAULT_ADSB_METADATA = ADSB_METADATA_ROOT
 
@@ -86,12 +85,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--radius-km", type=float, default=30.0)
     parser.add_argument("--entry-radius-km", type=float, default=ENTRY_RADIUS_KM,
                         help="terminal-entry radius for the model-ready arrival dataset")
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
-    parser.add_argument("--metar-root", type=Path, default=DEFAULT_METAR_ROOT,
-                        help="<ICAO>/*.csv ASOS wind archives (metar.fetch_iem_asos); the "
-                             "observed speed gate corrects the crossing ground speed by "
-                             "the headwind when present, else judges the proxy and says so")
-    parser.add_argument("--cifp", type=Path, default=DEFAULT_CIFP,
+    parser.add_argument("--config", type=Path, default=RUNWAY_THRESHOLDS_CONFIG)
+    parser.add_argument("--wind-field-root", type=Path, default=WIND_FIELD_ROOT,
+                        help="<ICAO>.npz wind fields (madis.build_wind_field); the observed speed "
+                             "gate judges the crossing's indicated airspeed in its airport's field "
+                             "where the field knows the wind, else the proxy and says so")
+    parser.add_argument("--cifp", type=Path, default=CIFP_FILE,
                         help="ARINC 424 CIFP file supplying per-runway published TCH")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument(
@@ -310,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
 
     summary = write_observed_records(airport, paths)
     report, flyable = evaluate_observed(
-        paths, contexts=contexts_for_airport(airport), winds=load_wind_tables(args.metar_root)
+        paths, contexts=contexts_for_airport(airport), wind_fields=load_wind_fields(args.wind_field_root, [airport])
     )
     write_observed_reports(paths, report, flyable)
 

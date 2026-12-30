@@ -1,8 +1,8 @@
 /**
  * AutopilotLine.tsx
  * -----------------
- * The live segment on a read-back chart: its line in the segment's colour (blue, or the failure red when the flight was
- * flown on to an outcome other than a landing, `autopilotColour`).
+ * The live segment on a read-back chart: its line in the segment's colour (blue on the drawn flown path, the failure red
+ * off it, `autopilotColour`).
  */
 
 import { Line } from "./chartKit";

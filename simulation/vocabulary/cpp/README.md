@@ -12,11 +12,11 @@ C++ 里；Python 只留数据、状态，以及和评估判定器共用的规则
 | 类别 | 管什么 | C++（`include/masks/<类别>/`、`src/<类别>/`） | Python 外壳 |
 |---|---|---|---|
 | 基础 `base/` | 数据类型 | `views.hpp`（`Matrix`、`BoolMatrix`、`view`）、`vocabulary.hpp`（词的常量、`Vocabulary`、`column_width`、`column_word`） | `grammar.vocabulary`；常量与 `words.py` 在导入时核对 |
-| 原语 `primitives/` | 各掩码共用的计算，本身不是规则 | `numeric.hpp`（NaN、π、`DEG`，numpy 的 `sign`/`minimum`/`maximum`/`%`、`wrap180`）；`course`（一条进近的字段 `FinalField`、坐标系 `course_frame`、锥宽 `cone_half_width_m`、航向方向 `relative_direction`、区域 `on_final`、`ocs_m`/`floor_m`、直飞 T 秒是否仍在区域内 `stays_inside`、航迹与航道的交点 `meets_course`、切入角 `steep_interception`）；`motion`（按速率变速 `ramp_distance`/`ramp_speed`/`ramp_time`、最小间距 `least_gap`） | — |
+| 原语 `primitives/` | 各掩码共用的计算，本身不是规则 | `numeric.hpp`（NaN、π、`DEG`，numpy 的 `sign`/`minimum`/`maximum`/`%`、`wrap180`）；`course`（一条进近的字段 `FinalField`、坐标系 `course_frame`、锥宽 `cone_half_width_m`、航向方向 `relative_direction`、区域 `on_final`、`ocs_m`/`floor_m`、直飞 T 秒是否仍在区域内 `stays_inside`、航迹与航道的交点 `meets_course`、切入角 `steep_interception`）；`motion`（按速率变速走过的距离 `ramp_distance`） | — |
 | 语法 `grammar/` | 句子规则 1–6（`check_row`）、D62 的列掩码（`column_mask`）、跑道词之后生效的跑道与 G（`runway_after`）、自由生成里最多两次复飞（`go_around_bound`） | `grammar` | `vocabulary.grammar`（语言本身，标注器也用；报错 `Ungrammatical`） |
-| 程序掩码 `procedure/` | 规则 1–12：区域与 OCS 下限（1–3）、LPV 锥（4）、FAF 之前的腿（5、6，`legs`）、复飞（7、8）、切入角（9）、DA 点之后不复飞（10）、复飞后的入口高度下限（11）、到下限强制改平（12）、复飞目标不低于公布的复飞高度（13；12 和 13 是仅有的会拦"不变"的规则）；状态更新 `take_on`；允许的词 `permitted` | `procedure`、`legs` | `vocabulary.masks.procedure`（从 CIFP 建进近与腿的数、保存状态、`ProcedureRules`） |
-| 间隔掩码 `separation/` | 间隔掩码（D310/D311：`Scene`、`RowJudge`，分层、四列掩码、截止点内强制复飞 `go_around_due`）；速度掩码（crossing、least-gap，`speed_word_mask`）是速度列上的间隔掩码 | `separation`、`speed` | `vocabulary.masks.separation`（规则表 `pair_rule`、每个词的目标）、`vocabulary.masks.speed`（找前机 `next_ahead`、所需距离；都是判定器的定义） |
-| 组合 `compose/` | 一行的各掩码合在一起：跑道列（`runway_allowed`）、跑道词之后各列的掩码（`later_masks`：程序掩码 ∧ 调用方）、每列允许的词（`column_allowed`：语法的补全 ∧ 本列掩码）；调用方的约束（`caller_masks`：速度掩码、指定跑道、静默行）。跑道列就是"每个跑道词下，`later_masks` + `column_allowed`(航向列) 有词可说" | `compose` | `prior/speaker.py`（`_runway_allowed`、`_later_masks`、`_allowed`）、`campaign/window_loop.py`（`caller_masks`） |
+| 程序掩码 `procedure/` | 按掩码组（`vocabulary.masks.groups`）开关的规则：程序组——OCS 下限与不爬升（1、3，final），LPV 锥与 FAF 之前的腿（4–6，full）；通用组——DA 下限（2）、切入角（9）、到下限强制改平（12）；复飞组——复飞后的进近（8）、DA 点之后不复飞（10）、复飞后的入口高度下限（11）、复飞目标不低于公布的复飞高度（13）、复飞高度以下直线爬升（14）。12 和 13 是仅有的会拦"不变"的规则；规则 7 已删除（2026-11-20）。状态更新 `take_on`；允许的词 `permitted` | `procedure`、`legs` | `vocabulary.masks.procedure`（从 CIFP 建进近与腿的数、保存状态、`ProcedureRules`） |
+| 间隔掩码 `separation/` | 间隔掩码（D310/D311：`Scene`、`RowJudge`，分层、四列掩码、截止点内强制复飞 `go_around_due`）；旧的速度掩码 crossing、least-gap 已删除（2026-11-20） | `separation` | `vocabulary.masks.separation`（规则表 `pair_rule`、每个词的目标） |
+| 组合 `compose/` | 一行的各掩码合在一起：跑道列（`runway_allowed`）、跑道词之后各列的掩码（`later_masks`：程序掩码 ∧ 调用方）、每列允许的词（`column_allowed`：语法的补全 ∧ 本列掩码）；调用方的约束（`caller_masks`：速度列、指定跑道、静默行）。跑道列就是"每个跑道词下，`later_masks` + `column_allowed`(航向列) 有词可说" | `compose` | `prior/speaker.py`（`_runway_allowed`、`_later_masks`、`_allowed`）、`campaign/window_loop.py`（`caller_masks`） |
 
 一行的顺序：先 `runway_allowed` 抽跑道词；抽到后 `later_masks` 算一次；之后每列 `column_allowed`。间隔掩码由说话循环在这
 些步骤之间问（`separation_column`、`separation_runway`），只会再去掉词。哪些行用哪些掩码（静默行、D311"该复飞而不允许时这
@@ -32,7 +32,7 @@ C++ 除了 `Scene` 和 `RowJudge` 不保存任何状态，每次调用都是"给
 |---|---|
 | `CMakeLists.txt` | 构建：静态核心库 `masks_core`（源文件按类别列出）+ Python 模块 `_masks_cpp`（输出到 `simulation/vocabulary/`） |
 | `include/masks/<类别>/*.hpp`、`src/<类别>/*.cpp` | 见上表；头文件说明每个函数，源文件开头的 "C++ NOTES FOR THE READER" 解释第一次出现的 C++ 写法 |
-| `bindings/module.cpp` | pybind11 模块，按类别分节：常量、`Vocabulary`、语法（`column_words`、`check_row`、`column_mask`、`runway_after`、`go_around_bound`）、程序掩码（`region`、`legs_region`、`take_on`、`procedure_permitted`）、组合（`runway_allowed`、`later_masks`、`column_allowed`、`caller_masks`）、间隔掩码（`established_at`、`PredictedPartners`、`Scene`、`RowJudge`、`separation_column`、`separation_runway`、`GO_AROUND_*`）、速度掩码（`speed_word_mask`、`ramp_distance`、`ramp_time`、`least_gap`、`SPEED_*`）；开头是 "PYBIND11 IN BRIEF" |
+| `bindings/module.cpp` | pybind11 模块，按类别分节：常量、`Vocabulary`、语法（`column_words`、`check_row`、`column_mask`、`runway_after`、`go_around_bound`）、程序掩码（`region`、`legs_region`、`take_on`、`procedure_permitted`）、组合（`runway_allowed`、`later_masks`、`column_allowed`、`caller_masks`）、间隔掩码（`established_at`、`PredictedPartners`、`Scene`、`RowJudge`、`separation_column`、`separation_runway`、`GO_AROUND_*`）、速度变化（`ramp_distance`）；开头是 "PYBIND11 IN BRIEF" |
 
 ## 接口数据
 
@@ -41,19 +41,16 @@ C++ 除了 `Scene` 和 `RowJudge` 不保存任何状态，每次调用都是"给
 
 | 参数 | 形状 / dtype | 来源 | 含义 |
 |---|---|---|---|
-| `vocabulary` | `Vocabulary` | `grammar.vocabulary(words)` | 每个高度词的高度（E 之上，m；"不改平"为 NaN）与半带宽，每个航向类相对生效跑道航道的角度（度），各列类数 |
-| `in_force` | 五个 [B] 数组的元组 | `grammar.in_force_arrays` | (first bool, runway i64, go_around bool, altitude i64, angle i64)：本步之前生效的词；first 为真时其余不读 |
+| `vocabulary` | `Vocabulary` | `grammar.vocabulary(words)` | 每个高度类的高度（E 之上，m）与半带宽、带的下沿与宽度，每个航向类相对生效跑道航道的角度（度），各列类数 |
+| `in_force` | 七个 [B] 数组的元组 | `grammar.in_force_arrays` | (first bool, runway i64, go_around bool, heading i64, altitude i64, speed i64, heading_runway i64)：本步之前生效的词；first 为真时其余不读 |
 | `said` | [B, column] i64 | 调用者 | 本行较早各列已说的词 |
 | `height_m` | [B] f64 | `Position.height_m` | E 之上的高度 |
 | `candidates` | [B] i64 | 机场的候选跑道数 | |
 | `permitted` / `caller` | 五项列表，每项 None 或 [B, 该列词数] bool | 调用者 | 每列允许的词（None：全部允许）；`column_mask` 只读后面的列 |
-| `procedure` | (finals [B, K, 13] f64, joined [B, K] bool, dipped [B, K] bool, cleared [B] bool, entry_low [B, K] f64, legs [B, K, L, 15] f64, next [B, K, L] u64, on_legs [B, K] u64, reapproach [B] bool, passed [B, K] bool) | `ProcedureMasks.arrays()` | 进近的数（字段顺序 `FINAL_FIELDS`）、腿的数（`LEG_FIELDS`；L 为批量里最多的腿数，≤ 64，少的补 NaN）、每条腿的下一条腿（第 j 位为腿 j）与状态（`on_legs`：可能在的腿，第 j 位为腿 j） |
+| `procedure` | (finals [B, K, 13] f64, joined [B, K] bool, dipped [B, K] bool, cleared [B] bool, entry_low [B, K] f64, legs [B, K, L, 15] f64, next [B, K, L] u64, on_legs [B, K] u64, reapproach [B] bool) | `ProcedureMasks.arrays()` | 进近的数（字段顺序 `FINAL_FIELDS`）、腿的数（`LEG_FIELDS`；L 为批量里最多的腿数，≤ 64，少的补 NaN）、每条腿的下一条腿（第 j 位为腿 j）与状态（`on_legs`：可能在的腿，第 j 位为腿 j） |
 | `e_m`、`n_m` | [B] f64 | `Position` | 机场坐标系里的位置 |
 | `ground_speed_mps` | [B] f64 | `Position.ground_speed_mps` | 地速（规则 4 的直线距离 = 地速 × T） |
-| `lateral_horizon_s` | float 或 None | `ProcedureRules.lateral_horizon_s` | 规则 4、5 的 T = Δ + 航向提前量；None：规则 4 关闭，不挡任何航向词 |
-| `branches` | bool | `ProcedureRules.branches` | 规则 5、6（FAF 之前的腿）打开；只在 `lateral_horizon_s` 不为 None 时可为真 |
-| `go_around_rules` | dict 或 None | `ProcedureRules.go_around_values()` | 规则 7、8（`GoAroundRules`）：`horizon_s`（规则 8 角度检查的 T）、`gate_beyond_faf_m`、`gate_min_m`、`outside_gate_m`、`max_intercept_deg`（数值定义在 `traffic_scene.final`）；None：关闭 |
-| `intercept_rules` | dict 或 None | `ProcedureRules.intercept_values()` | 规则 9（`InterceptRules`）：`horizon_s`（T）、`max_intercept_deg`（定义在 `traffic_scene.final`）；None：关闭 |
+| `rules` | dict | `ProcedureRules.values()` | `rules`（开着的规则编号，`contracts.Rule`）、`heading_horizon_s`（规则 4、5、8、9 的 T = 2Δ；没有规则读它时为 0）、`due_s`（行间隔 Δ：高度目标在说出后 Δ 到期，规则 1 在到期处读 OCS）、`max_intercept_deg`、`gate_beyond_faf_m`、`gate_min_m`、`outside_gate_m`（规则 8、9 的规章数，定义在 `traffic_scene.final`）。缺键或多键都拒绝 |
 
 ## 浮点
 

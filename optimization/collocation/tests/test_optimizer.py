@@ -13,9 +13,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-_OPT_DIR = Path(__file__).resolve().parents[2]      # optimization
-if str(_OPT_DIR) not in sys.path:
-    sys.path.insert(0, str(_OPT_DIR))
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
@@ -24,24 +21,24 @@ import import_roots  # noqa: E402
 import_roots.install()
 
 import casadi as ca  # noqa: E402
-import approach_constraints as ac  # noqa: E402
-from approach_constraints import geometry as ac_geo  # noqa: E402
+import optimization.approach_constraints as ac  # noqa: E402
+from optimization.approach_constraints import geometry as ac_geo  # noqa: E402
 from aerodynamic_model.common import GeodeticState  # noqa: E402
 from aerodynamic_model.casadi_lag_dynamics import Actuators, LagSimulator, LagState  # noqa: E402
 from aerodynamic_model.rollout import rollout_piecewise_constant  # noqa: E402
 from aircraft.aircraft_sets import A320  # noqa: E402
 from aircraft.openap_performance import max_thrust_share, openap_airframe  # noqa: E402
 from aerodynamic_model.actuators import BANK_TIME_CONSTANT_S, ROLL_RATE_DEG_S  # noqa: E402
-from scenario_replay import rollout_controls  # noqa: E402
+from optimization.scenario_replay import rollout_controls  # noqa: E402
 from geokit import haversine_m  # noqa: E402
 from judge.speed_gate import speed_gate_bounds  # noqa: E402
-from optimization_run_config import TERMINAL_SPEED_WINDOW_MARGIN_FRACTION  # noqa: E402
+from optimization.optimization_run_config import TERMINAL_SPEED_WINDOW_MARGIN_FRACTION  # noqa: E402
 
-from collocation import CollocationOptimizer, altitude_floor_m, ALTITUDE_FLOOR_MARGIN_M  # noqa: E402
-from collocation.schemes import _DEFECT_SCHEMES  # noqa: E402
-from collocation import schemes as _schemes  # noqa: E402
-from collocation import components as _components  # noqa: E402
-from collocation import optimizer as _optimizer  # noqa: E402
+from optimization.collocation import CollocationOptimizer, altitude_floor_m, ALTITUDE_FLOOR_MARGIN_M  # noqa: E402
+from optimization.collocation.schemes import _DEFECT_SCHEMES  # noqa: E402
+from optimization.collocation import schemes as _schemes  # noqa: E402
+from optimization.collocation import components as _components  # noqa: E402
+from optimization.collocation import optimizer as _optimizer  # noqa: E402
 
 MTOW = A320.mass.max_takeoff_kg
 # The constrained-route tests land just above the optimizer's default speed floor, which is the
@@ -77,7 +74,7 @@ def _approach(S, frame, fracs=(0.30, 0.55, 0.78, 1.0)):
     lpv = ac.LpvFinalSpec(
         ltp_ne=LTP, fpap_ne=9023.0 * ft * inbound, garp_ne=d_garp * inbound,
         course_width_m=max(350.0 * ft, math.tan(math.radians(1.5)) * d_garp),
-        tdze_m=S[-1][2] - 50.0 * ft, tch_m=50.0 * ft, gpa_deg=gpa, below_m=120.0, above_m=120.0,
+        tdze_m=S[-1][2] - 50.0 * ft, tch_m=50.0 * ft, radius_m=6_380_000.0, gpa_deg=gpa, below_m=120.0, above_m=120.0,
         # Vertical gate, as the backend always sets it: glidepath window binds from the FAF
         # toward the runway; upstream, the published FAF floor (below the flown altitude here).
         d_faf_m=float(np.hypot(*(FAF - LTP))),
@@ -99,7 +96,7 @@ def _one_lpv_segment(ltp, faf):
     lpv = ac.LpvFinalSpec(
         ltp_ne=np.asarray(ltp, float), fpap_ne=9023.0 * ft * inbound, garp_ne=d_garp * inbound,
         course_width_m=max(350.0 * ft, math.tan(math.radians(1.5)) * d_garp),
-        tdze_m=120.0, tch_m=50.0 * ft, gpa_deg=3.0, below_m=120.0, above_m=120.0,
+        tdze_m=120.0, tch_m=50.0 * ft, radius_m=6_380_000.0, gpa_deg=3.0, below_m=120.0, above_m=120.0,
     )
     return ac.SegmentSpec(ac.SegmentKind.FINAL_LPV, faf, ltp, "FAF", "LTP", lpv=lpv)
 
@@ -929,7 +926,7 @@ def test_unconstrained_vs_constrained_speed_and_success_rate(capsys):
 
 
 def test_first_leg_entry_floor():
-    from collocation.optimizer import _first_leg_entry_floor_m
+    from optimization.collocation.optimizer import _first_leg_entry_floor_m
     from dataclasses import replace
     stepped = ac.SegmentSpec(
         ac.SegmentKind.INITIAL, np.array([1000.0, 0.0]), np.array([0.0, 0.0]), "A", "B",

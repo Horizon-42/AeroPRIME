@@ -44,22 +44,28 @@ import { useSolveSession, type SolveSession } from "../hooks/useSolveSession";
 import { useSolveSceneLayer } from "../hooks/useSolveSceneLayer";
 import { EnglishNumberInput } from "./PilotInitialStateOverlay";
 import SolveEditor, { type SolveEditorState } from "./SolveEditor";
+import { publishSolveSceneTime } from "../wind/windStores";
 
 /** The scene cards shown at a time. */
 const SCENES_SHOWN = 80;
 
 /** Mounted in the Solve task only (`WorkbenchLeftDock`). */
 export default function SolvePanel({ mode, solver }: { mode: SolveMode; solver: SolveSolver }) {
-  const { activeAirportCode, setSolvePlayable } = useApp();
-  const session = useSolveSession(activeAirportCode, true, mode, solver);
+  const { activeAirportCode, setSolvePlayable, windOn } = useApp();
+  const session = useSolveSession(activeAirportCode, true, mode, solver, windOn);
   const sceneValue = session.scene.status === "ready" ? session.scene.value : null;
   const [editor, setEditor] = useState<SolveEditorState>("closed");
-  const [showLabels, setShowLabels] = useState(true);
+  const [showLabels, setShowLabels] = useState(false);   // off until switched on (the user, 2026-11-22)
 
   // the bottom bar plays only an answer
   const playable = session.answer !== null;
   useEffect(() => { setSolvePlayable(playable); }, [playable, setSolvePlayable]);
   useEffect(() => () => setSolvePlayable(false), [setSolvePlayable]);
+  // the wind layer shows the recorded wind at the scene's takeover time (`WindScene`)
+  useEffect(() => {
+    publishSolveSceneTime(sceneValue === null ? null : { airport: sceneValue.airport, t0Utc: sceneValue.t0Utc });
+  }, [sceneValue]);
+  useEffect(() => () => publishSolveSceneTime(null), []);
   // another scene: the editor closes with the old one
   useEffect(() => { setEditor("closed"); }, [session.anchor]);
 

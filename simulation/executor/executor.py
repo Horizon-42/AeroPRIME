@@ -33,6 +33,10 @@ flight's rows from its own cycle 0; the SINGLE FLIGHT is `executor.single`. A fl
 on it is held, its laws run on copies (what they ask is recorded, a word they refuse is refused), its command row
 repeating the last one it flew, and it does not become done.
 
+EACH FLIGHT ITS OWN PARAMETERS: under a `variation.Variation` (one seed, each flight's key) each flight flies its own
+draw below the spec's limits; without one every flight flies the spec's values (`executor.variation`). A flight keeps
+its parameters in a copy (`take`, `together`): `flight_params`.
+
 On two paths that no caller takes: a waiting flight's words are not read, and a flight not started when `flown` is
 called gets its start state and zero commands as its rows.
 
@@ -47,12 +51,14 @@ from typing import Sequence
 import numpy as np
 import torch
 
+from executor.in_wind import FlightWinds, require_winds
 from executor.inputs import FlightInputs
 from executor.frame import AirportCharts, Kinematics
 from executor.lateral import RUNWAY_FIELDS, Runways
 from executor.params import ExecutorParams
 from executor.record import GO_AROUND_EXTRA_S, LIMITS, MODES
 from executor.sentence import Sentences, WordsNow
+from executor.variation import Variation
 from vocabulary.words import Words
 
 try:
@@ -82,14 +88,23 @@ class Flown:
     cycle_s: float
 
 
-def config_of(params: ExecutorParams, words: Words) -> "cpp.Config":
-    """The C++ executor's `Config`: the executor spec's parameters and the vocabulary values its laws read."""
+def config_of(params: ExecutorParams, words: Words, step_s: float) -> "cpp.Config":
+    """The C++ executor's `Config`: the executor spec's parameters and the vocabulary values its laws read. Each word
+    says the value at the next step (step targets): the heading, the altitude and the speed are reached one step
+    ``step_s`` after they are heard (`vertical.py`: the altitude law solves within the spec's flyable angles)."""
     spec = words.spec
     return cpp.Config(cycle_s=params.cycle_s, bank_rate_deg_s=params.bank_rate_deg_s,
                       time_constants_s=params.time_constants_s, bank_error_gain=params.bank_error_gain,
-                      heading_lead_s=spec.heading_lead_s, angle_lead_s=spec.angle_lead_s,
-                      speed_lead_s=spec.speed_lead_s, climb_angle_centre_deg=spec.climb_angle_centre_deg,
-                      lined_up_deg=spec.lined_up_deg, angle_climb=words.angle_climb, n_descent=words.n_descent)
+                      bank_max_deg=params.bank_max_deg, normal_accel_max_mps2=params.normal_accel_max_mps2,
+                      speed_floor_stall_ratio=params.speed_floor_stall_ratio,
+                      turn_rate_max_deg_s=params.turn_rate_max_deg_s,
+                      longitudinal_accel_max_mps2=params.longitudinal_accel_max_mps2,
+                      thrust_up_time_constant_s=params.thrust_rising_s,
+                      go_around_bank_max_deg=params.go_around_bank_max_deg,
+                      capture_accel_mps2=params.capture_accel_mps2, step_s=step_s,
+                      descent_angle_max_deg=spec.descent_angle_max_deg,
+                      climb_angle_max_deg=spec.climb_angle_max_deg, lined_up_deg=spec.lined_up_deg,
+                      air_frame=params.words_frame == "air")
 
 
 def require_airframe(params: ExecutorParams, bypass_ratio: np.ndarray) -> None:
@@ -114,10 +129,9 @@ def read_rows(states: np.ndarray, charts: AirportCharts) -> Kinematics:
 def words_batch(force: WordsNow) -> "cpp.WordsBatch":
     """The words of one cycle (`sentence.WordsNow`, ``[B]`` tensors) as the C++ executor takes them."""
     return cpp.WordsBatch(runway=_host(force.runway, np.int64), go_around=_host(force.go_around, bool),
-                          heading_rel_deg=_host(force.heading_rel_deg), level_m=_host(force.level_m),
-                          no_level_off=_host(force.no_level_off, bool), angle_class=_host(force.angle_class, np.int64),
-                          angle_deg=_host(force.angle_deg), speed_mps=_host(force.speed_mps),
-                          unspecified=_host(force.unspecified, bool), issued_step=_host(force.issued_step, np.int64))
+                          heading_rel_deg=_host(force.heading_rel_deg), angle_deg=_host(force.angle_deg),
+                          level_m=_host(force.level_m), speed_mps=_host(force.speed_mps),
+                          issued_step=_host(force.issued_step, np.int64))
 
 
 def flown_of(record: dict) -> Flown:
@@ -133,9 +147,13 @@ def kinematics_of(kin: dict) -> Kinematics:
 
 
 def _picked(record: object, flights: np.ndarray) -> object:
-    """A dataclass of per-flight tensors, rows ``flights``."""
+    """A dataclass of per-flight tensors (and tuples, `AirportCharts.grounds`), rows ``flights``."""
     index = torch.as_tensor(flights, dtype=torch.long)
-    return type(record)(**{f.name: getattr(record, f.name).cpu()[index] for f in fields(record)})
+
+    def rows(value: object) -> object:
+        return tuple(value[i] for i in index.tolist()) if isinstance(value, tuple) else value.cpu()[index]
+
+    return type(record)(**{f.name: rows(getattr(record, f.name)) for f in fields(record)})
 
 
 class Executor:
@@ -144,31 +162,43 @@ class Executor:
     `fly_row`); everything else lives in the C++ batch. ``inputs`` and ``charts`` are kept, on the host, for the callers
     that read them."""
 
-    def __init__(self, inputs: FlightInputs, runways: Runways, charts: AirportCharts, approach_speeds: torch.Tensor,
-                 params: ExecutorParams, words: Words, *, step_s: float, time_limit_s: torch.Tensor,
-                 start_cycle: torch.Tensor | None = None, reserve_s: float = 0.0) -> None:
+    def __init__(self, inputs: FlightInputs, runways: Runways, charts: AirportCharts, params: ExecutorParams,
+                 words: Words, *, step_s: float, time_limit_s: torch.Tensor,
+                 start_cycle: torch.Tensor | None = None, reserve_s: float = 0.0,
+                 variation: Variation | None = None, winds: FlightWinds | None = None) -> None:
         """``step_s``: the sentence's row interval (a row's words are heard on the cycle that starts it);
-        ``reserve_s``: how much each flight's time limit may still grow (its go-arounds, `GO_AROUND_EXTRA_S` each)."""
+        ``reserve_s``: how much each flight's time limit may still grow (its go-arounds, `GO_AROUND_EXTRA_S` each, at
+        most what is left: a go-around past the reserve is flown with no more time);
+        ``variation``: each flight's draw (None: every flight the spec's values; module docstring);
+        ``winds``: each flight's wind, exactly under an air-referenced spec (`in_wind`)."""
         params.check(words.spec, step_s)
         bypass = _host(inputs.bypass_ratio)
         require_airframe(params, bypass)
         batch = len(time_limit_s)
+        if variation is not None and len(variation.keys) != batch:
+            raise ValueError(f"a variation of {len(variation.keys)} keys for {batch} flights")
+        #: each flight's parameters (module docstring)
+        self.flight_params = [params] * batch if variation is None else variation.flight_params(params)
         start = np.zeros(batch, np.int64) if start_cycle is None else _host(torch.as_tensor(start_cycle), np.int64)
+        start_utc_s, grids = require_winds(params, winds, _host(charts.elevation_m) + words.highest_height_m)
         table = torch.stack([getattr(runways, name) for name in RUNWAY_FIELDS], dim=2)
         chart = torch.stack([charts.lat0_deg, charts.lon0_deg, charts.m_per_deg_lon, charts.elevation_m], dim=1)
         self.params, self.words, self._step_rows = params, words, int(round(step_s / params.cycle_s))
         self.inputs = _picked(inputs, np.arange(batch))
         self.charts = _picked(charts, np.arange(batch))
-        self.batch = cpp.Batch(config_of(params, words), initial_state=_host(inputs.initial_state),
+        self.batch = cpp.Batch([config_of(p, words, step_s) for p in self.flight_params], initial_state=_host(inputs.initial_state),
                                aero_params=_host(inputs.aero_params), frame_params=_host(inputs.frame_params),
                                max_thrust_n=_host(inputs.max_thrust_n), bypass_ratio=bypass, charts=_host(chart),
-                               runways=_host(table), approach_speeds=_host(torch.as_tensor(approach_speeds)),
-                               time_limit_s=_host(time_limit_s), start_cycle=start, reserve_s=reserve_s)
+                               runways=_host(table), time_limit_s=_host(time_limit_s), start_cycle=start,
+                               start_utc_s=start_utc_s,
+                               winds=grids, grounds=list(charts.grounds), reserve_s=reserve_s)
 
     @classmethod
-    def _wrapping(cls, batch: "cpp.Batch", like: Executor, inputs: FlightInputs, charts: AirportCharts) -> Executor:
+    def _wrapping(cls, batch: "cpp.Batch", like: Executor, inputs: FlightInputs, charts: AirportCharts,
+                  flight_params: list[ExecutorParams]) -> Executor:
         out = cls.__new__(cls)
         out.params, out.words, out.inputs, out.charts, out.batch = like.params, like.words, inputs, charts, batch
+        out.flight_params = flight_params
         out._step_rows = like._step_rows
         return out
 
@@ -204,11 +234,6 @@ class Executor:
     def state(self) -> torch.Tensor:
         """``[B, 7]`` each flight's geodetic row now."""
         return torch.from_numpy(self.batch.states())
-
-    @property
-    def level_captured(self) -> np.ndarray:
-        """``[B]`` the vertical law's level captured."""
-        return self.batch.level_captured()
 
     @property
     def start(self) -> torch.Tensor:
@@ -268,7 +293,7 @@ class Executor:
             raise ValueError(f"a copy takes one or more of the batch's {b} flights, got {given.tolist()}")
         index = given.astype(np.int64)
         return Executor._wrapping(self.batch.take(index), self, _picked(self.inputs, index),
-                                  _picked(self.charts, index))
+                                  _picked(self.charts, index), [self.flight_params[i] for i in index])
 
     @staticmethod
     def together(parts: Sequence[tuple[Executor, torch.Tensor, int]], device: torch.device | None = None) -> Executor:
@@ -282,10 +307,12 @@ class Executor:
         charts = [_picked(e.charts, i) for (e, _, _), i in zip(parts, index)]
 
         def joined(records: list) -> object:
-            return type(records[0])(**{f.name: torch.cat([getattr(r, f.name) for r in records])
-                                       for f in fields(records[0])})
+            def cat(values: list) -> object:
+                return sum(values, ()) if isinstance(values[0], tuple) else torch.cat(values)
+            return type(records[0])(**{f.name: cat([getattr(r, f.name) for r in records]) for f in fields(records[0])})
 
-        return Executor._wrapping(batch, first, joined(inputs), joined(charts))
+        flight_params = [e.flight_params[k] for (e, _, _), i in zip(parts, index) for k in i]
+        return Executor._wrapping(batch, first, joined(inputs), joined(charts), flight_params)
 
     def flown(self) -> Flown:
         """What was flown, each flight's rows from its own cycle 0 (a multi-aircraft batch's later starters end
@@ -294,13 +321,13 @@ class Executor:
 
 
 def fly(inputs: FlightInputs, sentences: Sentences, runways: Runways, charts: AirportCharts,
-        approach_speeds: torch.Tensor, params: ExecutorParams, words: Words, *, time_limit_s: torch.Tensor,
-        reserve_s: float) -> Flown:
+        params: ExecutorParams, words: Words, *, time_limit_s: torch.Tensor,
+        reserve_s: float, winds: FlightWinds | None = None) -> Flown:
     """Fly every flight's sentence on its own rows (a cycle's sentence time is the time flown, a step's words heard
-    on the cycle that starts it), until each is done or its time limit (``reserve_s``: the time its go-arounds may add,
-    `Executor`)."""
-    executor = Executor(inputs, runways, charts, approach_speeds, params, words, step_s=sentences.step_s,
-                        time_limit_s=time_limit_s, reserve_s=reserve_s)
+    on the cycle that starts it), until each is done or its time limit (``reserve_s``: the time its go-arounds may add;
+    ``winds``: each flight's wind, exactly under an air-referenced spec; `Executor`)."""
+    executor = Executor(inputs, runways, charts, params, words, step_s=sentences.step_s,
+                        time_limit_s=time_limit_s, reserve_s=reserve_s, winds=winds)
     device = sentences.rows.device
     for cycle in range(executor.cycles):
         sentence_s = torch.full((len(time_limit_s),), cycle * params.cycle_s, dtype=torch.float64, device=device)

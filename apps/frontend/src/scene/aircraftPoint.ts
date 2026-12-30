@@ -12,11 +12,14 @@ import * as Cesium from "cesium";
 /** A recorded aircraft's point on screen (px). */
 export const TRAFFIC_POINT_PX = 9;
 
+/** The outline drawn around a point (px). */
+export const POINT_OUTLINE_PX = 2;
+
 /** A point of ``size`` px in ``css``, with a dark outline, visible through terrain. */
 export function pointGraphics(css: string, size: number): Cesium.PointGraphics.ConstructorOptions {
   return {
     pixelSize: size, color: Cesium.Color.fromCssColorString(css), outlineColor: Cesium.Color.BLACK.withAlpha(0.6),
-    outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY,
+    outlineWidth: POINT_OUTLINE_PX, disableDepthTestDistance: Number.POSITIVE_INFINITY,
   };
 }
 

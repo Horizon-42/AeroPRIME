@@ -35,6 +35,7 @@ from .geodesy import (
     metres_per_deg_lon,
     metres_per_degree_precise,
     wgs84_curvature_radii,
+    wrap180_deg,
 )
 from .units import kt_to_ms, ms_to_kt, nm_to_m
 
@@ -61,6 +62,7 @@ __all__ = [
     "bearing_rad",
     "compass_bearing_to_math_enu_rad",
     "math_enu_to_compass_deg",
+    "wrap180_deg",
     "metres_per_deg_lon",
     "flat_distance_m",
     "metres_per_degree_precise",

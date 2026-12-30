@@ -21,6 +21,8 @@ from __future__ import annotations
 import math
 from typing import Any, Iterable, Mapping, NamedTuple, Sequence
 
+from geokit import wrap180_deg
+
 #: Two runway ends whose courses differ by at most this are parallels: a crossing of one must lie within half their
 #: spacing of its centreline (`parallel_cross_limit_m`). A classification bound, not a regulation constant.
 MAX_PARALLEL_COURSE_DELTA_DEG = 5.0
@@ -149,7 +151,7 @@ def within_landing_structure(crossing: PlaneCrossing, max_cross_m: float, max_he
 
 def course_difference_deg(left_deg: float, right_deg: float) -> float:
     """The unsigned difference of two courses, degrees in [0, 180]."""
-    return abs((left_deg - right_deg + 180.0) % 360.0 - 180.0)
+    return abs(wrap180_deg(left_deg - right_deg))
 
 
 def parallel_cross_limit_m(course_deg: float, others: Iterable[tuple[float, float]], limit_m: float,

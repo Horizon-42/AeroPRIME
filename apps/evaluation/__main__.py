@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from evaluation.cli import add_context_args, contexts_for_input, winds_for_input
+from evaluation.cli import add_context_args, contexts_for_input, wind_fields_for_input, winds_for_input
 from judge.metrics import evaluate_batch
 from judge.records import iter_records
 
@@ -21,8 +21,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--output", default="evaluation_report.json")
     parser.add_argument("--computed-speed-is-ground-speed", action="store_true",
                         help="read every computed record's crossing speed as a ground speed (a model "
-                             "flown without wind) and correct it by the METAR headwind, as an observed "
-                             "record's; default off")
+                             "flown without wind) and correct it by the METAR headwind; default off")
     add_context_args(parser)
     args = parser.parse_args(argv)
 
@@ -31,6 +30,7 @@ def main(argv: list[str] | None = None) -> None:
     contexts = contexts_for_input(args.input, args)
     report = evaluate_batch(
         iter_records(args.input), contexts=contexts, winds=winds_for_input(contexts, args),
+        wind_fields=wind_fields_for_input(contexts, args),
         computed_speed_is_ground_speed=args.computed_speed_is_ground_speed,
     )
     report["input"] = str(args.input)
@@ -56,7 +56,7 @@ def _print_summary(report: dict[str, Any], out: Path) -> None:
     wind = report["wind_counts"]
     if wind["estimated"] or wind["unavailable"]:
         print(
-            f"  wind          METAR airspeed estimate {wind['estimated']}  "
+            f"  wind          airspeed estimate {wind['estimated']}  "
             f"ground-speed proxy {wind['unavailable']}"
         )
     speed = report["speed_result_counts"]

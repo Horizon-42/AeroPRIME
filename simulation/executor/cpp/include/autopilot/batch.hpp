@@ -27,9 +27,10 @@ struct Part {
 
 class Batch {
 public:
-    // One FlightSetup per flight. `reserve_s`: the time each flight's go-arounds may add.
-    // Throws std::invalid_argument for a negative start cycle.
-    Batch(const Config& config, std::vector<FlightSetup> setups, double reserve_s, int threads);
+    // One Config and one FlightSetup per flight (a flight's own parameters: `executor.variation`). `reserve_s`: the
+    // time each flight's go-arounds may add. Throws std::invalid_argument for a negative start cycle, a count of
+    // configs other than the flights', or flights of other cycle periods (a batch runs on one clock).
+    Batch(const std::vector<Config>& configs, std::vector<FlightSetup> setups, double reserve_s, int threads);
 
     std::int64_t size() const { return static_cast<std::int64_t>(flights_.size()); }
     // Batch cycles flown.
@@ -45,10 +46,9 @@ public:
     std::vector<std::uint8_t> halted() const;       // [B] 0/1
     std::vector<std::int64_t> done_cycle() const;   // [B] as `flown` reads it (never done: cycles - 1 - start)
     std::vector<double> time_limit_s() const;       // [B] each flight's limit now (go-arounds included)
-    std::vector<std::uint8_t> level_captured() const;  // [B] the vertical law's level captured
 
     // Fly one batch cycle. `words` and `sentence_s`: one per flight; a waiting flight's are not read.
-    // Throws std::invalid_argument, before any flight changes, when a law would refuse a flight's words or a go-around
+    // Throws std::invalid_argument, before any flight changes, when a flight's runway word is not its table's or a go-around
     // would extend a limit past the reserve.
     void cycle(const std::vector<WordsNow>& words, const std::vector<double>& sentence_s);
 
@@ -72,7 +72,7 @@ public:
     Flown flown() const;
 
 private:
-    Batch(const Config& config, std::vector<Flight> flights, std::int64_t count, std::int64_t cycles, int threads);
+    Batch(double cycle_s, std::vector<Flight> flights, std::int64_t count, std::int64_t cycles, int threads);
     std::int64_t lay_out() const;
     // Refuse, before anything changes, what a law or the go-around time would refuse in the next `cycles` cycles
     // under `words` (the same words for each of them).
@@ -81,7 +81,7 @@ private:
     template <typename Work>
     void for_slices(Work work);
 
-    Config config_;
+    double cycle_s_;  // every flight's cycle period: the batch's clock
     std::vector<Flight> flights_;
     std::int64_t count_ = 0;
     std::int64_t cycles_ = 0;

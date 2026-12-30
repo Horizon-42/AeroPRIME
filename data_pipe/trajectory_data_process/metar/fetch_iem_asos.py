@@ -27,7 +27,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from data_roots import DATA, HARVEST_ROOT
+from data_roots import DATA, HARVEST_ROOT, tracks_manifest_path
 
 DEFAULT_OUT = DATA / "metar"
 DEFAULT_HARVEST_ROOT = HARVEST_ROOT
@@ -48,7 +48,7 @@ def station_for(airport: str) -> str:
 
 def landing_span(airport: str, harvest_root: Path) -> tuple[date, date]:
     """First and last assigned landing dates in the airport's tracks manifest."""
-    manifest = harvest_root / airport / "tracks" / "manifest.json"
+    manifest = tracks_manifest_path(airport, harvest_root)
     rows = json.loads(manifest.read_text(encoding="utf-8"))["records"]
     times = sorted(
         datetime.fromisoformat(row["landing_time_utc"].replace("Z", "+00:00"))

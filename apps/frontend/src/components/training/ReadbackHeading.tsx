@@ -5,12 +5,12 @@
  * tolerance over the rows it is judged on, from a lead after it is said — with the rows outside in red, on the judged
  * track (the observed one for the labelled sentence, the flown path for a closed-loop one); the observed and the flown
  * track beside each other; the words the closed-loop reading added as orange ticks on the axis; where the flown flight
- * ended; the live segment.
+ * ended; the live segment. An air set's heading words read the heading (the ground velocity less the wind), and its
+ * caption says the wind at the cursor.
  */
 
 import { useId } from "react";
 import {
-  TRAINING_AUTOPILOT_COLOR,
   TRAINING_CORRECTION_COLOR,
   TRAINING_HEADING_BAND_COLOR,
   TRAINING_OUTSIDE_COLOR,
@@ -35,7 +35,8 @@ export default function ReadbackHeading({ m, onCursorChange, onColumnChange }: {
     && m.cursorS < m.envelopeTimeS(band.stopRow)) ?? null;
   const caption = (
     <>
-      heading — ground track, ° true, continuous · in force: {inForce}{inForce === "—" ? "" : " from the course"}
+      heading — {m.air ? "heading (nose), ° true, in the wind" : "ground track, ° true"}, continuous · in force: {inForce}
+      {inForce === "—" ? "" : " from the course"}{m.windAtCursor === null ? "" : ` · ${m.windAtCursor}`}
       {here !== null && here.stopRow > here.firstRow
         ? ` · its band: ${here.inside.filter(Boolean).length}/${here.inside.length} rows within ±${here.toleranceDeg}° of ` +
           `${here.targetDeg.toFixed(0)}° (${vocabulary.headingLeadS} s after it was said)`
@@ -69,7 +70,7 @@ export default function ReadbackHeading({ m, onCursorChange, onColumnChange }: {
               stroke={selected ? TRAINING_WORD_COLOR : band.inside.every(Boolean) ? TRAINING_HEADING_BAND_COLOR : TRAINING_OUTSIDE_COLOR}
               strokeWidth={selected ? 1.4 : 0.6} opacity={m.recede(selected)}>
               <title>
-                track {band.targetDeg.toFixed(0)}° ±{band.toleranceDeg}°, said at {m.envelopeTimeS(band.row)} s and judged from{" "}
+                {m.air ? "heading" : "track"} {band.targetDeg.toFixed(0)}° ±{band.toleranceDeg}°, said at {m.envelopeTimeS(band.row)} s and judged from{" "}
                 {m.envelopeTimeS(band.firstRow)} s to {m.envelopeTimeS(band.stopRow)} s: {band.inside.filter(Boolean).length} of{" "}
                 {band.inside.length} rows inside
               </title>
@@ -78,20 +79,20 @@ export default function ReadbackHeading({ m, onCursorChange, onColumnChange }: {
         }) : null}
       </g>
       {layers.observed ? (
-        <Line xs={observed.tS.map(m.xTime)} ys={observed.trackPlotDeg.map(yHeading)} stroke={TRAINING_TRACE_COLOR} width={1.4}
-          className="training-readback-trace" title="the observed track" />
+        <Line xs={observed.tS.map(m.xTime)} ys={observed.wordHeadingPlotDeg.map(yHeading)} stroke={TRAINING_TRACE_COLOR} width={1.4}
+          className="training-readback-trace" title={m.air ? "the observed heading" : "the observed track"} />
       ) : null}
       {flown ? (
-        <Line xs={flown.tS.map(m.xTime)} ys={flown.trackPlotDeg.map(yHeading)} stroke={m.flownColour!} width={1.6}
+        <Line xs={flown.tS.map(m.xTime)} ys={flown.wordHeadingPlotDeg.map(yHeading)} stroke={m.flownColour!} width={1.6}
           className="training-readback-executor" title="the flown path: the sentence on screen flown by the executor" />
       ) : null}
       {m.column === "heading" && m.focusPoints(judged.tS).length >= 2 ? (
         <Line xs={m.focusPoints(judged.tS).map((i) => m.xTime(judged.tS[i]))}
-          ys={m.focusPoints(judged.tS).map((i) => yHeading(judged.trackPlotDeg[i]))}
+          ys={m.focusPoints(judged.tS).map((i) => yHeading(judged.wordHeadingPlotDeg[i]))}
           stroke={TRAINING_WORD_COLOR} width={2.6} opacity={0.9} round className="training-readback-focus" />
       ) : null}
       {m.live ? (
-        <AutopilotLine m={m} x={(index) => m.xTime(m.live!.track.tS[index])} y={(index) => yHeading(m.live!.track.trackPlotDeg[index])}
+        <AutopilotLine m={m} x={(index) => m.xTime(m.live!.track.tS[index])} y={(index) => yHeading(m.live!.track.wordHeadingPlotDeg[index])}
           title="the autopilot's track over its segment" />
       ) : null}
       {/* the rows each band judged outside, on the judged track */}
@@ -99,12 +100,12 @@ export default function ReadbackHeading({ m, onCursorChange, onColumnChange }: {
         outsideSpans(band.inside, band.firstRow, judged.tS.length - 1).map(([first, last]) => (
           <Line key={`heading-out-${index}-${first}`} className="training-readback-outside" stroke={TRAINING_OUTSIDE_COLOR} width={2}
             xs={m.rows(first, last).map((row) => m.xTime(judged.tS[row]))}
-            ys={m.rows(first, last).map((row) => yHeading(judged.trackPlotDeg[row]))} />
+            ys={m.rows(first, last).map((row) => yHeading(judged.wordHeadingPlotDeg[row]))} />
         ))) : null}
       <CorrectionTicks m={m} columns={["heading"]} bottom={bottom} colour={TRAINING_CORRECTION_COLOR}
         label={(event) => `heading ${trainingBandLabel(event.says)}`} />
       <OutcomeLine m={m} top={PLOT_TOP} bottom={bottom} />
-      {m.live ? <circle cx={m.xTime(m.live.track.tS[0])} cy={yHeading(m.live.track.trackPlotDeg[0])} r={3} fill={TRAINING_AUTOPILOT_COLOR} /> : null}
+      {m.live ? <circle cx={m.xTime(m.live.track.tS[0])} cy={yHeading(m.live.track.wordHeadingPlotDeg[0])} r={3} fill={m.liveColour} /> : null}
       <VLine x={m.cursorX} top={PLOT_TOP} bottom={bottom} className="training-readback-cursor-line" />
       <Axis left={GUTTER} right={GUTTER + m.plotW} y={bottom} ticks={timeTicks(m)} caption="s from the track's first row" />
     </ChartFrame>

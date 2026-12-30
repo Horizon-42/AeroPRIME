@@ -20,7 +20,9 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <cmath>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -80,7 +82,7 @@ std::vector<Runway> runway_rows(const double* data, py::ssize_t candidates) {
     out.reserve(static_cast<std::size_t>(candidates));
     for (py::ssize_t c = 0; c < candidates; ++c) {
         const double* r = data + c * RUNWAY_FIELDS;
-        out.push_back(Runway{r[0], r[1], r[2], r[3], r[4], r[5]});
+        out.push_back(Runway{r[0], r[1], r[2], r[3], r[4], r[5], r[6]});
     }
     return out;
 }
@@ -205,22 +207,27 @@ struct WordsBatch {
     std::vector<WordsNow> rows;
 };
 
+// One flight's words, its altitude word an angle or a level: both a number is refused by name. Both NaN is a flight
+// with no altitude word yet (a batch's flight before its first step, not flown); the law refuses it if flown.
+WordsNow checked(const WordsNow& w) {
+    if (!std::isnan(w.angle_deg) && !std::isnan(w.level_m))
+        throw std::invalid_argument("an altitude word in force is an angle or a level, not both: angle_deg and level_m "
+                                    "are both numbers");
+    return w;
+}
+
 // [B] words from the `sentence.WordsNow` fields as numpy arrays.
 WordsBatch words_batch(const Array<std::int64_t>& runway, const Array<bool>& go_around,
-                                  const Array<double>& heading_rel_deg, const Array<double>& level_m,
-                                  const Array<bool>& no_level_off, const Array<std::int64_t>& angle_class,
-                                  const Array<double>& angle_deg, const Array<double>& speed_mps,
-                                  const Array<bool>& unspecified, const Array<std::int64_t>& issued_step) {
+                       const Array<double>& heading_rel_deg, const Array<double>& angle_deg,
+                       const Array<double>& level_m, const Array<double>& speed_mps,
+                       const Array<std::int64_t>& issued_step) {
     const py::ssize_t b = runway.ndim() == 1 ? runway.shape(0) : -1;
     require_shape(runway, {-1}, "runway");
     require_shape(go_around, {b}, "go_around");
     require_shape(heading_rel_deg, {b}, "heading_rel_deg");
-    require_shape(level_m, {b}, "level_m");
-    require_shape(no_level_off, {b}, "no_level_off");
-    require_shape(angle_class, {b}, "angle_class");
     require_shape(angle_deg, {b}, "angle_deg");
+    require_shape(level_m, {b}, "level_m");
     require_shape(speed_mps, {b}, "speed_mps");
-    require_shape(unspecified, {b}, "unspecified");
     require_shape(issued_step, {b, COLUMN_COUNT}, "issued_step");
     std::vector<WordsNow> out(static_cast<std::size_t>(b));
     for (py::ssize_t i = 0; i < b; ++i) {
@@ -228,13 +235,11 @@ WordsBatch words_batch(const Array<std::int64_t>& runway, const Array<bool>& go_
         w.runway = runway.at(i);
         w.go_around = go_around.at(i);
         w.heading_rel_deg = heading_rel_deg.at(i);
-        w.level_m = level_m.at(i);
-        w.no_level_off = no_level_off.at(i);
-        w.angle_class = angle_class.at(i);
         w.angle_deg = angle_deg.at(i);
+        w.level_m = level_m.at(i);
         w.speed_mps = speed_mps.at(i);
-        w.unspecified = unspecified.at(i);
         for (py::ssize_t c = 0; c < COLUMN_COUNT; ++c) w.issued_step[static_cast<std::size_t>(c)] = issued_step.at(i, c);
+        checked(w);
     }
     return WordsBatch{std::move(out)};
 }
@@ -243,9 +248,10 @@ WordsBatch words_batch(const Array<std::int64_t>& runway, const Array<bool>& go_
 std::vector<FlightSetup> setups(const Array<double>& initial_state, const Array<double>& aero_params,
                                 const Array<double>& frame_params, const Array<double>& max_thrust_n,
                                 const Array<double>& bypass_ratio, const Array<double>& charts,
-                                const Array<double>& runways,
-                                const Array<double>& approach_speeds, const Array<double>& time_limit_s,
-                                const Array<std::int64_t>& start_cycle) {
+                                const Array<double>& runways, const Array<double>& time_limit_s,
+                                const Array<std::int64_t>& start_cycle, const Array<double>& start_utc_s,
+                                const std::vector<std::shared_ptr<const WindGrid>>& winds,
+                                const std::vector<std::shared_ptr<const Ground>>& grounds) {
     const py::ssize_t b = initial_state.ndim() == 2 ? initial_state.shape(0) : -1;
     require_shape(initial_state, {-1, STATE_SIZE}, "initial_state");
     require_shape(aero_params, {b, 6}, "aero_params");
@@ -254,9 +260,15 @@ std::vector<FlightSetup> setups(const Array<double>& initial_state, const Array<
     require_shape(bypass_ratio, {b}, "bypass_ratio");
     require_shape(charts, {b, 4}, "charts");
     require_shape(runways, {b, -1, RUNWAY_FIELDS}, "runways");
-    require_shape(approach_speeds, {b, 3}, "approach_speeds");
     require_shape(time_limit_s, {b}, "time_limit_s");
     require_shape(start_cycle, {b}, "start_cycle");
+    require_shape(start_utc_s, {b}, "start_utc_s");
+    if (!winds.empty() && static_cast<py::ssize_t>(winds.size()) != b)
+        throw std::invalid_argument("winds: one wind field per flight, or none (no wind), got " +
+                                    std::to_string(winds.size()) + " for " + std::to_string(b) + " flights");
+    if (static_cast<py::ssize_t>(grounds.size()) != b)
+        throw std::invalid_argument("grounds: one airport ground per flight, got " + std::to_string(grounds.size()) +
+                                    " for " + std::to_string(b) + " flights");
     const py::ssize_t candidates = runways.shape(1);
     std::vector<FlightSetup> out;
     out.reserve(static_cast<std::size_t>(b));
@@ -264,7 +276,9 @@ std::vector<FlightSetup> setups(const Array<double>& initial_state, const Array<
         out.push_back(FlightSetup{row<STATE_SIZE>(initial_state, i), row<6>(aero_params, i), row<4>(frame_params, i),
                                   max_thrust_n.at(i), bypass_ratio.at(i), chart_row(charts, i),
                                   runway_rows(runways.data() + i * candidates * RUNWAY_FIELDS, candidates),
-                                  row<3>(approach_speeds, i), time_limit_s.at(i), start_cycle.at(i)});
+                                  time_limit_s.at(i), start_cycle.at(i),
+                                  start_utc_s.at(i), winds.empty() ? nullptr : winds[static_cast<std::size_t>(i)],
+                                  grounds[static_cast<std::size_t>(i)]});
     }
     return out;
 }
@@ -280,8 +294,8 @@ PYBIND11_MODULE(_executor_cpp, m) {
                                       std::string(LIMIT_NAMES[2]), std::string(LIMIT_NAMES[3]),
                                       std::string(LIMIT_NAMES[4]), std::string(LIMIT_NAMES[5]),
                                       std::string(LIMIT_NAMES[6]));
-    m.attr("MODES") = py::make_tuple(std::string(MODE_NAMES[0]), std::string(MODE_NAMES[1]));
-    static_assert(LIMIT_COUNT == 7 && MODE_COUNT == 2, "update the LIMITS / MODES tuples above");
+    m.attr("MODES") = py::make_tuple(std::string(MODE_NAMES[0]));
+    static_assert(LIMIT_COUNT == 7 && MODE_COUNT == 1, "update the LIMITS / MODES tuples above");
 
     // ---- free functions: the parts a behaviour test checks against their Python originals
     m.def("max_thrust_share", &max_thrust_share, py::arg("bypass_ratio"), py::arg("tas_mps"), py::arg("altitude_m"),
@@ -307,70 +321,118 @@ PYBIND11_MODULE(_executor_cpp, m) {
 
     // ---- Plant: the dynamics alone, for a caller that flies its own commands (the optimizer's replay)
     py::class_<Plant>(m, "Plant", "One airframe in one chart (plant.hpp); it holds no flight state.")
-        .def(py::init<const Aero&, const FrameParams&, double, const Actuators&>(), py::kw_only(), py::arg("aero"),
-             py::arg("frame"), py::arg("max_thrust_n"), py::arg("time_constants_s"))
+        .def(py::init<const Aero&, const FrameParams&, double, const Actuators&, double>(), py::kw_only(),
+             py::arg("aero"), py::arg("frame"), py::arg("max_thrust_n"), py::arg("time_constants_s"),
+             py::arg("thrust_up_time_constant_s"))
         .def("step",
              [](const Plant& plant, const State& state, const Actuators& actuators, const Actuators& command,
-                double duration_s) {
-                 const Plant::Step s = plant.step(state, actuators, command, duration_s);
+                double duration_s, const std::array<double, 2>& wind) {
+                 const Plant::Step s = plant.step(state, actuators, command, duration_s, wind);
                  return py::make_tuple(s.state, s.actuators);
              },
              py::kw_only(), py::arg("state"), py::arg("actuators"), py::arg("command"), py::arg("duration_s"),
+             py::arg("wind") = std::array<double, 2>{0.0, 0.0},
              "(state, actuators) after `duration_s` under `command`, in RK4 steps of at most INTEGRATOR_DT_S; NaN "
              "but the mass when the dynamics leave the real numbers (Plant::step).");
 
     // ---- Config: every field required, by keyword
     py::class_<Config>(m, "Config", "The executor's parameters and the spec values its laws read (types.hpp).")
         .def(py::init([](double cycle_s, double bank_rate_deg_s, std::array<double, 3> time_constants_s,
-                         double bank_error_gain, double heading_lead_s, double angle_lead_s, double speed_lead_s,
-                         double climb_angle_centre_deg, double lined_up_deg, std::int64_t angle_climb,
-                         std::int64_t n_descent) {
-                 return Config{cycle_s, bank_rate_deg_s, time_constants_s, bank_error_gain, heading_lead_s,
-                               angle_lead_s, speed_lead_s, climb_angle_centre_deg, lined_up_deg, angle_climb,
-                               n_descent};
+                         double bank_error_gain, double bank_max_deg, double normal_accel_max_mps2,
+                         double speed_floor_stall_ratio, double turn_rate_max_deg_s,
+                         double longitudinal_accel_max_mps2, double thrust_up_time_constant_s,
+                         double go_around_bank_max_deg, double capture_accel_mps2, double step_s,
+                         double descent_angle_max_deg, double climb_angle_max_deg, double lined_up_deg,
+                         bool air_frame) {
+                 return Config{cycle_s, bank_rate_deg_s, time_constants_s, bank_error_gain, bank_max_deg,
+                               normal_accel_max_mps2, speed_floor_stall_ratio, turn_rate_max_deg_s,
+                               longitudinal_accel_max_mps2, thrust_up_time_constant_s, go_around_bank_max_deg,
+                               capture_accel_mps2, step_s, descent_angle_max_deg, climb_angle_max_deg, lined_up_deg,
+                               air_frame};
              }),
              py::kw_only(), py::arg("cycle_s"), py::arg("bank_rate_deg_s"), py::arg("time_constants_s"),
-             py::arg("bank_error_gain"), py::arg("heading_lead_s"), py::arg("angle_lead_s"), py::arg("speed_lead_s"),
-             py::arg("climb_angle_centre_deg"), py::arg("lined_up_deg"), py::arg("angle_climb"), py::arg("n_descent"))
+             py::arg("bank_error_gain"), py::arg("bank_max_deg"), py::arg("normal_accel_max_mps2"),
+             py::arg("speed_floor_stall_ratio"), py::arg("turn_rate_max_deg_s"),
+             py::arg("longitudinal_accel_max_mps2"), py::arg("thrust_up_time_constant_s"),
+             py::arg("go_around_bank_max_deg"), py::arg("capture_accel_mps2"), py::arg("step_s"),
+             py::arg("descent_angle_max_deg"),
+             py::arg("climb_angle_max_deg"), py::arg("lined_up_deg"), py::arg("air_frame"))
         .def_readonly("cycle_s", &Config::cycle_s)
         .def_readonly("bank_rate_deg_s", &Config::bank_rate_deg_s)
         .def_readonly("time_constants_s", &Config::time_constants_s)
         .def_readonly("bank_error_gain", &Config::bank_error_gain)
-        .def_readonly("heading_lead_s", &Config::heading_lead_s)
-        .def_readonly("angle_lead_s", &Config::angle_lead_s)
-        .def_readonly("speed_lead_s", &Config::speed_lead_s)
-        .def_readonly("climb_angle_centre_deg", &Config::climb_angle_centre_deg)
+        .def_readonly("bank_max_deg", &Config::bank_max_deg)
+        .def_readonly("normal_accel_max_mps2", &Config::normal_accel_max_mps2)
+        .def_readonly("speed_floor_stall_ratio", &Config::speed_floor_stall_ratio)
+        .def_readonly("turn_rate_max_deg_s", &Config::turn_rate_max_deg_s)
+        .def_readonly("longitudinal_accel_max_mps2", &Config::longitudinal_accel_max_mps2)
+        .def_readonly("thrust_up_time_constant_s", &Config::thrust_up_time_constant_s)
+        .def_readonly("go_around_bank_max_deg", &Config::go_around_bank_max_deg)
+        .def_readonly("capture_accel_mps2", &Config::capture_accel_mps2)
+        .def_readonly("step_s", &Config::step_s)
+        .def_readonly("descent_angle_max_deg", &Config::descent_angle_max_deg)
+        .def_readonly("climb_angle_max_deg", &Config::climb_angle_max_deg)
         .def_readonly("lined_up_deg", &Config::lined_up_deg)
-        .def_readonly("angle_climb", &Config::angle_climb)
-        .def_readonly("n_descent", &Config::n_descent);
+        .def_readonly("air_frame", &Config::air_frame);
+
+    // ---- Ground: one airport's ground (the terrain grid's `top_msl` layer), shared by its flights
+    py::class_<Ground, std::shared_ptr<Ground>>(m, "Ground",
+                                                "One airport's ground (types.hpp, vocabulary.terrain.TerrainGrid.top_msl).")
+        .def(py::init([](const Array<double>& values, double origin_e_m, double origin_n_m, double cell_m) {
+                 if (values.ndim() != 2) throw std::invalid_argument("a ground is [rows, cols], got " +
+                                                                      shape_text(values));
+                 if (!(cell_m > 0)) throw std::invalid_argument("a ground's cell is positive");
+                 auto out = std::make_shared<Ground>();
+                 out->values.assign(values.data(), values.data() + values.size());
+                 out->grid = terrain::GridView{out->values.data(), origin_e_m, origin_n_m, cell_m,
+                                               static_cast<std::size_t>(values.shape(0)),
+                                               static_cast<std::size_t>(values.shape(1))};
+                 return out;
+             }),
+             py::arg("values"), py::arg("origin_e_m"), py::arg("origin_n_m"), py::arg("cell_m"))
+        .def("at", [](const Ground& g, double e_m, double n_m) { return g.grid.at(e_m, n_m); }, py::arg("e_m"),
+             py::arg("n_m"), "The ground (m MSL) of the cell under (e, n); -inf outside the grid.");
+
+    // ---- WindGrid: one airport's wind field, shared by its flights
+    py::class_<WindGrid, std::shared_ptr<WindGrid>>(m, "WindGrid", "One airport's wind field (types.hpp, wind.WindField).")
+        .def(py::init([](double t0_utc_s, double dt_s, double h0_m, double dh_m, const Array<double>& east,
+                         const Array<double>& north) {
+                 require_shape(east, {-1, -1}, "east");
+                 require_shape(north, {east.shape(0), east.shape(1)}, "north");
+                 if (east.shape(0) < 2 || east.shape(1) < 2)
+                     throw std::invalid_argument("a wind field needs two or more times and heights");
+                 const auto n = static_cast<std::size_t>(east.shape(0) * east.shape(1));
+                 return std::make_shared<WindGrid>(WindGrid{t0_utc_s, dt_s, h0_m, dh_m, east.shape(0), east.shape(1),
+                                                            std::vector<double>(east.data(), east.data() + n),
+                                                            std::vector<double>(north.data(), north.data() + n)});
+             }),
+             py::kw_only(), py::arg("t0_utc_s"), py::arg("dt_s"), py::arg("h0_m"), py::arg("dh_m"), py::arg("east"),
+             py::arg("north"))
+        .def("at", &WindGrid::at, py::arg("utc_s"), py::arg("height_m"),
+             "(east, north) m/s, bilinear; ValueError where no wind is known.");
 
     // ---- WordsNow: one flight's words of one cycle, by keyword
     py::class_<WordsNow>(m, "WordsNow", "One flight's words in force at one cycle (sentence.WordsNow, one row).")
-        .def(py::init([](std::int64_t runway, bool go_around, double heading_rel_deg, double level_m,
-                         bool no_level_off, std::int64_t angle_class, double angle_deg, double speed_mps,
-                         bool unspecified, std::array<std::int64_t, COLUMN_COUNT> issued_step) {
-                 return WordsNow{runway, go_around, heading_rel_deg, level_m, no_level_off, angle_class, angle_deg,
-                                 speed_mps, unspecified, issued_step};
+        .def(py::init([](std::int64_t runway, bool go_around, double heading_rel_deg, double angle_deg,
+                         double level_m, double speed_mps, std::array<std::int64_t, COLUMN_COUNT> issued_step) {
+                 return checked(WordsNow{runway, go_around, heading_rel_deg, angle_deg, level_m, speed_mps,
+                                         issued_step});
              }),
-             py::kw_only(), py::arg("runway"), py::arg("go_around"), py::arg("heading_rel_deg"), py::arg("level_m"),
-             py::arg("no_level_off"), py::arg("angle_class"), py::arg("angle_deg"), py::arg("speed_mps"),
-             py::arg("unspecified"), py::arg("issued_step"))
+             py::kw_only(), py::arg("runway"), py::arg("go_around"), py::arg("heading_rel_deg"), py::arg("angle_deg"),
+             py::arg("level_m"), py::arg("speed_mps"), py::arg("issued_step"))
         .def_readonly("runway", &WordsNow::runway)
         .def_readonly("go_around", &WordsNow::go_around)
         .def_readonly("heading_rel_deg", &WordsNow::heading_rel_deg)
-        .def_readonly("level_m", &WordsNow::level_m)
-        .def_readonly("no_level_off", &WordsNow::no_level_off)
-        .def_readonly("angle_class", &WordsNow::angle_class)
         .def_readonly("angle_deg", &WordsNow::angle_deg)
+        .def_readonly("level_m", &WordsNow::level_m)
         .def_readonly("speed_mps", &WordsNow::speed_mps)
-        .def_readonly("unspecified", &WordsNow::unspecified)
         .def_readonly("issued_step", &WordsNow::issued_step);
 
     // ---- WordsBatch: [B] words of one cycle, from the `sentence.WordsNow` tensors as numpy
     py::class_<WordsBatch>(m, "WordsBatch", "The words in force at one cycle, one row per flight.")
         .def(py::init(&words_batch), py::kw_only(), py::arg("runway"), py::arg("go_around"),
-             py::arg("heading_rel_deg"), py::arg("level_m"), py::arg("no_level_off"), py::arg("angle_class"),
-             py::arg("angle_deg"), py::arg("speed_mps"), py::arg("unspecified"), py::arg("issued_step"))
+             py::arg("heading_rel_deg"), py::arg("angle_deg"), py::arg("level_m"), py::arg("speed_mps"),
+             py::arg("issued_step"))
         .def("__len__", [](const WordsBatch& w) { return w.rows.size(); });
 
     // ---- Single: one flight
@@ -378,25 +440,28 @@ PYBIND11_MODULE(_executor_cpp, m) {
         .def(py::init([](const Config& config, const Array<double>& initial_state, const Array<double>& aero_params,
                          const Array<double>& frame_params, double max_thrust_n, double bypass_ratio,
                          const Array<double>& chart, const Array<double>& runways,
-                         const Array<double>& approach_speeds, double time_limit_s, double reserve_s) {
+                         double time_limit_s, double reserve_s,
+                         double start_utc_s, std::shared_ptr<const WindGrid> wind,
+                         std::shared_ptr<const Ground> ground) {
                  require_shape(initial_state, {STATE_SIZE}, "initial_state");
                  require_shape(aero_params, {6}, "aero_params");
                  require_shape(frame_params, {4}, "frame_params");
                  require_shape(chart, {4}, "chart");
                  require_shape(runways, {-1, RUNWAY_FIELDS}, "runways");
-                 require_shape(approach_speeds, {3}, "approach_speeds");
                  FlightSetup setup{row<STATE_SIZE>(initial_state, 0), row<6>(aero_params, 0),
                                    row<4>(frame_params, 0), max_thrust_n, bypass_ratio, chart_row(chart, 0),
-                                   runway_rows(runways.data(), runways.shape(0)), row<3>(approach_speeds, 0),
-                                   time_limit_s, 0};
+                                   runway_rows(runways.data(), runways.shape(0)), time_limit_s, 0, start_utc_s, std::move(wind), std::move(ground)};
                  return Single(config, std::move(setup), reserve_s);
              }),
              py::arg("config"), py::kw_only(), py::arg("initial_state"), py::arg("aero_params"),
              py::arg("frame_params"), py::arg("max_thrust_n"), py::arg("bypass_ratio"), py::arg("chart"),
-             py::arg("runways"), py::arg("approach_speeds"), py::arg("time_limit_s"), py::arg("reserve_s"))
+             py::arg("runways"), py::arg("time_limit_s"), py::arg("reserve_s"),
+             py::arg("start_utc_s"), py::arg("wind").none(true), py::arg("ground"))
         .def("now", [](const Single& s) { return kin_dict(s.now()); },
              "The state at the start of the next cycle: a dict with the frame.Kinematics field names.")
         .def("cycle", &Single::cycle, py::arg("words"), py::arg("sentence_s"))
+        .def("set_wind", [](Single& s, std::shared_ptr<const WindGrid> wind) { s.set_wind(std::move(wind)); }, py::arg("wind").none(false),
+             "The wind field from the next cycle on (Flight::set_wind).")
         .def_property_readonly("done", &Single::done)
         .def_property_readonly("count", &Single::count)
         .def_property_readonly("cycles", &Single::cycles)
@@ -405,20 +470,23 @@ PYBIND11_MODULE(_executor_cpp, m) {
 
     // ---- Batch: many flights on one clock
     py::class_<Batch>(m, "Batch", "Many flights on one clock (executor.Executor).")
-        .def(py::init([](const Config& config, const Array<double>& initial_state, const Array<double>& aero_params,
-                         const Array<double>& frame_params, const Array<double>& max_thrust_n,
+        .def(py::init([](const std::vector<Config>& configs, const Array<double>& initial_state,
+                         const Array<double>& aero_params, const Array<double>& frame_params,
+                         const Array<double>& max_thrust_n,
                          const Array<double>& bypass_ratio, const Array<double>& charts, const Array<double>& runways,
-                         const Array<double>& approach_speeds, const Array<double>& time_limit_s,
-                         const Array<std::int64_t>& start_cycle, double reserve_s, int threads) {
+                         const Array<double>& time_limit_s, const Array<std::int64_t>& start_cycle, const Array<double>& start_utc_s,
+                         const std::vector<std::shared_ptr<const WindGrid>>& winds,
+                         const std::vector<std::shared_ptr<const Ground>>& grounds, double reserve_s, int threads) {
                  require_threads(threads);
-                 return Batch(config, setups(initial_state, aero_params, frame_params, max_thrust_n, bypass_ratio,
-                                             charts, runways, approach_speeds, time_limit_s, start_cycle),
+                 return Batch(configs, setups(initial_state, aero_params, frame_params, max_thrust_n, bypass_ratio,
+                                              charts, runways, time_limit_s, start_cycle,
+                                              start_utc_s, winds, grounds),
                               reserve_s, threads);
              }),
-             py::arg("config"), py::kw_only(), py::arg("initial_state"), py::arg("aero_params"),
+             py::arg("configs"), py::kw_only(), py::arg("initial_state"), py::arg("aero_params"),
              py::arg("frame_params"), py::arg("max_thrust_n"), py::arg("bypass_ratio"), py::arg("charts"),
-             py::arg("runways"), py::arg("approach_speeds"), py::arg("time_limit_s"), py::arg("start_cycle"),
-             py::arg("reserve_s"),
+             py::arg("runways"), py::arg("time_limit_s"), py::arg("start_cycle"),
+             py::arg("start_utc_s"), py::arg("winds"), py::arg("grounds"), py::arg("reserve_s"),
              py::arg("threads") = 1)
         .def("__len__", &Batch::size)
         .def_property_readonly("count", &Batch::count)
@@ -433,7 +501,6 @@ PYBIND11_MODULE(_executor_cpp, m) {
         .def("done_cycle", [](const Batch& b) { return to_array<std::int64_t>(b.done_cycle(), {b.size()}); },
              "[B] the own cycle each flight was done at (never: cycles - 1 - start).")
         .def("time_limit_s", [](const Batch& b) { return to_array<double>(b.time_limit_s(), {b.size()}); })
-        .def("level_captured", [](const Batch& b) { return to_array<bool>(b.level_captured(), {b.size()}); })
         .def("cycle",
              [](Batch& b, const WordsBatch& words, const Array<double>& sentence_s) {
                  require_shape(sentence_s, {b.size()}, "sentence_s");
@@ -493,13 +560,15 @@ PYBIND11_MODULE(_executor_cpp, m) {
              "The record: a dict with the executor.Flown field names.");
 
     // ---- detail: the core's parts one at a time, for the tests of the design's rules (`tests/test_executor_cpp.py`:
-    // the dead-beat command, the exact inverse, each limit, the conservative stop, "unspecified"). One flight, plain
+    // the dead-beat command, the exact inverse, each limit, the conservative stop). One flight, plain
     // floats; a struct comes back as an object with read-only fields. Nothing outside the tests calls these.
     py::module_ d = m.def_submodule("detail", "The core's parts one at a time, for tests.");
     py::class_<Kin>(d, "Kin", "What the laws read (types.hpp Kin).")
         .def(py::init([](double e_m, double n_m, double height_m, double speed_mps, double track_deg, double gamma_rad,
                          double ground_speed_mps, double mass_kg) {
-                 return Kin{e_m, n_m, height_m, speed_mps, track_deg, gamma_rad, ground_speed_mps, mass_kg};
+                 // No wind: the heading is the track, the path angle over the ground the air's.
+                 return Kin{e_m,       n_m,       height_m,         speed_mps, track_deg, gamma_rad,
+                            ground_speed_mps, mass_kg, track_deg, gamma_rad, 0.0,      0.0};
              }),
              py::kw_only(), py::arg("e_m"), py::arg("n_m"), py::arg("height_m"), py::arg("speed_mps"),
              py::arg("track_deg"), py::arg("gamma_rad"), py::arg("ground_speed_mps"), py::arg("mass_kg"))
@@ -532,9 +601,8 @@ PYBIND11_MODULE(_executor_cpp, m) {
     d.def("stop_bank_rad", &stop_bank_rad, py::arg("error_deg"), py::arg("bank_now"), py::arg("speed_mps"),
           py::arg("config"), py::arg("decay_bank"));
     d.def("word_rate", &word_rate, py::arg("error_deg"), py::arg("to_go_s"), py::arg("cycle_s"));
-    d.def("go_around_angle_rad", &go_around_angle_rad, py::arg("kin"), py::arg("aero"), py::arg("max_thrust_n"),
-          py::arg("highest"));
-    // Two laws as objects with their per-flight state, so a test can hear words one cycle after another.
+    // The lateral and speed laws as objects with their per-flight state, so a test can hear words one cycle after
+    // another.
     py::class_<Lateral>(d, "Lateral")
         .def(py::init<const Config&>(), py::arg("config"))
         .def("rate", [](Lateral& law, const Kin& kin, const WordsNow& words, const Array<double>& runways,
@@ -545,37 +613,36 @@ PYBIND11_MODULE(_executor_cpp, m) {
              }, py::arg("kin"), py::arg("words"), py::arg("runways"), py::arg("time_s"))
         .def_property_readonly("word_deg", &Lateral::word_deg);
     py::class_<Speed>(d, "Speed")
-        .def(py::init<const Config&, const std::array<double, 3>&>(), py::arg("config"), py::arg("approach_speeds"))
-        .def("hear_go_around", &Speed::hear_go_around, py::arg("kin"))
+        .def(py::init<const Config&>(), py::arg("config"))
         .def("rate", [](Speed& law, const Kin& kin, const WordsNow& words, double time_s, double load,
                         const Aero& aero) {
                  const Speed::Rate r = law.rate(kin, words, time_s, load, aero);
                  return py::make_tuple(r.accel_mps2, r.accel_wanted_mps2, r.stall_floor);
              }, py::arg("kin"), py::arg("words"), py::arg("time_s"), py::arg("load"), py::arg("aero"));
-    d.def("bank_limit_rad", &bank_limit_rad, py::arg("gamma_rad"), py::arg("ceiling"));
+    d.def("bank_limit_rad", &bank_limit_rad, py::arg("gamma_rad"), py::arg("ceiling"), py::arg("bank_max_rad"));
+    d.def("bank_cap_rad", &bank_cap_rad, py::arg("kin"), py::arg("ceiling"), py::arg("config"),
+          py::arg("go_around_climb"));
     d.def("bank", &bank, py::arg("kin"), py::arg("track_rate_deg_s"), py::arg("error_deg"), py::arg("bank_now"),
           py::arg("limit_rad"), py::arg("config"), py::arg("decay_bank"));
     d.def("load", &load, py::arg("kin"), py::arg("gamma_rate_rad_s"), py::arg("bank_mean_rad"),
-          py::arg("load_now"), py::arg("ceiling"), py::arg("decay_load"));
+          py::arg("load_now"), py::arg("ceiling"), py::arg("decay_load"), py::arg("normal_accel_max_mps2"));
     d.def("thrust_fraction", &thrust_fraction, py::arg("kin"), py::arg("accel_mps2"), py::arg("load"),
           py::arg("density"), py::arg("aero"), py::arg("max_thrust_n"));
     d.def("thrust_range", [](double bypass_ratio, double speed_mps, double altitude_m) {
               const ThrustRange r = thrust_range(bypass_ratio, speed_mps, altitude_m);
               return py::make_tuple(r.lowest, r.highest);
           }, py::arg("bypass_ratio"), py::arg("speed_mps"), py::arg("altitude_m"));
-    d.def("stop_angle", &stop_angle, py::arg("left_m"), py::arg("speed_mps"), py::arg("gamma_rad"),
-          py::arg("climbing"), py::arg("bank_mean_rad"), py::arg("load_now"), py::arg("ceiling"),
-          py::arg("tau_load_s"), py::arg("cycle_s"));
-    d.def("unspecified_ias_mps", &unspecified_ias_mps, py::arg("low_mps"), py::arg("high_mps"), py::arg("malw_kg"),
-          py::arg("mass_kg"), py::arg("load"));
     d.def("relative", [](const Kin& kin, double threshold_e_m, double threshold_n_m, double course_deg) {
               const Relative r = relative(kin, Runway{threshold_e_m, threshold_n_m, course_deg, 0.0, 0.0, 0.0});
               return py::make_tuple(r.before_m, r.right_m, r.off_course_deg);
           }, py::arg("kin"), py::arg("threshold_e_m"), py::arg("threshold_n_m"), py::arg("course_deg"));
     d.def("plant_step", [](const Aero& aero, const FrameParams& frame, double max_thrust_n, const Actuators& taus,
-                           const State& state, const Actuators& actuators, const Actuators& command, double duration_s) {
-              const Plant::Step s = Plant(aero, frame, max_thrust_n, taus).step(state, actuators, command, duration_s);
+                           double thrust_up_s, const State& state, const Actuators& actuators,
+                           const Actuators& command, double duration_s, const std::array<double, 2>& wind) {
+              const Plant::Step s =
+                  Plant(aero, frame, max_thrust_n, taus, thrust_up_s).step(state, actuators, command, duration_s, wind);
               return py::make_tuple(s.state, s.actuators);
-          }, py::arg("aero"), py::arg("frame"), py::arg("max_thrust_n"), py::arg("time_constants_s"), py::arg("state"),
-          py::arg("actuators"), py::arg("command"), py::arg("duration_s"));
+          }, py::arg("aero"), py::arg("frame"), py::arg("max_thrust_n"), py::arg("time_constants_s"),
+          py::arg("thrust_up_time_constant_s"), py::arg("state"), py::arg("actuators"), py::arg("command"),
+          py::arg("duration_s"), py::arg("wind") = std::array<double, 2>{0.0, 0.0});
 }

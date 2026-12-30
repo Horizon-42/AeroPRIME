@@ -19,7 +19,7 @@ from aerodynamic_model.rollout import rollout_piecewise_constant
 from aircraft.aero_params import AeroParams
 from aircraft.openap_performance import Airframe
 from geokit import WGS84_A
-from scenario_replay import ExecutorPlant
+from optimization.scenario_replay import ExecutorPlant
 
 SEGMENT_S = 15.0
 AIRFRAME = Airframe(aero=AeroParams(S=122.6, Cl_max=2.9, Cd0=0.022, k=0.041, stall_threshold=0.9, k_stall=0.1),

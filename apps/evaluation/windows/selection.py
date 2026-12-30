@@ -23,6 +23,7 @@ from labeller.artefact import TEST_SPLIT, closed_loop_indices
 from traffic_windows.fixed_sets import AUGMENTED_KINDS, SplitWindows, augmented_list, real_list, rebuilt, split_windows
 from traffic_windows.multi import Anchors
 from traffic_windows.record import checked_list, read_fixed_windows
+from traffic_windows.traffic_levels import refuse_above_arrivals, set_traffic
 from traffic_windows.scene import Window
 from ts_transformer.campaign.test_window_set import SEED, SPANS_MIN, unflyable
 from ts_transformer.repo_layout import repo_relative, this_checkout
@@ -55,6 +56,7 @@ def list_selection(windows_dir: Path, list_name: str, procedure_root: Path, *, t
     """The windows of the list ``list_name`` of the fixed set ``windows_dir`` (module docstring); a list of the test
     days only with ``test``."""
     path, header = checked_list(windows_dir, list_name, test=test)
+    refuse_above_arrivals(set_traffic(header), "evaluation.windows")
     instructions, interval = this_checkout(header["instructions"]), float(header["row_interval_s"])
     split_name = header["split"]
     split, *_ = split_windows(instructions, split_name, interval, procedure_root)

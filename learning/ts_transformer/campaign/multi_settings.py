@@ -15,17 +15,26 @@ from pathlib import Path
 from typing import Any, Mapping
 
 
+from ts_transformer.campaign.record_fields import init_fields, require_fields
 from ts_transformer.campaign.round_loop import RULE
-from ts_transformer.campaign.round_settings import ARCHIVE, BY_RULE, GRPO, ON_SPEAK_DEVICE, require_kept, require_shared
+from ts_transformer.campaign.round_settings import (
+    ARCHIVE, BY_RULE, DRAWN, GRPO, ON_SPEAK_DEVICE, ROWS, TIED, require_forced, require_kept, require_shared, require_tied_terms,
+    require_start_scores, require_update_order,
+)
 from traffic_windows.kind_names import COMPRESSED_C_MIN, FURTHER
 from ts_transformer.multi.credit import CONFLICT, WINDOW
-from ts_transformer.multi.spacing import RECORD, WASTE_REFERENCES
-from traffic_windows.multi import SPAN_WINDOWS, ALIGNED_WINDOWS
-from ts_transformer.post.branches import EQUAL, SPREAD
-from ts_transformer.post.loss import DATA_WEIGHT, KL_WEIGHT
+from ts_transformer.multi.spacing import RECORD
+from traffic_windows.multi import SPAN_WINDOWS, ALIGNED_WINDOWS, span_key
+from ts_transformer.post.branches import SHORTFALL_SECONDS, SPREAD
+from ts_transformer.post.loss import DATA_WEIGHT, KL_WEIGHT, START_RECORDED
 from traffic_windows.kind_names import WINDOW_KINDS
-from ts_transformer.prior.cache import COPIED
-from vocabulary.masks.speed import CROSSING, require_speed_mask
+from ts_transformer.prior.cache import MERGED
+from ts_transformer.prior.train import DECAY_WEIGHTS
+from vocabulary.masks.contracts import MaskContract, contract, settings_record
+from executor.variation import VariationSetting
+from vocabulary.masks.forced import ForcedGoAround
+from traffic_windows.traffic_levels import ARRIVALS_ONLY, RecordedTraffic
+from traffic_windows.answering import BY_RULES, recorded_losses_of
 
 
 #: The formats of stage D's campaign and checkpoints: version 2 of the model (Joint Control Attention, which reads the
@@ -63,6 +72,11 @@ ARCHIVED_SETTINGS = {"branching": "grid", "branch_every_s": 120.0, "segment_only
                      "screen_draws": 0, "on_policy_batches": 0}
 
 
+#: The window samples of stage D's pass (`MultiSettings.window_samples`).
+PER_AIRCRAFT, PER_WINDOW = "per_aircraft", "per_window"
+WINDOW_SAMPLES = (PER_AIRCRAFT, PER_WINDOW)
+
+
 #: Stage D's one value left of each setting of an archived design (`round_settings.SUPERSEDED`; the user, 2026-11-06):
 #: the windows aligned with stage C's kinds (D232; D146's windows of the spans archived), the conflict credit (D234; the
 #: window's reward archived), the selection readout by the device rule (D249; every batch on the speak device
@@ -70,17 +84,19 @@ ARCHIVED_SETTINGS = {"branching": "grid", "branch_every_s": 120.0, "segment_only
 #: archived) and no bound on a batch's sum of commanded aircraft squared (never used). The fields' defaults are the
 #: archived values, so a record without one is refused by name. No data term (the user, 2026-11-17: weight 0 since
 #: D253, read only as a readout, then deleted): its weight and its sentences an update, unread, keep the value every
-#: campaign of this format records.
-D_KEPT = {"windows": ALIGNED_WINDOWS, "credit": CONFLICT, "readout_devices": BY_RULE, "group_weight": SPREAD,
-          "batch_squares": [], "data_weight": 0.0, "data_sentences": 64}
+#: campaign of this format records. No later-loss term (D280: replaced by the margin shortfall D301, its weight 0 from
+#: D303 on; deleted, the user 2026-11-24): its weight keeps 0, the value of every campaign since D303 (one with
+#: another, D291–D300, is refused by name).
+D_KEPT = {"windows": ALIGNED_WINDOWS, "credit": CONFLICT, "readout_devices": BY_RULE,
+          "batch_squares": [], "data_weight": 0.0, "data_sentences": 64, "late_weight": 0.0}
 
 
 @dataclass(frozen=True, kw_only=True)
 class MultiSettings:
     """What a campaign of stage D is: everything a resume must find the same (only the rounds may be raised).
 
-    Unless its comment says otherwise, a setting's default is the code's behaviour before the setting was added, and a
-    record written without the setting reads as that default (`multi_settings_of`)."""
+    A default is what a new campaign takes, the newest design; a record without a field is refused by name and the
+    field is added to it explicitly (`record_fields`, `multi_settings_of`)."""
 
     rounds: int
     per_kind: dict[str, int]
@@ -106,9 +122,9 @@ class MultiSettings:
     #: ``fine_point``, ``common_cut``, ``point_values``, ``screen_draws`` and ``on_policy_batches`` below)
     branching: str = "grid"
     #: how a window's copies (GRPO's runs flown together, the copies at the points of the points' values) read the
-    #: front of the speaker's cache that they hold once (`FRONT_ATTENTIONS`): `COPIED`, the default, or `MERGED` (no
-    #: copy; a sum's last bits may move)
-    front_attention: str = COPIED
+    #: front of the speaker's cache that they hold once (`FRONT_ATTENTIONS`): `MERGED`, the default (no copy; a sum's
+    #: last bits may move), or `COPIED`
+    front_attention: str = MERGED
     #: of every ``cpu_period`` batches of a round, by index, the first ``cpu_batches`` drawn by the CPU speaking workers
     #: (`round_speak.batch_device`), the others on the speak device, the selection readout as `readout_devices` gives; a
     #: resume may change it unless the readout is read by the rule (`round_loop.RESUME_MAY_CHANGE`); the default every
@@ -117,9 +133,11 @@ class MultiSettings:
     cpu_period: int = 1
     #: the data term's weight and (``data_sentences``) its sentences an update: no data term (`D_KEPT`)
     data_weight: float = DATA_WEIGHT
-    #: each group's weight in the pass; and the largest sum of commanded aircraft squared of a batch of each span: their
-    #: one value left (`D_KEPT`)
-    group_weight: str = EQUAL
+    #: each group's weight in the pass (`round_pass.group_scale`; as stage C's `Settings.group_weight`): `SPREAD`, every
+    #: campaign's before 2026-11-28 (each records it; until then its one value left), or `EQUAL`, which the margin
+    #: shortfall row by row (``shortfall_credit`` `ROWS`) takes; the default `SPREAD`, the value every record holds
+    group_weight: str = SPREAD
+    #: the largest sum of commanded aircraft squared of a batch of each span: its one value left (`D_KEPT`)
     batch_squares: list[int] = field(default_factory=list)
     #: a batch whose sum of commanded aircraft squared reaches this is spoken on the speak device
     #: (`round_settings.Settings.gpu_squares`, `round_speak.batch_kinds`); a resume may change it (with profiles of the
@@ -193,8 +211,7 @@ class MultiSettings:
     #: the cap c of the gap's part of the spacing waste, a share of the minimum (`multi.spacing`, D298); None, the
     #: default: none, every campaign's before it
     waste_cap: float | None = None
-    #: in a campaign it goes with (`reversals_read`): the weight λ_late of the time to a loss of separation (s) of a group
-    #: whose rewards are all 0 (`post.branches.Group.late_advantages`, D280); 0, the default: none
+    #: the weight λ_late of the later-loss term (D280), deleted: its one value left (`D_KEPT`)
     #: Thesis: λ_surv (design symbols.md).
     late_weight: float = 0.0
     #: in a campaign it goes with (`reversals_read`): the weight λ_m of the margin shortfall (shares of the minimum
@@ -235,18 +252,60 @@ class MultiSettings:
     #: (`round_pass.update_pairs`), so that a group's weight does not grow up to `update_groups` times in a short
     #: update; False, the default: each file's last update may hold fewer
     carry_groups: bool = False
-    #: the procedure masks' rules of the campaign's window loops (`vocabulary.masks.procedure.PROCEDURE_RULES`; as stage C's
-    #: `Settings.procedure_rules`): every reader of the campaign flies under them. "final", the default: rules 1–3,
-    #: every campaign's before them
-    procedure_rules: str = "final"
-    #: the speed mask's rule of the campaign's window loops (`vocabulary.masks.speed.SPEED_MASKS`; as stage C's
-    #: `Settings.speed_mask`): every reader of the campaign flies under it. `CROSSING`, the default: every campaign's
-    #: before D307
-    speed_mask: str = CROSSING
+    #: the mask contract of the campaign's window loops, by name (`vocabulary.masks.contracts`; as stage C's
+    #: `Settings.mask_contract`): every reader of the campaign flies under it (`masks`). Required; a record before
+    #: the contracts holds the mask groups ``masks`` and reads as their contract (`contracts.settings_record`, the
+    #: user 2026-11-21).
+    mask_contract: str
+    #: which kinds of recorded aircraft the campaign's scenes hold (`traffic_windows.traffic_levels`; as stage C's
+    #: `Settings.recorded_traffic`): every reader of the campaign's windows reads them. The default `ARRIVALS_ONLY`, every
+    #: campaign's before 2026-11-20; a record without it reads as it (the standing permission of 2026-10-07).
+    recorded_traffic: RecordedTraffic = ARRIVALS_ONLY
+    #: the executor variation of every loop of the campaign (`executor.variation.VariationSetting`; as stage C's
+    #: `Settings.executor_variation`). The default None: every flight the spec's values, every campaign's before
+    #: 2026-11-21; a record without it reads as it (the standing permission of 2026-10-07).
+    executor_variation: VariationSetting | None = None
+    #: the forced go-around of the campaign's training rounds (`vocabulary.masks.forced.ForcedGoAround`), given exactly
+    #: when the mask contract has `Rule.FORCED_GO_AROUND`. The default None: no aircraft forced, every campaign's before
+    #: 2026-11-21; a record without it reads as it (the standing permission of 2026-10-07).
+    forced_go_around: ForcedGoAround | None = None
+    #: who answers for a loss with a recorded aircraft (`traffic_windows.answering.RECORDED_LOSSES`; as stage C's
+    #: `Settings.recorded_losses`). The default `BY_RULES`, every campaign's before 2026-11-22; a record without it
+    #: reads as it (the standing permission of 2026-10-07).
+    recorded_losses: str = BY_RULES
+    #: how the margin shortfall is given (`round_settings.SHORTFALL_CREDITS`; as stage C's `Settings.shortfall_credit`,
+    #: D325): `ROWS` only with a ``shortfall_margin``, the group weight `EQUAL` and no points' values. The default
+    #: `TIED`, every campaign's before 2026-11-28; a record without it reads as it (the standing permission of
+    #: 2026-10-07).
+    shortfall_credit: str = TIED
+    #: the unit of a sentence's margin shortfall in its group (`post.branches.SHORTFALL_SCALES`; as stage C's
+    #: `Settings.shortfall_scale`). The default `SHORTFALL_SECONDS`, every campaign's before 2026-11-28; a record
+    #: without it reads as it (the standing permission of 2026-10-07).
+    shortfall_scale: str = SHORTFALL_SECONDS
+    #: the order of the pass's groups files (`round_settings.UPDATE_ORDERS`; as stage C's `Settings.update_order`). The
+    #: default `DRAWN`, every campaign's before 2026-11-28; a record without it reads as it (the standing permission of
+    #: 2026-10-07).
+    update_order: str = DRAWN
+    #: the parameters the weight decay shrinks (`prior.train.DECAY_SCOPES`; as stage C's `Settings.decay_scope`).
+    decay_scope: str = DECAY_WEIGHTS
+    #: the window samples of the pass (`WINDOW_SAMPLES`; `round_pass.update_pairs`' ``whole_windows``): `PER_AIRCRAFT`,
+    #: one window sample for each aircraft's sentence, its own rows counted, so that a window of n commanded aircraft is
+    #: read and written n times; `PER_WINDOW`, one for each window and run, every aircraft's rows counted, with
+    #: ``piece_gib`` only (the gradient the same to float rounding; an update takes whole windows). A new campaign's
+    #: command line takes `PER_WINDOW` when it gives ``piece_gib``, otherwise `PER_AIRCRAFT` (the user 2026-11-28;
+    #: `multi_round.settings_from`); the field's default is the one valid without ``piece_gib``.
+    window_samples: str = PER_AIRCRAFT
+    #: how the pass start scores the words drawn (as stage C's `Settings.start_scores`; the user 2026-11-28).
+    start_scores: str = START_RECORDED
 
     def __post_init__(self) -> None:
+        contract(self.mask_contract)                 # a name no contract has is refused here
+        recorded_losses_of(self.recorded_losses)
+        object.__setattr__(self, "recorded_traffic", RecordedTraffic.of(self.recorded_traffic))
+        object.__setattr__(self, "executor_variation", VariationSetting.of(self.executor_variation))
+        object.__setattr__(self, "forced_go_around", ForcedGoAround.of(self.forced_go_around))
+        require_forced(self)
         require_kept(self, D_KEPT)
-        require_speed_mask(self.speed_mask, self.procedure_rules)
         if (set(self.per_kind) != set(WINDOW_KINDS) or min(self.per_kind.values()) < 0
                 or not any(self.per_kind.values())):
             raise ValueError(f"a count of each kind of window {WINDOW_KINDS}, none negative, not all zero")
@@ -292,24 +351,15 @@ class MultiSettings:
         if self.reversal_weight < 0.0 or self.reversal_weight and not reversals_read(self):
             raise ValueError(f"reversal_weight {self.reversal_weight:g} (D260): not negative, and above 0 only with no "
                              f"value_depths_s")
-        if self.waste_weight < 0.0 or self.waste_weight and not reversals_read(self):
-            raise ValueError(f"waste_weight {self.waste_weight:g} (D277): not negative, and above 0 only with no "
-                             f"value_depths_s")
-        if self.waste_margin < 0.0:
-            raise ValueError(f"waste_margin {self.waste_margin:g} (D282): not negative")
-        if self.waste_reference not in WASTE_REFERENCES:
-            raise ValueError(f"waste_reference {self.waste_reference!r} (D298) is none of {WASTE_REFERENCES}")
-        if self.waste_cap is not None and not self.waste_cap > 0.0:
-            raise ValueError(f"waste_cap {self.waste_cap:g} (D298): above 0, or None")
-        if self.late_weight < 0.0 or self.late_weight and not reversals_read(self):
-            raise ValueError(f"late_weight {self.late_weight:g} (D280): not negative, and above 0 only with no "
-                             f"value_depths_s")
-        if self.shortfall_margin < 0.0:
-            raise ValueError(f"shortfall_margin {self.shortfall_margin:g} (D301): not negative")
-        if (self.shortfall_weight < 0.0 or self.shortfall_weight
-                and not (reversals_read(self) and self.shortfall_margin)):
-            raise ValueError(f"shortfall_weight {self.shortfall_weight:g} (D301): not negative, and above 0 only with "
-                             f"no value_depths_s and a shortfall_margin above 0")
+        require_tied_terms(self, read=reversals_read(self))
+        if self.shortfall_credit == ROWS and self.value_depths_s:
+            raise ValueError(f"shortfall_credit {ROWS!r} (D325) goes without the points' values (value_depths_s "
+                             f"{self.value_depths_s})")
+        require_update_order(self)
+        require_start_scores(self)
+        if self.window_samples not in WINDOW_SAMPLES or self.window_samples == PER_WINDOW and self.piece_gib is None:
+            raise ValueError(f"window_samples {self.window_samples!r}: one of {WINDOW_SAMPLES}, {PER_WINDOW!r} only with "
+                             f"piece_gib")
         if self.replay_windows < 0:
             raise ValueError(f"replay_windows {self.replay_windows} (D302): not negative")
         if self.failed_extra_draws < 0 or self.failed_extra_draws and self.value_depths_s:
@@ -329,15 +379,15 @@ class MultiSettings:
             raise ValueError(f"value_continuations {self.value_continuations} goes with value_depths_s (D236)")
 
     @property
+    def masks(self) -> MaskContract:
+        """The mask contract the campaign's loops apply (``mask_contract``)."""
+        return contract(self.mask_contract)
+
+    @property
     def readout_seed(self) -> int:
         """The seed of the selection readout's windows and numbers (`selection_windows`, `read_batch`):
         `select_seed`, or `seed` where it is None."""
         return self.seed if self.select_seed is None else self.select_seed
-
-
-def span_key(span_s: float) -> str:
-    """A span's name in the records (its seconds, ``"600"``)."""
-    return f"{span_s:g}"
 
 
 def kind_counts(settings: MultiSettings) -> dict[str, int]:
@@ -357,9 +407,8 @@ def span_counts(settings: MultiSettings) -> dict[str, dict[str, int]]:
 
 
 def reversals_read(settings: MultiSettings) -> bool:
-    """Whether a campaign's batch records hold the sums of the reversals, the spacing wastes, the times to a loss of
-    separation and the margin shortfalls (`speak_batch`), and a reversal, waste, late or shortfall weight goes with it:
-    no points' values."""
+    """Whether a campaign's batch records hold the sums of the reversals, the spacing wastes and the margin shortfalls
+    (`speak_batch`), and a reversal, waste or shortfall weight goes with it: no points' values."""
     return not settings.value_depths_s
 
 
@@ -369,7 +418,9 @@ def multi_settings_of(record: dict[str, Any]) -> MultiSettings:
     require_not_retired(record)
     if record["schema"] != MULTI_CAMPAIGN_SCHEMA:
         raise ValueError(f"a {record['schema']} campaign, not {MULTI_CAMPAIGN_SCHEMA}")
-    return MultiSettings(**record["inputs"]["settings"])
+    settings = settings_record(record["inputs"]["settings"])
+    require_fields(init_fields(MultiSettings), settings, "a stage D campaign's settings")
+    return MultiSettings(**settings)
 
 
 def require_rule_kept(out: Path, settings: MultiSettings) -> None:

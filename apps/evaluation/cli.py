@@ -10,16 +10,19 @@ from judge.context import ContextKey
 from trajectory_data_process.harvest.assessment_context import contexts_for_airport
 from judge.records import load_record, record_files, roster_context_keys
 from judge.thresholds import AssessmentContext
+from data_roots import CIFP_FILE, METAR_ROOT, RUNWAY_THRESHOLDS_CONFIG, WIND_FIELD_ROOT
+from judge.field_wind import load_wind_fields
 from judge.wind import WindTable, load_wind_tables
+from wind.field import WindField
 from trajectory_data_process.harvest.airports import load_airport
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_CONFIG = REPO_ROOT / "data_pipe/trajectory_data_process/config/runway_thresholds.json"
-DEFAULT_CIFP = REPO_ROOT / "data/CIFP/CIFP_260806/FAACIFP18"
-# ``data_pipe/trajectory_data_process/metar/fetch_iem_asos.py`` writes <ICAO>/*.csv here. An absent
-# directory means no wind correction: observed rows are judged on the ground-speed
-# proxy and the report counts them (wind_counts.unavailable).
-DEFAULT_METAR_ROOT = REPO_ROOT / "data/metar"
+DEFAULT_CONFIG = RUNWAY_THRESHOLDS_CONFIG
+DEFAULT_CIFP = CIFP_FILE
+# ``data_pipe/trajectory_data_process/metar/fetch_iem_asos.py`` writes <ICAO>/*.csv here: the
+# METAR headwind of a computed record read as a ground speed (--computed-speed-is-ground-speed).
+# The observed rows read the wind field (--wind-field-root, data_roots.WIND_FIELD_ROOT); an airport
+# without one is judged on the ground-speed proxy and the report counts it (wind_counts.unavailable).
+DEFAULT_METAR_ROOT = METAR_ROOT
 
 
 def add_context_args(parser: argparse.ArgumentParser) -> None:
@@ -28,8 +31,11 @@ def add_context_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--cifp", type=Path, default=DEFAULT_CIFP,
                         help="current FAA CIFP file used for LPV FAS facts")
     parser.add_argument("--metar-root", type=Path, default=DEFAULT_METAR_ROOT,
-                        help="<ICAO>/*.csv ASOS wind archives (fetch_iem_asos); observed "
-                             "crossing speeds are corrected by the headwind when present")
+                        help="<ICAO>/*.csv ASOS wind archives (fetch_iem_asos): the headwind of a "
+                             "computed record read as a ground speed (--computed-speed-is-ground-speed)")
+    parser.add_argument("--wind-field-root", type=Path, default=WIND_FIELD_ROOT,
+                        help="<ICAO>.npz wind fields (madis.build_wind_field): an observed crossing is "
+                             "judged on its indicated airspeed in its airport's field where it knows the wind")
 
 
 def winds_for_input(
@@ -42,6 +48,13 @@ def winds_for_input(
         for airport, table in load_wind_tables(args.metar_root).items()
         if airport in wanted
     }
+
+
+def wind_fields_for_input(
+    contexts: dict[ContextKey, AssessmentContext], args: argparse.Namespace
+) -> dict[str, WindField]:
+    """The wind fields for the airports an input spans (those that have one)."""
+    return load_wind_fields(args.wind_field_root, {airport for airport, _runway in contexts})
 
 
 def contexts_for_codes(

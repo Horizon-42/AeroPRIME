@@ -12,7 +12,7 @@ too. Each float is written as Python's ``repr``: the shortest decimal that reads
 value is bit for bit the Python value.
 
 Only values that are fixed in code go here. The values of an executor spec and of a vocabulary spec (the cycle, the
-time constants, the leads, the angle classes) change from spec to spec: they come in at run time (`Config` in
+time constants, the step, the flyable angles) change from spec to spec: they come in at run time (`Config` in
 `cpp/include/autopilot/types.hpp`).
 """
 
@@ -27,13 +27,12 @@ from aerodynamic_model.torch_dynamics import (
     ISA_DENSITY_EXPONENT, ISA_LAPSE_K_PER_M, ISA_RHO0_KG_M3, ISA_T0_K, STATE_NAMES,
 )
 from aircraft import openap_performance
-from judge.speed_gate import MIN_BOUND_LOAD_FACTOR, SPEED_GATE_UPPER_ADDITIVE_MS
 from geokit import METRES_PER_DEG_LAT, WGS84_A, WGS84_E2
+from executor.ends import TERRAIN_CONTACT_EXEMPT_M
 from executor.record import GO_AROUND_EXTRA_S, LIMITS, MODES
-from executor.inverse import BANK, BANK_MAX_RAD, LOAD, LOAD_FACTOR_MAX, LOAD_FACTOR_MIN, THRUST
+from executor.inverse import BANK, LOAD, LOAD_FACTOR_MAX, LOAD_FACTOR_MIN, THRUST
 from executor.plant import INTEGRATOR_DT_S, SCALED_TRANSPORT_CHART_REFERENCE_UNITS
-from executor.vertical import GO_AROUND_MAX_RAD, GO_AROUND_MIN_RAD
-from vocabulary.words import ALTITUDE, ANGLE, ANGLE_LEVEL, COLUMNS, HEADING, RUNWAY, SPEED
+from vocabulary.words import ALTITUDE, COLUMNS, HEADING, RUNWAY, SPEED
 from aerodynamic_model.actuators import MAX_THRUST_FRACTION, MIN_THRUST_FRACTION
 
 #: The generated header, beside this module.
@@ -64,11 +63,8 @@ def render() -> str:
         ("limits", [
             ("LOAD_FACTOR_MIN", LOAD_FACTOR_MIN, "inverse.LOAD_FACTOR_MIN"),
             ("LOAD_FACTOR_MAX", LOAD_FACTOR_MAX, "inverse.LOAD_FACTOR_MAX"),
-            ("BANK_MAX_RAD", BANK_MAX_RAD, "inverse.BANK_MAX_RAD"),
             ("MIN_THRUST_FRACTION", MIN_THRUST_FRACTION, "aerodynamic_model.actuators.MIN_THRUST_FRACTION"),
             ("MAX_THRUST_FRACTION", MAX_THRUST_FRACTION, "aerodynamic_model.actuators.MAX_THRUST_FRACTION"),
-            ("GO_AROUND_MIN_RAD", GO_AROUND_MIN_RAD, "vertical.GO_AROUND_MIN_RAD"),
-            ("GO_AROUND_MAX_RAD", GO_AROUND_MAX_RAD, "vertical.GO_AROUND_MAX_RAD"),
             ("GO_AROUND_EXTRA_S", GO_AROUND_EXTRA_S, "record.GO_AROUND_EXTRA_S"),
         ]),
         ("OpenAP's maximum thrust (aircraft.openap_performance.max_thrust_share; the airframe ``openap``)", [
@@ -79,10 +75,8 @@ def render() -> str:
             ("OPENAP_BETA", openap_performance._OPENAP_BETA, "aircraft.openap_performance._OPENAP_BETA"),
             ("OPENAP_A0", openap_performance._OPENAP_A0, "aircraft.openap_performance._OPENAP_A0"),
         ]),
-        ("the speed gate (the unspecified speed)", [
-            ("MIN_BOUND_LOAD_FACTOR", MIN_BOUND_LOAD_FACTOR, "judge.speed_gate.MIN_BOUND_LOAD_FACTOR"),
-            ("SPEED_GATE_UPPER_ADDITIVE_MS", SPEED_GATE_UPPER_ADDITIVE_MS,
-             "judge.speed_gate.SPEED_GATE_UPPER_ADDITIVE_MS"),
+        ("where a flight ends", [
+            ("TERRAIN_CONTACT_EXEMPT_M", TERRAIN_CONTACT_EXEMPT_M, "ends.TERRAIN_CONTACT_EXEMPT_M"),
         ]),
     ]
     integers = [
@@ -94,14 +88,12 @@ def render() -> str:
         ("the actuators and the commands", [
             ("THRUST", THRUST, "inverse.THRUST"), ("BANK", BANK, "inverse.BANK"), ("LOAD", LOAD, "inverse.LOAD"),
         ]),
-        ("the word columns (the index of `WordsNow.issued_step`) and the level angle class", [
+        ("the word columns (the index of `WordsNow.issued_step`)", [
             ("COLUMN_RUNWAY", RUNWAY, "vocabulary.words.RUNWAY"),
             ("COLUMN_HEADING", HEADING, "vocabulary.words.HEADING"),
             ("COLUMN_ALTITUDE", ALTITUDE, "vocabulary.words.ALTITUDE"),
-            ("COLUMN_ANGLE", ANGLE, "vocabulary.words.ANGLE"),
             ("COLUMN_SPEED", SPEED, "vocabulary.words.SPEED"),
             ("COLUMN_COUNT", len(COLUMNS), "len(vocabulary.words.COLUMNS)"),
-            ("ANGLE_LEVEL", ANGLE_LEVEL, "vocabulary.words.ANGLE_LEVEL"),
         ]),
     ]
     lines = [

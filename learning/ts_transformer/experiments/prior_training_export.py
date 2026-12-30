@@ -48,7 +48,7 @@ from ts_transformer.campaign.prior_training_sets import (
     build_airport, cohort_block, index_entry, model_block, sample_of, source_block,
 )
 from ts_transformer.campaign.training_procedure import procedure_text, require_procedure, write_procedure
-from labeller.closed_loop import open_closed_loop
+from ts_transformer.autopilot.closed_loop import open_closed_loop
 from ts_transformer.campaign.free_generation import read_sentences
 from ts_transformer.campaign.training_sets import candidate_hae_minus_msl_m
 from labeller import training_files as stage_a_files
@@ -62,10 +62,10 @@ from ts_transformer.prior.checkpoint import (
     trained_settings,
     written_claim,
 )
-from vocabulary.masks.procedure import PROCEDURE_MASKS
+from vocabulary.masks.contracts import readout_contract
 from labeller.procedure import airport_finals
-from data_roots import PUBLISHED_AIRPORTS_ROOT
-from ts_transformer.repo_layout import REPO_ROOT, git_state, repo_relative, this_checkout
+from data_roots import PUBLISHED_AIRPORTS_ROOT, repo_path
+from ts_transformer.repo_layout import git_state, repo_relative, this_checkout
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     git = git_state()
     if git["dirty"] and not args.smoke:
         parser.error("the tree has uncommitted changes; a Training set is exported from a commit")
-    readout_dir = args.readout if args.readout.is_absolute() else REPO_ROOT / args.readout
+    readout_dir = repo_path(args.readout)
     if not (readout_dir / CLAIM_SPENT_BY).exists():          # before any of its files is read
         parser.error(f"{readout_dir} holds no {CLAIM_SPENT_BY}: a readout that stopped before it was written; only a "
                      f"written readout is exported")
@@ -104,10 +104,10 @@ def main(argv: list[str] | None = None) -> int:
     prior = open_prior(prior_dir, instructions)        # today's identity and procedure masks
     geometries = prior.geometries
     if (readable_identity(prior.checkpoint.identity) != readout["identity"] or prior.interval_s != interval
-            or file_sha256(prior_dir / "checkpoint.pt") != readout["checkpoint_sha256"]
-            or readout["procedure_masks"] != PROCEDURE_MASKS):
-        raise SystemExit(f"{readout_dir}: not said by {prior_dir}'s checkpoint on this artefact's identity under "
-                         f"{PROCEDURE_MASKS} (its data or its prior changed since the readout)")
+            or file_sha256(prior_dir / "checkpoint.pt") != readout["checkpoint_sha256"]):
+        raise SystemExit(f"{readout_dir}: not said by {prior_dir}'s checkpoint on this artefact's identity (its data "
+                         f"or its prior changed since the readout)")
+    readout_contract(readout)                   # a readout under masks no contract names is refused here
     claim = None
     if readout["split"] == "val":           # the base's one validation readout, and only it
         if not holds_written_claim(prior_dir, files.CLAIM_READER, readout_dir):

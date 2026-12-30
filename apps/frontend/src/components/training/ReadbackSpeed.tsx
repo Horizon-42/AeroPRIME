@@ -1,7 +1,7 @@
 /**
  * ReadbackSpeed.tsx
  * -----------------
- * The read-back window's speed chart, against flight time: each speed word's band (its ground speed ± the tolerance from
+ * The read-back window's speed chart, against flight time: each speed word's band (its speed — ground speed, or an air set's indicated airspeed — ± the tolerance from
  * the row the speed arrived), the transition to it, and the spans where the speed is left to the pilot; the observed
  * track and the flown path beside each other; the live segment.
  */
@@ -34,7 +34,8 @@ export default function ReadbackSpeed({ m, onCursorChange, onColumnChange }: {
         pick(x);
         onColumnChange("speed");
       }}
-      caption={`speed — ground speed (m/s) · in force: ${m.label("speed")}`}>
+      caption={`speed — ${m.air ? "indicated airspeed" : "ground speed"} (m/s) · in force: ${m.label("speed")}` +
+        (m.windAtCursor === null ? "" : ` · ${m.windAtCursor}`)}>
       {m.layers.vertical ? m.unspecifiedRuns.map((run) => {
         const selected = m.column === "speed" && m.focus?.row === run.row;
         return (
@@ -72,21 +73,21 @@ export default function ReadbackSpeed({ m, onCursorChange, onColumnChange }: {
         );
       })}
       {m.layers.observed ? (
-        <Line xs={observed.tS.map(m.xTime)} ys={observed.groundSpeedMps.map(ySpeed)} stroke={TRAINING_TRACE_COLOR} width={1.4}
+        <Line xs={observed.tS.map(m.xTime)} ys={observed.wordSpeedMps.map(ySpeed)} stroke={TRAINING_TRACE_COLOR} width={1.4}
           className="training-readback-trace" title="the observed track" />
       ) : null}
       {flown ? (
-        <Line xs={flown.tS.map(m.xTime)} ys={flown.groundSpeedMps.map(ySpeed)} stroke={m.flownColour!} width={1.6}
-          className="training-readback-executor" title="the flown path's ground speed" />
+        <Line xs={flown.tS.map(m.xTime)} ys={flown.wordSpeedMps.map(ySpeed)} stroke={m.flownColour!} width={1.6}
+          className="training-readback-executor" title={`the flown path's ${m.air ? "indicated airspeed" : "ground speed"}`} />
       ) : null}
       {m.column === "speed" && m.focusPoints(judged.tS).length >= 2 ? (
         <Line xs={m.focusPoints(judged.tS).map((i) => m.xTime(judged.tS[i]))}
-          ys={m.focusPoints(judged.tS).map((i) => ySpeed(judged.groundSpeedMps[i]))}
+          ys={m.focusPoints(judged.tS).map((i) => ySpeed(judged.wordSpeedMps[i]))}
           stroke={TRAINING_WORD_COLOR} width={2.6} opacity={0.9} round className="training-readback-focus" />
       ) : null}
       {m.live ? (
-        <AutopilotLine m={m} x={(index) => m.xTime(m.live!.track.tS[index])} y={(index) => ySpeed(m.live!.track.groundSpeedMps[index])}
-          title="the autopilot's ground speed over its segment" />
+        <AutopilotLine m={m} x={(index) => m.xTime(m.live!.track.tS[index])} y={(index) => ySpeed(m.live!.track.wordSpeedMps[index])}
+          title={`the autopilot's ${m.air ? "indicated airspeed" : "ground speed"} over its segment`} />
       ) : null}
       <CorrectionTicks m={m} columns={["speed"]} bottom={bottom} colour={TRAINING_CORRECTION_COLOR}
         label={(event) => `speed ${trainingBandLabel(event.says)}`} />

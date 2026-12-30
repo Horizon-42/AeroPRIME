@@ -32,6 +32,6 @@ export function stageASelection(): TrainingSelection {
 export function requestOf(answer: Record<string, any>): TrainingAutopilotRequest {
   return {
     airport: answer.airport, setId: answer.setId, flightKey: answer.flightKey, rowIntervalS: answer.rowIntervalS,
-    column: "heading", row: answer.segment.row,
+    column: "heading", row: answer.segment.row, windOn: answer.wind.on,
   };
 }

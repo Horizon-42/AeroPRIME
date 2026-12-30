@@ -29,14 +29,14 @@ from pathlib import Path
 
 from ts_transformer.campaign.prior_choice import select
 from io_utils import write_json_atomic
-from ts_transformer.repo_layout import REPO_ROOT
+from data_roots import repo_path
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     parser.add_argument("--campaign", type=Path, required=True)
     args = parser.parse_args(argv)
-    campaign = args.campaign if args.campaign.is_absolute() else REPO_ROOT / args.campaign
+    campaign = repo_path(args.campaign)
     out = campaign / "choice_configuration.json"
     if out.exists():
         parser.error(f"{out} exists; a choice is made once")

@@ -35,19 +35,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from geokit import WGS84_A, WGS84_E2
+from geokit.ecef import ecef_m, local_enu_rotation
 from aerodynamic_model.coordinate_frames import CoordinateFrame
-
-
-def ecef_m(lat_deg, lon_deg, height_m) -> np.ndarray:
-    """``[..., 3]`` earth-centred earth-fixed position (WGS84, metres) of geodetic positions (degrees, metres above
-    the ellipsoid)."""
-    lat, lon = np.radians(np.asarray(lat_deg, dtype=np.float64)), np.radians(np.asarray(lon_deg, dtype=np.float64))
-    height = np.asarray(height_m, dtype=np.float64)
-    radius_n = WGS84_A / np.sqrt(1.0 - WGS84_E2 * np.sin(lat) ** 2)
-    return np.stack([(radius_n + height) * np.cos(lat) * np.cos(lon),
-                     (radius_n + height) * np.cos(lat) * np.sin(lon),
-                     (radius_n * (1.0 - WGS84_E2) + height) * np.sin(lat)], axis=-1)
 
 
 def chart_geodetic(frame: CoordinateFrame, xyz: np.ndarray) -> np.ndarray:
@@ -73,17 +62,6 @@ def horizontal_distance_m(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     """``[...]`` horizontal distance on the ellipsoid between geodetic positions ``a`` and ``b`` ``[..., ≥ 2]``
     (latitude, longitude first; module docstring)."""
     return np.linalg.norm(_surface(a) - _surface(b), axis=-1)
-
-
-def local_enu_rotation(lat_deg, lon_deg) -> np.ndarray:
-    """``[..., 3, 3]``: the rotation from an earth-centred earth-fixed vector to east, north and up at ``(lat_deg,
-    lon_deg)`` (its rows the three unit vectors)."""
-    lat, lon = np.radians(np.asarray(lat_deg, dtype=np.float64)), np.radians(np.asarray(lon_deg, dtype=np.float64))
-    zero = np.zeros_like(lat)
-    east = np.stack([-np.sin(lon), np.cos(lon), zero], axis=-1)
-    north = np.stack([-np.sin(lat) * np.cos(lon), -np.sin(lat) * np.sin(lon), np.cos(lat)], axis=-1)
-    up = np.stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)], axis=-1)
-    return np.stack([east, north, up], axis=-2)
 
 
 def east_north_m(of: np.ndarray, at: np.ndarray) -> np.ndarray:

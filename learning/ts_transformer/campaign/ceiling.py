@@ -17,16 +17,17 @@ from typing import Any, Callable, Sequence
 import numpy as np
 import torch
 
-from labeller.closed_loop import open_closed_loop
+from ts_transformer.autopilot.closed_loop import open_closed_loop
 from ts_transformer.campaign.round_loop import Stage, done_rounds, inputs_here
 from ts_transformer.campaign.round_readout import selection_read
-from ts_transformer.campaign.round_settings import open_context
+from ts_transformer.campaign.round_settings import CampaignPaths, open_context
 from ts_transformer.campaign.speaker_workers import Speakers
 from ts_transformer.campaign.window_loop import LOST_SEPARATION
 from ts_transformer.campaign.window_result import WindowResult
 from io_utils import utc_now, write_json_atomic
 from ts_transformer.post.reward import LANDED
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from ts_transformer.repo_layout import git_state
+from data_roots import repo_path
 
 
 #: The format of the readout's files (``config.json``, ``model_<model>.json``, ``summary.json``) of a campaign of
@@ -68,19 +69,38 @@ def without(readout: Any, keys: Sequence[str]) -> Any:
 class CeilingWorkers:
     """How the readout of a stage's campaign opens its speaking workers (each stage's in `campaign_ceiling`; stage D's
     sized from the campaign's profiles, its readout read by the rule, D249): why its options are refused before
-    anything opens, None where they are not (``refused``: the options, the settings); whether the workers are forked,
-    so that the context is opened on the CPU (``forked``); and the workers opened with the context (``open``: the
+    anything opens, None where they are not (``refused``: the options, the settings, the campaign, its rounds done);
+    whether the workers are forked, so that the context is opened on the CPU (``forked``); and the workers opened with the context (``open``: the
     context, the settings, the inputs, the stage, the options, the device → the context, the workers or None, the fit
     the readout records or None)."""
 
-    refused: Callable[[argparse.Namespace, Any], str | None]
+    refused: Callable[[argparse.Namespace, Any, Path, int], str | None]
     forked: Callable[[argparse.Namespace], bool]
     open: Callable[[Any, Any, dict[str, Any], Stage, argparse.Namespace, torch.device], tuple[Any, Any, Any]]
 
 
-#: The workers of a readout on the speak device alone (stage C's): ``--speak-workers`` above 1 forks them.
+def speak_device_refused(device: str, campaign: Path, done: int) -> str | None:
+    """Why ``device`` is refused for the readout of a campaign read on its speak device (stage C's,
+    `Stage.readout_devices`), None where it is not: the device of the selection readout that each of its ``done``
+    rounds recorded (``round.json`` ``speak_device``) must be one device and ``device``. A borderline window can end
+    otherwise on another device (12-15: one window of 1000 in 3 of 20 rounds read on the GPU, the campaigns' on the
+    CPU), and draw 0 is then not the round's readout."""
+    if done == 0:
+        return f"{campaign}: no round done, so no speak device is recorded"
+    recorded = sorted({json.loads((campaign / f"round_{r}" / "round.json").read_text(encoding="utf-8"))["speak_device"]
+                       for r in range(done)})
+    if len(recorded) != 1:
+        return f"{campaign}: its rounds read their selection on the speak devices {recorded}, not one"
+    if torch.device(device) != torch.device(recorded[0]):
+        return (f"--device {device}: {campaign} read its selection on its speak device {recorded[0]} (round.json); "
+                f"the readout reads on it")
+    return None
+
+
+#: The workers of a readout on the speak device alone (stage C's): ``--speak-workers`` above 1 forks them; ``--device``
+#: is the campaign's speak device (`speak_device_refused`).
 SPEAK_DEVICE_WORKERS = CeilingWorkers(
-    refused=lambda args, settings: None,
+    refused=lambda args, settings, campaign, done: speak_device_refused(args.device, campaign, done),
     forked=lambda args: args.speak_workers > 1,
     open=lambda context, settings, inputs, stage, args, device: (
         context, Speakers(context, settings, args.speak_workers, device, stage=stage) if args.speak_workers > 1
@@ -152,7 +172,8 @@ def readout(argv: list[str] | None, stages: dict[str, CeilingStage], description
     parser.add_argument("--models", nargs="+", required=True, help=f"'{START}' or a round's number, each once")
     parser.add_argument("--draws", type=int, required=True, help="the draws of each window (draw 0: the readout's)")
     parser.add_argument("--out", type=Path, required=True, help="a new directory")
-    parser.add_argument("--device", default="cuda")
+    parser.add_argument("--device", default="cuda",
+                        help="the readout's device; of a stage C campaign, its speak device (refused otherwise)")
     parser.add_argument("--speak-workers", type=int, default=1, help="the workers that read the batches on --device")
     parser.add_argument("--campaign-main", type=Path,
                         help="the main checkout under which the campaign recorded its inputs, where it is not this "
@@ -161,10 +182,14 @@ def readout(argv: list[str] | None, stages: dict[str, CeilingStage], description
     parser.add_argument("--temperature", type=float, default=1.0,
                         help="D287: the speakers' temperature of every draw (default 1: the model's own distribution; "
                              "another: draw 0 is not the round's readout and is not checked)")
+    parser.add_argument("--executor", type=Path, default=None,
+                        help="a portability read (the user 2026-11-19): the windows flown by this executor spec "
+                             "(the campaign's own too: the read's arm under this checkout's code), its masks predicting "
+                             "by its motion; draw 0 is not checked against the round's readout")
     add_arguments(parser)
     parser.add_argument("--smoke", action="store_true", help="SMOKE: a tree with changes too; no result")
     args = parser.parse_args(argv)
-    campaign, out = (p if p.is_absolute() else REPO_ROOT / p for p in (args.campaign, args.out))
+    campaign, out = (repo_path(p) for p in (args.campaign, args.out))
     record = json.loads((campaign / "campaign.json").read_text(encoding="utf-8"))
     if record["schema"] not in stages:
         parser.error(f"{campaign} is a {record['schema']} campaign, not one of {sorted(stages)}")
@@ -184,7 +209,7 @@ def readout(argv: list[str] | None, stages: dict[str, CeilingStage], description
         parser.error("--draws and --speak-workers are at least 1")
     if not args.temperature > 0.0:
         parser.error(f"--temperature {args.temperature:g}: above 0")
-    refused = of.workers.refused(args, settings)
+    refused = of.workers.refused(args, settings, campaign, done)
     if refused is not None:
         parser.error(refused)
     if out.exists():
@@ -193,18 +218,21 @@ def readout(argv: list[str] | None, stages: dict[str, CeilingStage], description
     if git["dirty"] and not args.smoke:
         parser.error("a readout that is not a smoke needs a clean tree")
     inputs = inputs_here(record["inputs"], main=args.campaign_main)         # the paths as this checkout reads them
-    instructions, executor = Path(inputs["instructions"]), Path(inputs["executor"])
-    open_closed_loop(instructions, executor)
-    edges_reference = Path(inputs["windows"]) / "conformance" / "edges.npz"
+    paths = campaign_paths = CampaignPaths.of(inputs)
+    if args.executor is not None:                      # a portability read, whichever spec it names
+        paths = replace(paths, executor=repo_path(args.executor))
+    another = args.executor is not None
+    open_closed_loop(paths.instructions, paths.executor)
     device = torch.device(args.device)
     # with workers, the context is opened on the CPU and they are forked before this process uses the GPU
-    context = open_context(Path(inputs["prior"]), instructions, executor, edges_reference,
-                           torch.device("cpu") if of.workers.forked(args) else device, Path(inputs["procedure_root"]),
-                           procedure_rules=settings.procedure_rules, speed_mask=settings.speed_mask,
+    context = open_context(paths, torch.device("cpu") if of.workers.forked(args) else device,
+                           masks=settings.masks, variation=settings.executor_variation,
+                           recorded_traffic=settings.recorded_traffic, recorded_losses=settings.recorded_losses,
                            formal=not args.smoke, data=False,
-                           splits=(SPLIT,))   # the select split only
+                           splits=(SPLIT,), another_executor=another)   # the select split only
     context = replace(context, readout_temperature=args.temperature)        # before the workers are forked with it
-    checked = args.temperature == 1.0                  # draw 0 is the round's readout only at its temperature
+    # draw 0 is the round's readout only at its temperature and with its executor
+    checked = args.temperature == 1.0 and not another
     context, speakers, fit = of.workers.open(context, settings, inputs, stage, args, device)
     never: dict[str, list[int]] = {}
     curves: dict[str, Any] = {}
@@ -214,8 +242,9 @@ def readout(argv: list[str] | None, stages: dict[str, CeilingStage], description
         out.mkdir(parents=True)
         write_json_atomic(out / "config.json", {
             "schema": of.schema, "written_utc": utc_now(), "campaign": str(campaign), "models": args.models,
-            "draws": args.draws, "settings": inputs["settings"], "instructions": str(instructions),
-            "executor": str(executor), "git": git, "smoke": args.smoke,
+            "draws": args.draws, "settings": inputs["settings"], "instructions": str(paths.instructions),
+            "executor": str(paths.executor), "campaign_executor": str(campaign_paths.executor), "another_executor": another,
+            "git": git, "smoke": args.smoke,
             "device": str(device), "speak_workers": args.speak_workers, "profiled_fit": fit,
             "temperature": args.temperature,
             "windows": [stage.record(w) for w in windows]})

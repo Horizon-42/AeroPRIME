@@ -1,7 +1,7 @@
 """Standards-informed runway-threshold trajectory evaluation: the judging core (records, the arrival, thresholds,
 speed gate, wind, metrics, the reference comparison). Part of the shared simulation environment (architecture step 2,
 2026-11-11; moved from `apps/evaluation/`, which keeps the reports): it imports nothing outside `simulation/`. The
-landing judge of a flown sentence is `landing`."""
+landing judge of a flown sentence is `landing_judge` (beside this package, architecture review 2.4)."""
 
 from judge.arrival import ArrivalDeviation, ArrivalOutcome, arrival_deviation
 from judge.context import resolve_context

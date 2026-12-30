@@ -40,8 +40,8 @@ What it measures
 
 Run
 ---
-    python -m transport_term_comparison
-    python -m transport_term_comparison --aircraft A320 --bank-deg 15 --json out.json
+    ./py -m optimization.studies.transport_term_comparison
+    ./py -m optimization.studies.transport_term_comparison --aircraft A320 --bank-deg 15 --json out.json
 
 Writes ``transport_term_comparison_data.json`` (used by
 ``docs/optimization/transport_term_comparison.zh.html``) and prints a summary.
@@ -115,7 +115,7 @@ def _analytic_cross_term(state_deg: list[float]) -> float:
 
 def _build(aircraft):
     ap = AeroParams(S=aircraft.geometry.wing_area_m2)
-    aero = ca.DM([ap.S, ap.Cl_max, ap.Cd0, ap.k, ap.stall_threshold, ap.k_stall])
+    aero = ca.DM(ap.row())
     return {
         "aero": aero,
         "approx": make_geodetic_step_integrator(transport="approx")["step_func"],

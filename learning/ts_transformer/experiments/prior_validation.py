@@ -14,8 +14,9 @@ it reads the select days (``--split select``), so that the chain is checked befo
 THE MASKS ON THE LABELLED INSTRUCTIONS. The instruction steps (Δ rows) of each val closed-loop sentence are walked as a
 speaker walks them (`prior.speaker.Speaker`). The procedure masks take the state at every Δ row (observed before the
 first generated step, flown from it), with the go-around state G of the instructions in force before the row
-(`ProcedureMasks.track`). At each instruction row, each altitude and angle value said is checked against the masks under
-the runway and G after the row's runway value (`prior.speaker.runway_after`). The row is then heard
+(`ProcedureMasks.track`). At each instruction row, each altitude class said is checked against the masks under the
+runway and G after the row's runway value (`prior.speaker.runway_after`; a class whose band meets the procedure's floor
+and ceiling, without the reach of the step). The row is then heard
 (`prior.inputs.Heard`, the walk of the grammar), and its state is kept when its value ended G
 (`ProcedureMasks.after_row`).
 "Unchanged" is never counted, because the masks never block it.
@@ -38,35 +39,39 @@ import torch
 
 from flight_scenarios.procedure_final import DEFAULT_PROCEDURE_ROOT
 from traffic_scene.grid import interval_rows
-from labeller.closed_loop import open_closed_loop
+from ts_transformer.autopilot.closed_loop import open_closed_loop
 from labeller.artefact import STATE_COLUMNS
 from labeller.artefact import SentenceRows as ClosedLoopRows
 from labeller.artefact import closed_loop_sentences, load_spec, signals_flights
 from labeller.faults import faulty_flights
 from vocabulary.grammar import column_words
 from vocabulary.interval import on_interval_rows
-from vocabulary.words import ALTITUDE, ANGLE, COLUMNS, RUNWAY, UNCHANGED, Words
+from vocabulary.words import ALTITUDE, COLUMNS, RUNWAY, UNCHANGED, Words
 from io_utils import file_sha256, utc_now, write_json_atomic
 from ts_transformer.prior.checkpoint import open_prior, open_val_read, readable_identity
 from ts_transformer.prior.inputs import Heard
-from vocabulary.masks.procedure import PROCEDURE_MASKS, Final, ProcedureMasks
+from vocabulary.masks.procedure import PROCEDURE_MASKS, Final, ProcedureMasks, ProcedureRules
 from labeller.procedure import airport_finals
 from ts_transformer.prior.selection import SIDES, side
 from ts_transformer.prior.source import ArtefactSource, require_selection_of
 from ts_transformer.prior.speaker import runway_after
 from ts_transformer.prior.train import evaluate
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from ts_transformer.repo_layout import git_state
+from data_roots import repo_path
 
 #: The format of the readout's files (``config.json``, ``readout.json``). ``readout.json`` counts the masks by side
 #: (`selection.SIDES`: the flights left out for a faulty track apart); the identity holds no val counts. The masks keep
-#: the row whose runway value ends the go-around state G.
-VALIDATION_SCHEMA = "ts-prior-validation-v3"
+#: the row whose runway value ends the go-around state G. v4 (2026-12-07): the four-column vocabulary — the loss per
+#: step sums the terms of `LOSS_TERMS` (the positions' negative log densities among them, so it may be negative),
+#: ``per_column`` is keyed by them, and the masks count no angle column. v5 (2026-12-08): the positions' truncated
+#: Gaussians (`model.PositionOutput`): no position is clipped, the count ``positions_clipped`` is gone.
+VALIDATION_SCHEMA = "ts-prior-validation-v5"
 #: The columns of a state row the masks read (`STATE_COLUMNS`).
 POSITION = [STATE_COLUMNS.index(name) for name in ("e_m", "n_m", "height_m", "ground_speed_mps")]
 #: The columns counted: those of the rules that are always on (rules 1–3). The readout walks the masks with the
-#: optional rules off (`ProcedureRules()`), so rule 4 never blocks a heading word here and the heading column is not
+#: optional rules off (`ProcedureRules(due_s=Δ)`), so rule 4 never blocks a heading word here and the heading column is not
 #: counted.
-COUNTED = (ALTITUDE, ANGLE)
+COUNTED = (ALTITUDE,)
 
 
 def blocked_by_masks(rows: ClosedLoopRows, finals: Sequence[Final], words: Words, interval_s: float
@@ -78,7 +83,7 @@ def blocked_by_masks(rows: ClosedLoopRows, finals: Sequence[Final], words: Words
         raise ValueError("the sentence's Δ rows are not marked as its row interval's")
     geometry = finals[0].geometry
     states = rows.states[rows.on_interval][:, POSITION]
-    masks = ProcedureMasks([finals], words)
+    masks = ProcedureMasks([finals], words, ProcedureRules(due_s=interval_s))
     heard = Heard(geometry, words)
     candidates = len(geometry.candidates)
     classes = {c: list(column_words(c, words, candidates)) for c in COUNTED}
@@ -93,15 +98,14 @@ def blocked_by_masks(rows: ClosedLoopRows, finals: Sequence[Final], words: Words
         row = rows.grid[t - rows.start]
         runway, go_around = runway_after(np.array([int(row[RUNWAY])]), [in_force], np.array([candidates]))
         altitude = np.array([UNCHANGED if in_force is None else in_force.altitude])
-        angle = np.array([UNCHANGED if in_force is None else in_force.angle])
         for column in COUNTED:
             word = int(row[column])
             if word == UNCHANGED:
                 continue
-            permitted = masks.permitted(column, runway, go_around, e, n, height, speed, altitude, angle)[0]
+            permitted = masks.permitted(column, runway, go_around, e, n, height, speed, altitude)[0]
             out[column][0] += 1
             out[column][1] += int(not permitted[classes[column].index(word)])
-        heard.hear(row, float(height[0]), t * interval_s)
+        heard.hear(row, rows.positions[t - rows.start], t * interval_s)
         masks.after_row(e, n, height, go_around)
     return {column: (said, blocked) for column, (said, blocked) in out.items()}
 
@@ -140,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.smoke != (args.split == "select"):
         parser.error("the formal readout reads the val days, a smoke the select days (D85)")
-    prior_dir, instructions, executor_dir, out = (path if path.is_absolute() else REPO_ROOT / path
+    prior_dir, instructions, executor_dir, out = (repo_path(path)
                                                   for path in (args.prior, args.instructions, args.executor, args.out))
     # the lock of the val read: taken before the output is looked at, and kept to the end
     if not (prior_dir / "config.json").is_file():

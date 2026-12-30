@@ -7,14 +7,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from aerodynamic_model.torch_dynamics import (
-    GRAVITY_MPS2,
-    ISA_DENSITY_EXPONENT,
-    ISA_LAPSE_K_PER_M,
-    ISA_RHO0_KG_M3,
-    ISA_T0_K,
-)
-from geokit import WGS84_A, WGS84_E2
+from aerodynamic_model.common import GRAVITY_MPS2
+from aerodynamic_model.isa import isa_density
+from geokit.ecef import curvature_radii
 
 STATE_COLUMNS = ("latitude", "longitude", "altitude", "V", "psi", "gamma", "mass")
 
@@ -31,9 +26,9 @@ def _drag_force(
     aero_params: np.ndarray,
 ) -> np.ndarray:
     """Numpy twin of ``torch_dynamics.aerodynamic_coefficients`` drag, stall included."""
+    # the aero row in `aircraft.aero_params.AERO_ROW_FIELDS`' order (a mirror: unpacked by position)
     area, cl_max, cd0, induced_k, stall_threshold, k_stall = aero_params
-    temperature = ISA_T0_K - ISA_LAPSE_K_PER_M * altitude_m
-    density = ISA_RHO0_KG_M3 * (temperature / ISA_T0_K) ** ISA_DENSITY_EXPONENT
+    density = isa_density(altitude_m)
     cl_required = (
         load_factor
         * mass_kg
@@ -81,9 +76,7 @@ def _transport_rate(states: np.ndarray) -> np.ndarray:
         )
     )
     lat_rad = np.deg2rad(latitude)
-    denominator = 1.0 - WGS84_E2 * np.square(np.sin(lat_rad))
-    radius_n = WGS84_A / np.sqrt(denominator)
-    radius_m = WGS84_A * (1.0 - WGS84_E2) / denominator**1.5
+    radius_m, radius_n = curvature_radii(lat_rad)
     omega = np.column_stack(
         (
             -velocity[:, 1] / (radius_m + altitude),

@@ -12,7 +12,9 @@ import pytest
 from labeller.artefact import load_candidates
 from ts_transformer.campaign.flyable import NO_SENTENCE, flown_aligned
 from ts_transformer.multi.census import WindowCount, window_losses
-from ts_transformer.multi.separation import PAIRS, classify, on_records
+from traffic_scene.separation import (ARRIVAL_BEHIND_DEPARTURE, AT_THRESHOLD, CROSSING_AT_THRESHOLD, NO_RUNWAY,
+                                      PAIR_DISTANCE, RADAR_OR_VERTICAL, Loss)
+from traffic_windows.answering import PAIRS, Answering, answers, classify, on_records
 from traffic_windows.multi import (
     COMPRESSED, LANDS_AT_T0, NOT_COMMANDABLE, REAL_KIND, Anchors, Drawn, aligned, compressed, left_out, opening_loss,
 )
@@ -130,12 +132,44 @@ def test_the_census_counts_the_losses_on_the_records_by_pair(built):
     assert squeezed.steps > 0 and set(squeezed.loss_steps) == set(PAIRS)
 
 
+def _loss(i: int, j: int, responsible: tuple[int, ...], kind: str = RADAR_OR_VERTICAL) -> Loss:
+    return Loss(i, j, kind, NO_RUNWAY, 5556.0, 1000.0, 0.0, responsible, True, PAIR_DISTANCE, True)
+
+
 def test_a_loss_is_classified_by_the_commanded_aircraft_it_holds():
-    assert classify(0, 1, (1,), 2) == "commanded_commanded"
-    assert classify(0, 3, (0,), 2) == "commanded_answers"
-    assert classify(1, 3, (1, 3), 2) == "commanded_answers"
-    assert classify(1, 3, (3,), 2) == "recorded_only"
-    assert classify(2, 3, (3,), 2) is None
+    assert classify(_loss(0, 1, (1,)), 2) == "commanded_commanded"
+    assert classify(_loss(0, 3, (0,)), 2) == "commanded_answers"
+    assert classify(_loss(1, 3, (1, 3)), 2) == "commanded_answers"
+    assert classify(_loss(1, 3, (3,)), 2) == "recorded_only"
+    assert classify(_loss(2, 3, (3,)), 2) is None
+
+
+def test_a_landed_aircraft_answers_only_for_the_threshold_rules_on_it():
+    """The user 2026-11-23: over its threshold a commanded aircraft answers for J14 and J15 on it (the arrival with the
+    departure), for nothing else; J13 makes its follower answer."""
+    over = frozenset({0})
+    for kind in (ARRIVAL_BEHIND_DEPARTURE, CROSSING_AT_THRESHOLD):
+        assert classify(_loss(0, 2, (0, 2), kind), 2, over) == "commanded_answers"
+        assert answers(_loss(0, 2, (0, 2), kind), 0, 2, over)
+        assert not answers(_loss(2, 0, (2, 0), kind), 0, 2, over)            # judged on another aircraft
+    assert classify(_loss(0, 2, (0, 2)), 2, over) is None                     # a pair rule: it counts as recorded
+    assert not answers(_loss(0, 1, (1,), AT_THRESHOLD), 0, 2, over)
+    assert answers(_loss(0, 1, (1,), AT_THRESHOLD), 1, 2, over)
+    assert answers(_loss(0, 2, (0, 2)), 0, 2, frozenset())                    # not over it: every loss
+
+
+
+def test_the_loops_rule_lets_a_landed_aircraft_answer_only_for_the_threshold_rules_on_it():
+    """`Answering` with the landed aircraft first (an evaluation's flyers' order): a pair rule only it answers for is
+    nobody's (not the flown one's, as before), a records' pair with it is nobody's, J14 on it is its own."""
+    from types import SimpleNamespace
+
+    rule = Answering({}, {}, 2.0)
+    aircraft = SimpleNamespace(keys=("landed", "flown", "rec"), last_step=np.array([True, False, False]))
+    assert rule(None, 0, _loss(0, 1, (0,)), aircraft, 2) == ()
+    assert rule(None, 0, _loss(0, 1, (1,)), aircraft, 2) == (1,)
+    assert rule(None, 0, _loss(0, 2, (2,)), aircraft, 2) == ()
+    assert rule(None, 0, _loss(0, 2, (0, 2), ARRIVAL_BEHIND_DEPARTURE), aircraft, 2) == (0,)
 
 
 def _closed_loop(tmp_path):
@@ -147,11 +181,42 @@ def _closed_loop(tmp_path):
     return closed_loop_sentences(tmp_path / "art", "train", DELTA, spec), Words(spec)
 
 
+def test_the_sentences_and_signals_of_some_flights_are_those_flights_of_the_whole_split(built, tmp_path):
+    """`closed_loop_sentences`' and `load_signals_at`'s ``places`` (a reader of one window): the flights at the places
+    asked alone, each as the whole split's reader gives it, in arrays of its own; a place without a sentence has none."""
+    import dataclasses
+
+    from labeller.artefact import closed_loop_sentences, load_signals, load_signals_at, load_spec
+
+    whole, words = _closed_loop(tmp_path)
+    places = sorted(whole)[1::2]
+    some = closed_loop_sentences(tmp_path / "art", "train", DELTA, words.spec, places={*places, 10_000})
+    assert sorted(some) == places
+    for place in places:
+        for part in ("rows", "withheld"):
+            one, other = getattr(some[place], part), getattr(whole[place], part)
+            for field in dataclasses.fields(one):
+                a, b = getattr(one, field.name), getattr(other, field.name)
+                assert (np.array_equal(a, b, equal_nan=a.dtype.kind == "f") if isinstance(a, np.ndarray)
+                        else a == b or (a != a and b != b))           # NaN where both are
+                if isinstance(a, np.ndarray) and a.size:
+                    assert a.base is None or not np.shares_memory(a, b)
+    signals = load_signals(tmp_path / "art", "train")
+    held = load_signals_at(tmp_path / "art", "train", places)
+    assert sorted(held) == places
+    for place in places:
+        for field in dataclasses.fields(held[place]):
+            a, b = getattr(held[place], field.name), getattr(signals[place], field.name)
+            assert np.array_equal(a, b) if isinstance(a, np.ndarray) else a == b
+    with pytest.raises(ValueError, match="no place"):
+        load_signals_at(tmp_path / "art", "train", [len(signals)])
+
+
 def _flown(window, sentences, words):
     """`flown_positions` of ``window``'s commanded aircraft at their closed-loop sentences' states, none landed."""
     from ts_transformer.multi.census import flown_positions
 
-    return flown_positions(window, [(sentences[i].rows.states, sentences[i].rows.grid, sentences[i].rows.start, None)
+    return flown_positions(window, [(sentences[i].rows.states, sentences[i].rows.grid, sentences[i].rows.positions, sentences[i].rows.start, None)
                                     for i in window.signal_indices], words)
 
 
@@ -181,11 +246,55 @@ def test_the_flown_positions_are_the_states_with_r_after_the_first_predicted_ste
     assert shifted.at(1, record.first_step_s - 16.0)[1] == tuple(rows.states[0, :3])   # at its moved row 0
 
 
+def test_a_landed_aircraft_has_no_position_after_its_last_row(built, tmp_path):
+    """As the window loop's release (`WindowLoop._position_at`'s ``ended``): a landed aircraft is judged once more at
+    the first step at or after its last row, and a departure's roll start within that step asks where it was then —
+    not in the air (None). An aircraft that did not land is still refused after its last row."""
+    from ts_transformer.multi.census import flown_positions
+
+    windows, _, _ = built
+    sentences, words = _closed_loop(tmp_path)
+    window = Anchors(windows).window_of(windows[0], 200.0)
+    rows = sentences[window.signal_indices[0]].rows
+    flown = [(sentences[i].rows.states, sentences[i].rows.grid, sentences[i].rows.positions, sentences[i].rows.start, None)
+             for i in window.signal_indices]
+    landed = flown_positions(window, [(*flown[0][:4], 0), *flown[1:]], words)
+    last_s = window.commanded_all[0].first_step_s - 16.0 + (len(rows.states) - 1) * INSTRUCTION_STEP_S
+    assert landed.position_at(0, last_s) == tuple(float(v) for v in rows.states[-1, :2])
+    assert landed.position_at(0, last_s + 1.2) is None
+    with pytest.raises(ValueError, match="has no row"):
+        _flown(window, sentences, words).position_at(0, last_s + 1.2)
+
+
+def test_judged_step_asks_a_commanded_aircraft_only_its_positions(built, tmp_path, monkeypatch):
+    """`judged_step`'s release (`traffic_windows.judge.releases`) reads a commanded aircraft's None as not in the air —
+    never its record after a landed aircraft's last row (the record can end earlier)."""
+    from traffic_windows import answering
+    from ts_transformer.multi.census import flown_positions
+
+    windows, separation, fin = built
+    sentences, words = _closed_loop(tmp_path)
+    window = Anchors(windows).window_of(windows[0], 200.0)
+    rows = sentences[window.signal_indices[0]].rows
+    flown = [(sentences[i].rows.states, sentences[i].rows.grid, sentences[i].rows.positions, sentences[i].rows.start, None)
+             for i in window.signal_indices]
+    landed = flown_positions(window, [(*flown[0][:4], 0), *flown[1:]], words)
+    captured = []
+    monkeypatch.setattr(answering, "traffic", lambda *args, position_at, **kw: captured.append(position_at))
+    monkeypatch.setattr(answering, "step_losses", lambda *args: [])
+    step = next(s for s in range(-400, 400) if (j := answering.judged_step(window, landed, s, separation, fin,
+                                                                             INSTRUCTION_STEP_S)) and len(j[0]) > 1)
+    assert captured, step
+    record = window.commanded_all[0]
+    last_s = record.first_step_s - 16.0 + (len(rows.states) - 1) * INSTRUCTION_STEP_S
+    assert captured[0](record.key, last_s + 1.2) is None
+
+
 def test_a_loss_that_only_a_recorded_aircraft_answers_for_is_charged_when_the_records_kept_their_separation(built):
     """D145 on the baseline: a commanded aircraft placed just ahead of a recorded follower (the follower responsible,
     in trail) where their records are 120 s apart is counted ``records_kept`` (the loop charges it), never
     ``recorded_only``; on the records themselves no such loss is found."""
-    from ts_transformer.multi.separation import Positions
+    from traffic_windows.answering import Positions
 
     windows, separation, fin = built
     b, c = windows[1], windows[2]                                       # the window of b alone: c behind it, recorded
@@ -198,7 +307,7 @@ def test_a_loss_that_only_a_recorded_aircraft_answers_for_is_charged_when_the_re
             return None
         return follower.at_step(later, interval)._replace(key=b.commanded.key, last_step=False)
 
-    placed = Positions(ahead_of_c, follower.end_s - 8.0, False)
+    placed = Positions(ahead_of_c, follower.end_s - 8.0, False, lambda member, time_s: follower.position_at(time_s + 8.0))
     charged = _count(b, separation, fin, placed)
     assert charged.loss_steps["records_kept"] > 0 and charged.loss_steps["recorded_only"] == 0
     plain = _count(b, separation, fin)
@@ -212,7 +321,7 @@ def test_a_loss_that_the_records_also_have_stays_recorded_only(built):
     ``records_kept``."""
     from dataclasses import replace
 
-    from ts_transformer.multi.separation import Positions, on_records
+    from traffic_windows.answering import Positions, on_records
     from traffic_windows.kind_names import INSERTED, INSERTED_SUFFIX
     from traffic_windows.scene import MovedScene
 
@@ -223,7 +332,7 @@ def test_a_loss_that_the_records_also_have_stays_recorded_only(built):
     behind = replace(window, kind=INSERTED, moved=((key, 8.0),),
                      scene=MovedScene(window.scene, added=(own.shifted(8.0, DELTA, key=key),)))
     records = on_records(behind)
-    as_baseline = Positions(records.at, records.end_s, False)
+    as_baseline = Positions(records.at, records.end_s, False, records.position_at)
     count = _count(behind, separation, fin, as_baseline)
     assert count.loss_steps["recorded_only"] > 0 and count.loss_steps["records_kept"] == 0
 
@@ -234,7 +343,7 @@ def _cases(windows):
     enough for its commanded aircraft to lose separation from each other), on the records;
     a commanded aircraft placed 8 s ahead of a recorded follower (records_kept); a follower 8 s behind on the records
     taken as a baseline (recorded_only)."""
-    from ts_transformer.multi.separation import Positions, on_records
+    from traffic_windows.answering import Positions, on_records
     from traffic_windows.kind_names import INSERTED, INSERTED_SUFFIX
     from traffic_windows.scene import MovedScene
 
@@ -251,13 +360,14 @@ def _cases(windows):
             return None
         return follower.at_step(later, b.scene.interval_s)._replace(key=b.commanded.key, last_step=False)
 
-    out.append((b, Positions(ahead_of_c, follower.end_s - 8.0, False)))
+    out.append((b, Positions(ahead_of_c, follower.end_s - 8.0, False,
+                             lambda member, time_s: follower.position_at(time_s + 8.0))))
     own = windows[0].scene.flight(windows[0].commanded.key)
     key = own.key + INSERTED_SUFFIX
     behind = replace(windows[0], kind=INSERTED, moved=((key, 8.0),),
                      scene=MovedScene(windows[0].scene, added=(own.shifted(8.0, DELTA, key=key),)))
     records = on_records(behind)
-    as_baseline = Positions(records.at, records.end_s, False)
+    as_baseline = Positions(records.at, records.end_s, False, records.position_at)
     out.append((behind, as_baseline))
     out.append((behind, None))                                          # the same on the records themselves
     key2 = key + "2"                                                    # a second copy, 16 s behind
@@ -265,13 +375,13 @@ def _cases(windows):
                   scene=MovedScene(windows[0].scene, added=(own.shifted(8.0, DELTA, key=key),
                                                             own.shifted(16.0, DELTA, key=key2))))
     records = on_records(two)
-    out += [(two, None), (two, Positions(records.at, records.end_s, False))]
+    out += [(two, None), (two, Positions(records.at, records.end_s, False, records.position_at))]
 
     def over_threshold(member, time_s):                                 # the commanded aircraft judged as landed
         item = as_baseline.at(member, time_s)
         return None if item is None else item._replace(last_step=True)
 
-    out.append((behind, Positions(over_threshold, as_baseline.end_s, False)))
+    out.append((behind, Positions(over_threshold, as_baseline.end_s, False, as_baseline.position_at)))
     return out
 
 
@@ -282,7 +392,7 @@ def test_the_step_loop_gives_each_judged_step_and_its_losses(built):
     not among the responsible (before the records are read), commanded_answers where it is; the steps with each, and
     every judged step, are the census's counts."""
     from ts_transformer.multi.census import first_step_rows, judged_steps
-    from ts_transformer.multi.separation import on_records
+    from traffic_windows.answering import on_records
 
     windows, separation, fin = built
     alone = windows[3]
@@ -389,12 +499,12 @@ def test_a_flight_the_labeller_refuses_for_its_track_is_no_anchor_and_stays_reco
     flights = {"train": [straight_in("KXXX:a", train_noon(0.0)), straight_in("KXXX:b", train_noon(120.0)),
                          straight_in("KXXX:c", train_noon(242.0))]}
     spec = scene_artefact(tmp_path / "art", flights, interval_s=DELTA,
-                          refused={"KXXX:a": "touch-and-go", "KXXX:b": "path angle out of range"})
+                          refused={"KXXX:a": "touch-and-go", "KXXX:b": "altitude out of reach"})
     scenes, signals = airport_scenes(tmp_path / "art", "train", spec, DELTA, load_candidates(tmp_path / "art"),
                                      categories)
     refused = split_not_commandable(tmp_path / "art", "train", load_signals(tmp_path / "art", "train"))
     assert refused == {"KXXX:a": "touch-and-go"}
-    windows = commandable_windows(scenes, signals, refused)
+    windows = commandable_windows(scenes, dict(enumerate(signals)), refused)
     anchors = Anchors(windows)
     assert [w.commanded.key for w in windows] == ["KXXX:b", "KXXX:c"] and "KXXX:a" not in anchors.signal_of
     window, recorded = aligned(windows[1], 300.0, anchors.signal_of)              # c's t0: a and b in the air
@@ -441,8 +551,8 @@ def test_d232_a_taken_over_aircraft_opens_at_t0_with_its_recorded_runway(built, 
     a, b, c, far = windows
     window, _ = aligned(b, 300.0, Anchors(windows).signal_of)
     seen, judged = [], module.traffic
-    monkeypatch.setattr(module, "traffic", lambda aircraft, *rest: seen.append(aircraft.take([0])) or judged(
-        aircraft, *rest))
+    monkeypatch.setattr(module, "traffic", lambda aircraft, *rest, **at: seen.append(aircraft.take([0])) or judged(
+        aircraft, *rest, **at))
     assert left_out(window, separation, fin, INSTRUCTION_STEP_S) == []
     assert [own.keys[0] for own in seen] == ["KXXX:b", "KXXX:a", "KXXX:c"]
     assert [int(own.runway_index[0]) for own in seen] == [-1, a.commanded.runway_index, -1]

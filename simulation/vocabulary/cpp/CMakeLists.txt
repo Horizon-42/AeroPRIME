@@ -38,9 +38,11 @@ add_library(masks_core STATIC
   src/procedure/legs.cpp
   src/procedure/procedure.cpp
   src/separation/separation.cpp
-  src/separation/speed.cpp
-  src/compose/compose.cpp)
+  src/compose/compose.cpp
+  src/terrain/lookahead.cpp)
 target_include_directories(masks_core PUBLIC include)
+find_package(Threads REQUIRED)
+target_link_libraries(masks_core PUBLIC Threads::Threads)
 # The core goes into a shared module, so its code must be position independent.
 set_target_properties(masks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 

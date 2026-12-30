@@ -13,7 +13,7 @@ from trajectory_data_process.harvest.airports import load_airport
 from trajectory_data_process.harvest.arrivals import write_arrival_records
 from trajectory_data_process.harvest.classify import classify_track
 from trajectory_data_process.harvest.czml import render_observed_czml
-from trajectory_data_process.harvest.observed import iter_observed_records, write_observed_records
+from observed_evaluation.observed import iter_observed_records, write_observed_records
 from trajectory_data_process.harvest.store import HarvestPaths, write_tracks
 from trajectory_data_process.harvest.tracks import (
     Sample,
@@ -135,11 +135,8 @@ def test_constrained_optimizer_target_is_graded_against_the_same_threshold(tmp_p
     row and took the whole sweep down with it. This pins the two ends together: the state
     ``scenario_solve`` hands the solver IS the state ``evaluation`` measures against.
     """
-    import sys
-
-    sys.path.insert(0, str(REPO_ROOT / "optimization"))
-    import scenario_solve as ss
-    from procedure.iaf import iaf_paths
+    import optimization.scenario_solve as ss
+    from optimization.procedure.iaf import iaf_paths
     from aerodynamic_model.common import GeodeticState
     from flight_scenarios.runway_target import threshold_target_state
     from flight_scenarios.scenario import aircraft_for_code

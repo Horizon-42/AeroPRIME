@@ -20,7 +20,7 @@ from ts_transformer.campaign.window_loop import LoopInputs, WindowLoop
 from vocabulary.words import COLUMNS, RUNWAY, RUNWAY_GO_AROUND
 from ts_transformer.post.reward import reward
 from traffic_windows.scene import Joined
-from ts_transformer.prior.speaker import ABSENT, GIVEN, MOST_GO_AROUNDS, OBSERVED, SAID
+from ts_transformer.prior.speaker import ABSENT, GIVEN, MOST_GO_AROUNDS, NUMBERS_PER_ROW, OBSERVED, SAID
 from ts_transformer.tests import test_start
 from ts_transformer.tests.test_window_loop import CPU, DELTA, _with_module, setup  # noqa: F401
 from ts_transformer.tests.test_post_window_multi import _numbers, _utc_s, _utc_text
@@ -52,7 +52,7 @@ def _window(s, tmp_path, taken=TAKEN, sentence=None, given=None):
                                given={0: int(k)}) for k in rows]
         inputs = FlightInputs(**{f.name: torch.cat([getattr(loop.executor.inputs, f.name) for loop, _, _ in starts])
                                  for f in fields(FlightInputs)})
-        loop = Loop(inputs, [s["geometry"]] * 3, [test_start.A320_SPEEDS] * 3, ["A320"] * 3,
+        loop = Loop(inputs, [s["geometry"]] * 3, ["A320"] * 3,
                     [float(loop.executor.time_limit_s[0]) for loop, _, _ in starts], test_start._params(), s["words"],
                     interval_s=DELTA, most_go_arounds=MOST_GO_AROUNDS, device=CPU, join_ticks=multi.join_steps(),
                     takeovers=[takeover_of(sentence, int(k), s["words"], s["geometry"]) if k else None for k in rows])
@@ -67,7 +67,7 @@ def _window(s, tmp_path, taken=TAKEN, sentence=None, given=None):
 
 def _said_numbers(loop, numbers):
     """The numbers of the loop's next row: five from each row's source where it is said (`WindowLoop.finish`)."""
-    return np.stack([n.random(len(COLUMNS)) if said else np.zeros(len(COLUMNS))
+    return np.stack([n.random(NUMBERS_PER_ROW) if said else np.zeros(NUMBERS_PER_ROW)
                      for n, said in zip(numbers, loop.speaking.said_now())])
 
 
@@ -186,13 +186,16 @@ def test_d232_a_windows_loop_starts_each_aircraft_at_its_join_step_after_its_giv
     multi, _ = _window(s, tmp_path)
     seen = {}
     start = SimpleNamespace(moved=lambda sentences, moves, **options: seen.update(options, moves=moves) or "loop")
+    from executor.variation import VariationSetting
+
     context = SimpleNamespace(splits={"train": {"sentences": dict.fromkeys(range(4), "sentence"), "start": start}},
-                              device=CPU)
+                              device=CPU, variation=VariationSetting(5, 0.7))
     indices = list(multi.signal_indices)
     assert Context.start_loop(context, "train", [multi])(indices) == "loop"
     assert seen["given"] == dict(zip(indices, multi.given_rows().tolist())) and seen["given"][indices[1]] == TAKEN
     assert seen["join_ticks"] == dict(zip(indices, multi.join_steps().tolist()))
     assert seen["moves"] == dict.fromkeys(indices, NO_MOVE)
+    assert seen["variation"] == VariationSetting(5, 0.7)          # the campaign's executor variation reaches the start
     later = replace(multi, joined=multi.joined[1:])
     seen.clear()
     Context.start_loop(context, "train", [later])(list(later.signal_indices))

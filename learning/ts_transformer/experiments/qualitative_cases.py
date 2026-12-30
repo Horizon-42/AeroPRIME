@@ -27,7 +27,7 @@ loss 28 m inside its minimum at a landed aircraft's threshold, KMSY, appeared on
 loop ended at its loss is drawn past it. A window not reproduced gives no case of the judgement against the others as
 flown; ``cases.json`` lists them (``notRebuilt``).
 
-- On the records (`multi.separation.on_records`): the losses the recorded flights of the commanded aircraft had among
+- On the records (`traffic_windows.answering.on_records`): the losses the recorded flights of the commanded aircraft had among
   themselves and with the recorded traffic.
 - Against the others as flown: one commanded aircraft on its record, every other commanded aircraft at its flown
   positions; a loss of that aircraft with another commanded one is a conflict its recorded route would have had
@@ -81,7 +81,6 @@ import copy
 import json
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
@@ -91,22 +90,26 @@ import torch
 from aircraft.identity import get_default_identity_resolver
 from io_utils import utc_now, write_json_atomic
 from labeller import training_files as stage_a_files
-from labeller.closed_loop import open_closed_loop
+from ts_transformer.autopilot.closed_loop import open_closed_loop
 from labeller.faults import faulty_flights
 from scenes.day_split import operational_day
+from trajectory_data_process.identity import landing_time
 from ts_transformer.campaign.multi_readout import selection_windows
 from ts_transformer.campaign.multi_settings import multi_settings_of
-from ts_transformer.campaign.round_settings import open_context
+from ts_transformer.campaign.round_loop import inputs_here
+from ts_transformer.campaign.round_settings import CampaignPaths, open_context
 from ts_transformer.campaign.track_end import arc_errors
 from ts_transformer.campaign.training_procedure import procedure_text, write_procedure
 from ts_transformer.campaign.window_training_export import STAGE_FILES, index_entry
 from ts_transformer.geometry.geometric_metrics import ARC_FAMILY_MAX_REVERSAL_SHARE, reversal_share
 from ts_transformer.multi.census import flown_positions, judged_steps
-from ts_transformer.multi.separation import Positions, on_records
+from traffic_windows.answering import Positions, on_records
 from ts_transformer.post.window_lists import identity_of
-from ts_transformer.repo_layout import REPO_ROOT, git_state, repo_relative, this_checkout
+from ts_transformer.repo_layout import git_state, repo_relative, this_checkout
 from traffic_windows.scene import Window
+from vocabulary.masks.contracts import spoken_contract
 from vocabulary.words import COLUMNS
+from data_roots import repo_path
 
 #: v1 (2026-11-15).
 CASES_SCHEMA = "ts-qualitative-cases-v1"
@@ -164,8 +167,7 @@ class Kind:
 def landing_day(flight_key: str) -> str:
     """The operating day a flight belongs to (`scenes.day_split.operational_day` of its landing time, the flight key's
     last field)."""
-    landing = datetime.strptime(flight_key.rsplit("_", 1)[1], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
-    return operational_day(landing)
+    return operational_day(landing_time(flight_key))
 
 
 class Pool:
@@ -208,7 +210,7 @@ class Pool:
             landed = (int(item["crossing"]["runwayIndex"]) if several and item["outcome"] == LANDED
                       and item["crossing"] is not None else None)
             flown.append((np.concatenate((before, after)), np.asarray(item["words"], dtype=np.int16),
-                          int(item["startRow"]), landed))
+                          np.asarray(item["positions"], dtype=np.float64), int(item["startRow"]), landed))
         return flown_positions(window, flown, self.words)
 
     def _losses(self, window: Window, positions: Positions) -> list[Any]:
@@ -299,7 +301,8 @@ class Pool:
         window, flown, records = self.windows[w], self.flown[w], on_records(self.windows[w])
         record = window.commanded_all[m]
         mixed = Positions(lambda k, t: records.at(k, t) if k == m else flown.at(k, t),
-                          max(flown.end_s, record.end_s), False)
+                          max(flown.end_s, record.end_s), False,
+                          lambda k, t: records.position_at(k, t) if k == m else flown.position_at(k, t))
         commanded = {r.key for r in window.commanded_all}
         return sorted({other for step in self._losses(window, mixed) for item in step.losses
                        if record.key in item.keys
@@ -532,7 +535,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="the case sets' ids begin with it (a category key in Evaluate holds the set id)")
     parser.add_argument("--smoke", action="store_true", help="SMOKE: allowed from a tree with changes; recorded")
     args = parser.parse_args(argv)
-    pool_root, out = (p if p.is_absolute() else REPO_ROOT / p for p in (args.pool, args.out))
+    pool_root, out = (repo_path(p) for p in (args.pool, args.out))
     if out.exists():
         parser.error(f"{out} exists; cases are written once, into a new directory")
     git = git_state()
@@ -549,18 +552,16 @@ def main(argv: list[str] | None = None) -> int:
     # a set's name is shown in Evaluate: no campaign or decision id (viewer AV65), no round (the publisher adds it)
     campaign = this_checkout(model["campaign"])
     record = json.loads((campaign / "campaign.json").read_text(encoding="utf-8"))
-    inputs = {key: this_checkout(record["inputs"][key])
-              for key in ("instructions", "executor", "prior", "windows", "procedure_root")}
-    open_closed_loop(inputs["instructions"], inputs["executor"])
+    paths = CampaignPaths.of(inputs_here(record["inputs"]))
+    open_closed_loop(paths.instructions, paths.executor)
     settings = multi_settings_of(record)
-    if model["procedureRules"] != settings.procedure_rules:
-        parser.error(f"the pool spoke under procedure rules {model['procedureRules']}, the campaign under "
-                     f"{settings.procedure_rules}")
-    context = open_context(inputs["prior"], inputs["instructions"], inputs["executor"],
-                           inputs["windows"] / "conformance" / "edges.npz", torch.device("cpu"),
-                           inputs["procedure_root"], procedure_rules=settings.procedure_rules,
-                           speed_mask=settings.speed_mask, formal=False, data=False, splits=("select",))
-    faulty = set(faulty_flights(inputs["instructions"], "select"))
+    if spoken_contract(model) != settings.masks:
+        parser.error(f"the pool spoke under the mask contract {spoken_contract(model).name}, the campaign under "
+                     f"{settings.mask_contract}")
+    context = open_context(paths, torch.device("cpu"), masks=settings.masks, variation=settings.executor_variation,
+                           recorded_traffic=settings.recorded_traffic,
+                           recorded_losses=settings.recorded_losses, formal=False, data=False, splits=("select",))
+    faulty = set(faulty_flights(paths.instructions, "select"))
     every_window = selection_windows(context, settings, "select")
     pools = {}
     for code, sample in samples.items():

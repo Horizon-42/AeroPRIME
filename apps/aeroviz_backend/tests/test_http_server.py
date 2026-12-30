@@ -219,31 +219,6 @@ class TestFailureLog(unittest.TestCase):
         self.assertEqual(logged, {400: "refused", 404: "refused", 409: "", 500: "error", 503: ""})
 
 
-class FakeTrafficArrivals:
-    """The arrivals' interface, answering from a script (no roster)."""
-
-    def arrivals(self, airport, day):
-        from aeroviz_backend.http_errors import NotFound, Refused
-
-        if airport == "KSEA":
-            raise NotFound("no arrivals roster for KSEA")
-        if day == "bad":
-            raise Refused("date must be YYYY-MM-DD, got 'bad'")
-        return {"airport": airport, "date": day, "arrivals": []}
-
-
-class TestTrafficArrivalsRoute(unittest.TestCase):
-    def test_arrivals_route_parses_the_query_and_maps_errors(self):
-        app = AeroVizBackendApp(simulation_backend=FakeSimulationBackend(),
-                                traffic_arrivals=FakeTrafficArrivals())
-        status, payload = app.handle_get("/traffic/arrivals?airport=KRDU&date=2026-05-21")
-        self.assertEqual((status, payload), (200, {"airport": "KRDU", "date": "2026-05-21", "arrivals": []}))
-        self.assertEqual(app.handle_get("/traffic/arrivals?airport=KSEA&date=2026-05-21")[0], 404)
-        self.assertEqual(app.handle_get("/traffic/arrivals?airport=KRDU&date=bad")[0], 400)
-        self.assertEqual(app.handle_get("/traffic/arrivals?airport=KRDU")[0], 400)           # date is required
-        self.assertEqual(app.handle_get("/traffic/arrivals?date=2026-05-21")[0], 400)        # so is the airport
-
-
 class FakeOptimizerJobs:
     """The Solve view's optimizer jobs, answering from a script (no process)."""
 
@@ -277,7 +252,7 @@ class TestSolveOptimizerRoutes(unittest.TestCase):
     def setUp(self):
         self.jobs, self.solve = FakeOptimizerJobs(), FakeSolve()
         self.app = AeroVizBackendApp(simulation_backend=FakeSimulationBackend(),
-                                     traffic_arrivals=FakeTrafficArrivals(), solve=self.solve, optimizer_jobs=self.jobs)
+                                     solve=self.solve, optimizer_jobs=self.jobs)
 
     def test_a_second_optimizer_job_is_a_409_and_an_unknown_one_a_404(self):
         request = {"line": "2026-11", "mode": "single", "anchor": "KRDU:A", "spanS": 600, "controlled": "KRDU:A", "edits": {},
@@ -414,7 +389,7 @@ class Closing:
 
 app = http_server.AeroVizBackendApp(simulation_backend=object(),
                                     dynamics_comparison_backend=Closing("comparison"), observed_trajectory_backend=object(),
-                                    traffic_arrivals=object(), solve=Closing("solve"), optimizer_jobs=Closing("jobs"))
+                                    solve=Closing("solve"), optimizer_jobs=Closing("jobs"))
 signal.signal(signal.SIGTERM, http_server.stop_solve_then_terminate(app))      # as main() installs it
 print("ready", flush=True)
 signal.pause()

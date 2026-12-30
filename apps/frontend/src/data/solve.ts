@@ -8,7 +8,7 @@
  *   POST /solve/open      {line}               start a line's worker (about 8 s); 503 on any other route until ready
  *   GET  /solve/scenes?line=&airport=&span=    the scenes of an airport: each anchored on a select-day arrival
  *   GET  /solve/scene?line=&anchor=&span=      one scene: its aircraft (role, start, observed rows), candidates, traffic
- *   POST /solve/run       {line, mode, anchor, spanS, model, controlled, edits, seed}  the scene flown
+ *   POST /solve/run       {line, mode, anchor, spanS, model, controlled, edits, seed, windOn}  the scene flown
  *
  * Heights are MSL; a candidate carries its HAE − MSL offset (the globe draws HAE). Times are UTC seconds.
  *
@@ -483,6 +483,9 @@ export interface SolveRunRequest {
   controlled: string | null;
   edits: Record<string, SolveEdit>;
   seed: number;
+  /** The page's wind switch (`AppContext.windOn`): off, the model's wind inputs and the executor's wind are zero (an
+   *  air-referenced line; a ground-referenced one flies the same either way). */
+  windOn: boolean;
 }
 
 export function runSolve(request: SolveRunRequest, signal?: AbortSignal): Promise<TwoTierAnswer> {
@@ -516,8 +519,9 @@ export interface OptimizerSettings {
  *  `DEFAULT_MAX_ITERATIONS` (pinned). */
 export const DEFAULT_OPTIMIZER_SETTINGS: OptimizerSettings = { fitting: "hs", nSegPerPhase: 3, stateSubsteps: null, maxIterations: 3000 };
 
-/** The optimizer's request: the two-tier one without the model and the seed (it draws nothing), with its settings. */
-export type OptimizerRequest = Omit<SolveRunRequest, "model" | "seed"> & { settings: OptimizerSettings };
+/** The optimizer's request: the two-tier one without the model, the seed (it draws nothing) and the wind switch (it flies
+ *  without wind), with its settings. */
+export type OptimizerRequest = Omit<SolveRunRequest, "model" | "seed" | "windOn"> & { settings: OptimizerSettings };
 
 /** What the optimizer job is doing: its phase, and how many of its aircraft are done (`total` null before it knows). */
 export interface OptimizerProgress {

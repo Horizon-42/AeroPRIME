@@ -34,7 +34,7 @@ import torch
 from aerodynamic_model.simulator import Simulator
 from aerodynamic_model.torch_dynamics import aerodynamic_coefficients, isa_density
 from labeller.flights import rebuild_series
-from ts_transformer.data.channels import states_from_channels
+from flight_series.channels import states_from_channels
 from vocabulary.signals import FlightSignals
 from labeller.training_files import rounded
 from vocabulary.words import compass_from_math_rad

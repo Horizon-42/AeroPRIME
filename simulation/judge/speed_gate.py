@@ -42,13 +42,19 @@ SPEED_CRITERION_ID = "published_vref_at_crossing_mass_and_n_to_vref_plus_20kt"
 # measured); the suffix says which measured quantity was judged.
 OBSERVED_SPEED_CRITERION_STEM = "published_vref_over_type_mass_range_and_n_to_vref_plus_20kt"
 OBSERVED_SPEED_CRITERION_ID = OBSERVED_SPEED_CRITERION_STEM + "_ground_speed_proxy"
-OBSERVED_AIRSPEED_ESTIMATE_CRITERION_ID = OBSERVED_SPEED_CRITERION_STEM + "_metar_airspeed_estimate"
+#: An observed crossing's ground speed turned into the indicated airspeed in the airport's wind field
+#: (`judge.field_wind`; design docs/wind_air_referenced_words.md W7, the user 2026-11-20).
+OBSERVED_FIELD_AIRSPEED_CRITERION_ID = OBSERVED_SPEED_CRITERION_STEM + "_wind_field_indicated_airspeed"
 # A computed record flown without wind (the two-tier executor, the position-only baselines) flies one speed, which in
 # the world is a ground speed. On request (`evaluate_record`'s ``ground_speed_wind``), it is corrected as an observed
-# record's speed is (plus the METAR headwind when a usable report exists, else the ground speed itself, stated) and
+# record's speed was before W7 (plus the METAR headwind when a usable report exists, else the ground speed itself, stated) and
 # judged in the computed window, at the crossing mass.
 COMPUTED_AIRSPEED_ESTIMATE_CRITERION_ID = SPEED_CRITERION_ID + "_ground_speed_metar_airspeed_estimate"
 COMPUTED_GROUND_SPEED_CRITERION_ID = SPEED_CRITERION_ID + "_ground_speed_no_wind_report"
+# A computed record flown in the wind (an air-referenced executor, design `docs/wind_air_referenced_words.md` W7): its
+# producer gives the indicated airspeed it flew at the crossing (`evaluate_record`'s ``flown_airspeed_ms``), judged as
+# it is in the computed window.
+COMPUTED_FLOWN_AIRSPEED_CRITERION_ID = SPEED_CRITERION_ID + "_flown_indicated_airspeed"
 
 # Stabilized-approach speed element: "not more than V_REF + 20 knots indicated
 # airspeed and not less than V_REF" (FSF ALAR Briefing Note 7.1, Table 1, element 3).
@@ -67,7 +73,7 @@ MASS_BASIS_TYPE_RANGE = "type_mass_range"
 # The record's ICAO type designator, by producer: ``flight_scenarios.build`` writes the
 # type the model FLEW as ``dynamics_typecode`` (optimizer solves, ts predictions --
 # the aircraft whose mass the states carry); the harvest's observed writer
-# (``data_pipe/trajectory_data_process/harvest/observed.py``) writes the resolved airframe's
+# (``data_pipe/observed_evaluation/observed.py``) writes the resolved airframe's
 # identity typecode as ``aircraft_type``. A record carries one or the other.
 TYPECODE_KEYS = ("dynamics_typecode", "aircraft_type")
 
@@ -80,16 +86,16 @@ LOAD_FACTOR_FROM_CONTROLS = "controls_last_step"
 LOAD_FACTOR_FROM_ADSB = "adsb_kinematics"
 LOAD_FACTOR_ASSUMED_1G = "assumed_1g"
 
-# Observed subjects: the fitted crossing GROUND speed corrected by the field's METAR
-# headwind into an airspeed estimate when a usable report exists, else the raw ground
-# speed as a STATED proxy. The window spans the type's published mass range because
+# Observed subjects: the fitted crossing GROUND speed turned into the indicated airspeed
+# in the airport's wind field where the field knows the wind, else the raw ground speed
+# as a STATED proxy. The window spans the type's published mass range because
 # an ADS-B track carries no mass -- the honest window for a flight of unknown weight,
 # and one every correctly flown landing of the type sits inside.
 OBSERVED_SPEED_POLICY = (
-    "observed records are speed-graded on the fitted crossing ground speed CORRECTED "
-    "by the field's METAR headwind into an airspeed estimate (criterion "
-    "..._metar_airspeed_estimate) when a report within 30 min with a non-variable "
-    "direction exists, and otherwise on the raw ground speed as a stated proxy "
+    "observed records are speed-graded on the fitted crossing ground speed turned "
+    "into the indicated airspeed in the airport's wind field (criterion "
+    "..._wind_field_indicated_airspeed) where the field knows the wind at the "
+    "landing time and the threshold, and otherwise on the raw ground speed as a stated proxy "
     "(..._ground_speed_proxy, wind unmodelled) -- each row's bounds.speed_criterion "
     "and wind block say which; the window is the type's PUBLISHED approach-speed "
     "window over its published mass range [minimum operating mass, MALW] (the "

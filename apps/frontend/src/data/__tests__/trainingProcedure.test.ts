@@ -73,6 +73,10 @@ describe("the airport's procedure file", () => {
     refused((file) => { file.procedure[0].region.eM[0] += 1; }, "the outline is not closed");
     refused((file) => { file.procedure[0].region.eM.pop(); }, "region.nM has");
     refused((file) => { file.procedure[0].ocsFloor.heightMslM.pop(); }, "ocsFloor.heightMslM has");
+    refused((file) => {                                                       // floor points short of the outline's
+      const floor = file.procedure[0].ocsFloor;
+      Object.values(floor).filter(Array.isArray).forEach((list) => list.splice(-2));
+    }, "do not pair with an outline");
   });
 
   it("is what a set written before it is drawn with; its own block is not read (the user, 2026-11-14)", () => {

@@ -52,7 +52,7 @@ def test_only_the_sentences_of_flights_inside_the_selection_are_kept_the_others_
 def test_a_sentence_on_another_runway_is_graded_on_a_copy_with_that_runways_threshold(tmp_path, monkeypatch):
     import json
 
-    from judge.landing import threshold_target
+    from landing_judge import threshold_target
     from ts_transformer.campaign import executor_records as runner
 
     # what `threshold_target` reads of the crossed runway's assessment context

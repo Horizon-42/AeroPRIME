@@ -7,7 +7,7 @@
  * the vitest fixtures (also pinned to v4) stayed green throughout. Test fixtures now
  * import this constant instead of repeating the string.
  */
-export const EVALUATION_REPORT_SCHEMA_VERSION = "terminal-approach-evaluation-v9";
+export const EVALUATION_REPORT_SCHEMA_VERSION = "terminal-approach-evaluation-v10";
 
 export type EvaluationReportSchemaVersion = typeof EVALUATION_REPORT_SCHEMA_VERSION;
 
@@ -97,7 +97,8 @@ export const VIOLATION_TEXT: Record<string, string> = {
 export interface EvaluationRow {
   id: string;
   file: string | null;
-  flight_key?: string | null;
+  /** The harvest's flight identity: the Details list matches a drawn flight by it. Every published row carries it. */
+  flight_key: string;
   subject: EvaluationSubject;
   airport: string;
   runway: string;
@@ -138,12 +139,14 @@ export interface EvaluationRow {
    *  Flat on the row like the two crossing speeds. */
   crossing_load_factor?: number;
   crossing_load_factor_source?: string;
-  /** v8 (observed rows): ground speed + METAR headwind component — the value the speed
-   *  gate judges when a usable report exists (`bounds.speed_criterion` ends in
-   *  `_metar_airspeed_estimate`); null when the row fell back to the ground-speed
-   *  proxy, and `wind.status`/`wind.reason` say why. */
+  /** v8: the airspeed estimate the speed gate judges — an observed row's indicated
+   *  airspeed in the airport's wind field (`bounds.speed_criterion` ends in
+   *  `_wind_field_indicated_airspeed`), a computed row's ground speed + METAR headwind
+   *  (`…_ground_speed_metar_airspeed_estimate`); null when the row fell back to the
+   *  ground-speed proxy, and `wind.status`/`wind.reason` say why. */
   crossing_airspeed_estimate_ms?: number | null;
-  /** v8 (observed rows): the wind report used, or why none was. */
+  /** v8: the wind used, or why none was — an observed row's wind-field block, a computed row's METAR
+   *  report (read as a ground speed). */
   wind?: Record<string, number | string | null>;
   /** v8+: the judged value's signed distance to the nearest bound (positive inside
    *  the window, negative outside). v8 also carried `speed_uncertainty_ms`; v9 dropped
@@ -153,15 +156,6 @@ export interface EvaluationRow {
   final_time_s?: number;
   reason?: string;
   reference?: EvaluationRowReference;
-}
-
-export interface EvaluationObservedAggregate {
-  denominator: "arrival_candidates_excluding_not_landing";
-  event_denominator: number;
-  event_estimated: number;
-  event_unavailable: number;
-  event_estimated_rate: number;
-  excluded_not_landing: number;
 }
 
 export interface EvaluationReferenceAggregate {
@@ -177,7 +171,6 @@ export interface EvaluationReport {
   assessment_contexts: Record<string, unknown>[];
   /** One subject names itself; several are "mixed"; a batch with no records is "empty". */
   subject: EvaluationSubject | "mixed" | "empty";
-  observed?: EvaluationObservedAggregate;
   total: number;
   measured: number;
   solved: number;
@@ -272,32 +265,6 @@ function hasCommonRnavVerticalMethodology(value: unknown): boolean {
   );
 }
 
-function isObservedAggregate(value: unknown): value is EvaluationObservedAggregate {
-  if (!value || typeof value !== "object") return false;
-  const aggregate = value as Record<string, unknown>;
-  const counts = [
-    aggregate.event_denominator,
-    aggregate.event_estimated,
-    aggregate.event_unavailable,
-    aggregate.excluded_not_landing,
-  ];
-  // Shape only. The arithmetic (estimated + unavailable === denominator, and rate ===
-  // estimated / denominator) used to be re-derived here — but the producer computes
-  // `unavailable` and `rate` FROM `denominator` and `estimated` in the same expression
-  // (harvest/observed.py → source_event_availability), so those are identities, not
-  // invariants that data could violate. Re-checking them bought nothing and cost a
-  // silent whole-report rejection: this predicate gates rendering, so a mismatch would
-  // blank the panel with no message rather than name a field. The Python side dropped
-  // the same re-derivation; both now check only the denominator LABEL, which is the one
-  // thing that says WHICH population the rate describes.
-  return (
-    aggregate.denominator === "arrival_candidates_excluding_not_landing" &&
-    counts.every((count) => Number.isInteger(count) && Number(count) >= 0) &&
-    typeof aggregate.event_estimated_rate === "number" &&
-    Number.isFinite(aggregate.event_estimated_rate)
-  );
-}
-
 export function isEvaluationReport(value: unknown): value is EvaluationReport {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
@@ -307,11 +274,11 @@ export function isEvaluationReport(value: unknown): value is EvaluationReport {
     hasCommonRnavVerticalMethodology(candidate.methodology) &&
     typeof candidate.total === "number" &&
     typeof candidate.solved === "number" &&
+    typeof candidate.measured === "number" &&
     !!counts &&
     typeof counts.pass === "number" &&
     typeof counts.fail === "number" &&
     typeof counts.indeterminate === "number" &&
-    (candidate.observed === undefined || isObservedAggregate(candidate.observed)) &&
     Array.isArray(candidate.assessment_contexts) &&
     Array.isArray(candidate.trajectories) &&
     candidate.trajectories.every((row) => {
@@ -319,6 +286,7 @@ export function isEvaluationReport(value: unknown): value is EvaluationReport {
       const record = row as Record<string, unknown>;
       return (
         typeof record.id === "string" &&
+        typeof record.flight_key === "string" &&
         typeof record.solved === "boolean" &&
         typeof record.event_status === "string" && Object.prototype.hasOwnProperty.call(EVENT_STATUS_TEXT, record.event_status) &&
         Array.isArray(record.violations) &&

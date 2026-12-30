@@ -27,25 +27,33 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 import numpy as np
 import torch
 
+from ts_transformer.campaign.hard_list import hard_windows_of
 from ts_transformer.campaign.memory_measure import pass_memory
-from ts_transformer.campaign.round_draw import batches, draw_round
+from ts_transformer.campaign.round_draw import batches, draw_round, draw_with_hard
 from ts_transformer.campaign.round_pass import pass_seed, train_pass
+from ts_transformer.campaign.record_fields import init_fields, require_fields
 from ts_transformer.campaign.round_readout import counted_ends, read_batch, selection_read, selection_windows
 from ts_transformer.campaign.round_settings import (
-    CAMPAIGN_SCHEMA, CLAIM_READER, Context, INPUT_PATHS, ON_SPEAK_DEVICE, POST_CHECKPOINT_SCHEMA, Settings,
+    BASE, CAMPAIGN_SCHEMA, CLAIM_READER, NEW, ROWS, START_RECORDED, Context, INPUT_PATHS, ON_SPEAK_DEVICE, POST_CHECKPOINT_SCHEMA,
+    Settings,
 )
 from ts_transformer.campaign.round_speak import (
-    Elsewhere, batch_kinds, batch_record_path, done_batches, elsewhere_records, gpu_used, launch_of, require_stage,
-    speak_batch, spoken_batch,
+    Elsewhere, batch_kinds, batch_record_path, clear_rollouts, done_batches, elsewhere_records, gpu_used, launch_of,
+    require_stage, speak_batch, spoken_batch,
 )
-from ts_transformer.campaign.window_result import WindowResult, turns_readout
+from ts_transformer.campaign.taught_pass import taught_pass
+from ts_transformer.campaign.window_result import WindowResult, shortfall_readout, turns_readout
 from io_utils import file_sha256, utc_now, write_json_atomic
-from traffic_windows.kind_names import COMPRESSED
+from traffic_windows.kind_names import COMPRESSED, INSERTED, INSERTED_SUFFIX, LEADER_MOVED, MOVED_START, REAL
+from traffic_windows.kinds import compressed_by, inserted, leader_moved, moved_start
+from traffic_windows.recorded import StartMove
 from traffic_windows.scene import Window
-from ts_transformer.post.traffic_attention import TrafficConfig, add_traffic_attention, parameter_groups
+from ts_transformer.post.branches import EasyWindows
+from ts_transformer.post.traffic_attention import TrafficConfig, add_traffic_attention, load_prior, parameter_groups
 from ts_transformer.prior.checkpoint import validation_claim
 from ts_transformer.prior.model import Prior
-from vocabulary.masks.procedure import PROCEDURE_MASKS, opens_under_today
+from ts_transformer.prior.train import decay_groups
+from vocabulary.masks.contracts import held_by_checkpoint, settings_record
 from ts_transformer.repo_layout import git_state, repo_relative, this_checkout
 
 if TYPE_CHECKING:
@@ -100,19 +108,48 @@ class Stage:
     #: memory in one update of it (``(context, settings, directory, stage)``): `train_pass` and `pass_memory_of`,
     #: unless the stage names others (`STAGE_C`: its gradient clip)
     train: Callable[..., dict[str, Any]] = lambda *args, **kwargs: train_pass(*args, **kwargs)
-    pass_memory: Callable[..., dict[str, Any] | None] = lambda *args: pass_memory_of(*args)
+    pass_memory: Callable[..., dict[str, Any] | None] = lambda context, settings, directory, stage: pass_memory_of(
+        context, settings, directory, stage,
+        tied=(0.0, settings.waste_weight, settings.shortfall_weight, settings.shortfall_credit == ROWS),
+        easy=settings.easy)
     #: the devices of a campaign's selection readout (`READOUT_DEVICES`), which every read of it reads by
     #: (`selection_read`): stage C's, the speak device; stage D's, its setting
     readout_devices: Callable[[Settings], str] = lambda settings: ON_SPEAK_DEVICE
 
 
 def _stage_c_draw(context: Context, settings: Settings, round_: int) -> tuple[list[Window], dict[str, Any]]:
-    return draw_round(context, settings.per_kind, np.random.default_rng([settings.seed, round_]))
+    """Stage C's draw of round ``round_``: `draw_round`, or with a hard list `draw_with_hard`."""
+    rng = np.random.default_rng([settings.seed, round_])
+    if settings.hard_list is None:
+        return draw_round(context, settings.per_kind, rng)
+    return draw_with_hard(context, settings.per_kind, settings.hard_per_kind,
+                          hard_windows_of(settings.hard_list, formal=context.formal), rng)
+
+
+def _stage_c_train(model: Prior, context: Context, optimizer: torch.optim.Optimizer, directory: Path,
+                   settings: Settings, rng: np.random.Generator) -> dict[str, Any]:
+    """Stage C's step 4: the pass of the round (`train_pass`) and, with a ``teach_lr``, the taught pass after it
+    (`taught_pass`), its record under ``taught``."""
+    reference = kl_reference(context, settings)
+    passed = train_pass(
+        model, context, optimizer, directory, settings, rng, clip_norm=settings.clip_norm, epochs=settings.epochs,
+        dual_clip=settings.dual_clip, data_weight=settings.data_weight, kl_weight=settings.kl_weight,
+        data_term=settings.data_weight > 0 or settings.data_readout, waste_weight=settings.waste_weight,
+        shortfall_weight=settings.shortfall_weight, shortfall_rows=settings.shortfall_credit == ROWS,
+        start_recorded=settings.start_scores == START_RECORDED, distil_weight=settings.distil_weight,
+        distil_share=settings.distil_share if settings.distil_weight > 0 else None, kl_reference=reference,
+        kl_easy_weight=settings.kl_easy_weight, easy=settings.easy)
+    if settings.teach_lr == 0.0:
+        return passed
+    return {**passed, "taught": taught_pass(model, context.base if reference is None else reference, directory,
+                                            settings, rng)}
 
 
 def _stage_c_readout(model: Prior, context: Context, windows: Sequence[Window], settings: Settings,
-                     speakers: Speakers | None, *, stage: Stage, turns: dict[str, Any]) -> dict[str, Any]:
-    return selection_readout(model, context, windows, settings, speakers=speakers, stage=stage, turns=turns)
+                     speakers: Speakers | None, *, stage: Stage, turns: dict[str, Any],
+                     shortfall: dict[str, Any]) -> dict[str, Any]:
+    return selection_readout(model, context, windows, settings, speakers=speakers, stage=stage, turns=turns,
+                             shortfall=shortfall)
 
 
 #: Stage C's campaign (module docstring): its parts of a round, each read from this module when it is called (as the
@@ -123,13 +160,26 @@ STAGE_C = Stage(start_model=lambda context, settings: start_model(context, setti
                 draw=lambda context, settings, round_, campaign=None: _stage_c_draw(context, settings, round_),
                 speak=lambda *args, stage, launch: speak_round(*args, stage=stage, launch=launch),
                 selection=lambda context, settings, split: selection_windows(context, settings, split),
-                readout=lambda *args, stage, turns: _stage_c_readout(*args, stage=stage, turns=turns),
+                readout=lambda *args, stage, turns, shortfall: _stage_c_readout(*args, stage=stage, turns=turns,
+                                                                                  shortfall=shortfall),
                 record=lambda window: window_record(window),
                 speak_batch=lambda *args: speak_batch(*args), read_batch=lambda *args: read_batch(*args),
                 batches=lambda windows, settings: batches(windows, settings.batch_windows),
-                train=lambda model, context, optimizer, directory, settings, rng: train_pass(
-                    model, context, optimizer, directory, settings, rng, clip_norm=settings.clip_norm, epochs=settings.epochs,
-                    data_weight=settings.data_weight))
+                train=lambda *args: _stage_c_train(*args))
+
+
+def kl_reference(context: Context, settings: Settings) -> Prior | None:
+    """The model stage C's KL term pulls toward (`Settings.kl_reference`): None for `BASE` (the pass takes the base);
+    for `START`, the campaign's start model (`campaign_start`), frozen, in eval mode. Read again at each round's pass
+    (one checkpoint), so a resumed campaign pulls toward the same model. Built with the random generators forked: the
+    start's build seeds them (`traffic_model`), and the pass reads the round's own seed (`pass_seed`)."""
+    if settings.kl_reference == BASE:
+        return None
+    with torch.random.fork_rng(devices=[context.device] if context.device.type == "cuda" else []):
+        model = campaign_start(context, settings)[0].eval()
+    for parameter in model.parameters():
+        parameter.requires_grad_(False)
+    return model
 
 
 def speak_round(model: Prior, context: Context, windows: Sequence[Window], settings: Settings, round_: int,
@@ -190,8 +240,8 @@ def speak_round(model: Prior, context: Context, windows: Sequence[Window], setti
 
 
 def pass_memory_of(context: Context, settings: Settings, directory: Path, stage: Stage = STAGE_C, *,
-                   windows_per_piece: int = 1, piece_gib: float | None = None, data_term: bool = True
-                   ) -> dict[str, Any] | None:
+                   windows_per_piece: int = 1, piece_gib: float | None = None, data_term: bool = True,
+                   tied: tuple[float, float, float, bool], easy: EasyWindows | None = None) -> dict[str, Any] | None:
     """This process's GPU memory in one update of the pass (`memory_measure.pass_memory`: forward and backward on the
     `Settings.update_groups` longest groups written in ``directory`` with the data term's instruction sequences, and on
     one group — the longest, the widest and the densest alone: an update runs in memory pieces of one group each, so
@@ -202,14 +252,17 @@ def pass_memory_of(context: Context, settings: Settings, directory: Path, stage:
     bound); the optimizer's state (twice the parameters) is not in it. ``stage``: its model at the start (the stage's
     speakers measured the groups). ``windows_per_piece``, ``piece_gib``: the pass's (`update_pairs`); with
     ``piece_gib``, the pieces' memory fitted on the way (``piece_memory``, `memory_measure.piece_memory_fit`).
-    ``data_term`` False: without the data term (stage D's pass)."""
+    ``data_term`` False: without the data term (stage D's pass). ``tied``: the pass's weights of a group whose rewards
+    are all the same (reversals, waste, shortfall), each 0 where the stage has none, and stage C's the shortfall row by
+    row (D325): `post.branches.samples`' arguments after the scale. ``easy``: stage C's `Settings.easy`."""
     if context.device.type != "cuda":
         return None
 
     device = context.device
     model, optimizer = stage.start_model(context, settings)
     measured = pass_memory(model, context, directory, settings, sorted({1, settings.update_groups}),
-                           windows_per_piece=windows_per_piece, piece_gib=piece_gib, data_term=data_term)
+                           windows_per_piece=windows_per_piece, piece_gib=piece_gib, data_term=data_term, tied=tied,
+                           easy=easy)
     update = measured["updates"][str(settings.update_groups)]
     if update == "fewer groups held":
         raise SystemExit(f"the pass's memory is not measured (O15): the measured batch wrote "
@@ -227,18 +280,22 @@ def pass_memory_of(context: Context, settings: Settings, directory: Path, stage:
 
 def selection_readout(model: Prior, context: Context, windows: Sequence[Window], settings: Settings,
                       split: str = "select", speakers: Speakers | None = None, *, stage: Stage = STAGE_C,
-                      turns: dict[str, Any] | None = None) -> dict[str, Any]:
+                      turns: dict[str, Any] | None = None, shortfall: dict[str, Any] | None = None) -> dict[str, Any]:
     """Step 5 of a round: one run of each select window, its ends by airport (module docstring); the same readout of
     ``split``'s windows (`campaign_validation`: the val days). Its batches are read here (``stage``'s `Stage.read_batch`,
     stage C's `read_batch`), or by ``speakers`` (the same ends, summed here in batch order; one process is the reference
     mode; refused unless they run ``stage``). ``turns``, when given, gets the turns of the same ends (`turns_readout`:
     how often heading and bank turn back), apart from the readout, so that the readouts of earlier rounds stay
-    comparable."""
+    comparable; ``shortfall``, when given, their margin shortfalls likewise (`shortfall_readout`)."""
     places, read = selection_read(model, context, windows, settings, speakers, stage=stage, split=split)
     if turns is not None:
         turns.update(turns_readout((windows[p].scene.geometry.code, end)
                                    for batch, ends in zip(places, read, strict=True)
                                    for p, end in zip(batch, ends, strict=True)))
+    if shortfall is not None:
+        shortfall.update(shortfall_readout((windows[p].scene.geometry.code, end)
+                                           for batch, ends in zip(places, read, strict=True)
+                                           for p, end in zip(batch, ends, strict=True)))
     return counted_ends(windows, places, read)
 
 
@@ -251,11 +308,38 @@ def window_record(window: Window) -> dict[str, Any]:
     return {**record, "compression": window.compression} if window.kind == COMPRESSED else record
 
 
+def window_of_record(record: Mapping[str, Any], real: Window) -> Window:
+    """The window of ``record`` (`window_record`'s, as a round's ``round.json`` lists its windows) built from ``real``,
+    the real window of its commanded flight, by its kind's builder (`traffic_windows.kinds`: the flight inserted, the
+    leader moved, the start moved, the scene compressed) with the record's values: the window the round drew, without
+    the round's draw. Refused by name unless ``real`` is a real window of the record's flight and start, and unless
+    `window_record` gives the record back."""
+    if real.kind != REAL or (real.commanded.key, real.row0_s) != (record["flight"], record["row0_s"]):
+        raise ValueError(f"{real.commanded.key} at {real.row0_s:g} s ({real.kind}) is not the real window of {record}")
+    kind = record["kind"]
+    if kind == REAL:
+        window = real
+    elif kind in (INSERTED, LEADER_MOVED):
+        (key, shift_s), = record["moved"]
+        window = (inserted(real, key.removesuffix(INSERTED_SUFFIX), shift_s) if kind == INSERTED
+                  else leader_moved(real, key, shift_s))
+    elif kind == MOVED_START:
+        window = moved_start(real, StartMove(**record["start_move"]))
+    elif kind == COMPRESSED:
+        window = compressed_by(real, record["compression"])
+    else:
+        raise ValueError(f"a window record's kind is one of {(REAL, INSERTED, LEADER_MOVED, MOVED_START, COMPRESSED)}, "
+                         f"not {kind!r}")
+    if window_record(window) != dict(record):
+        raise ValueError(f"the window built from {record} records as {window_record(window)}")
+    return window
+
+
 def identity(context: Context, settings: Settings, out: Path, rounds: int) -> dict[str, Any]:
     """A post-trained checkpoint's identity after ``rounds`` rounds: its format, the base model's identity, the
-    procedure masks it draws under, the shape of Traffic Attention, the seed and the count of its rounds (each round's
+    mask contract it draws under, the shape of Traffic Attention, the seed and the count of its rounds (each round's
     windows are in its ``round.json``)."""
-    return {"schema": POST_CHECKPOINT_SCHEMA, "base": context.base_identity, "procedure_masks": PROCEDURE_MASKS,
+    return {"schema": POST_CHECKPOINT_SCHEMA, "base": context.base_identity, "mask_contract": settings.mask_contract,
             "traffic": TrafficConfig(settings.traffic_hidden, settings.traffic_heads).to_dict(), "seed": settings.seed,
             "rounds": rounds}
 
@@ -298,13 +382,6 @@ def start_here(inputs: Mapping[str, Any]) -> dict[str, Any]:
                                    "start": {**start, "campaign": repo_relative(this_checkout(start["campaign"]))}}}
 
 
-#: The settings added after campaigns were recorded. Each has a default that does what the code did before the
-#: setting existed: a record without the setting reads as its default, and no record is edited.
-SETTINGS_ADDED = ("clip_norm", "epochs", "segment_only", "branch_every_s", "value_lr", "value_warmup",
-                  "advantage_centering", "value_epochs", "front_attention", "cpu_batches", "cpu_period", "gpu_squares",
-                  "group_weight", "data_weight", "procedure_rules", "speed_mask")
-
-
 #: The settings a resume may change: the rounds (`RESUME_MAY_CHANGE`; see `open_campaign`) and the rule of the batches
 #: drawn on the CPU (a speed choice: each batch's record holds its device).
 RULE = ("cpu_batches", "cpu_period", "gpu_squares")
@@ -333,8 +410,8 @@ def open_campaign(out: Path, inputs: dict[str, Any], git: dict[str, Any], checks
                   schema: str = CAMPAIGN_SCHEMA, reader: str = CLAIM_READER,
                   settings_type: Callable[..., Any] = Settings, restart_round: bool = False) -> dict[str, Any]:
     """``campaign.json``: a new campaign's, or a resume's. A resume is refused unless its inputs are the record's — the
-    recorded paths as this checkout reads them (`inputs_here`), the recorded settings as ``settings_type`` reads them (a
-    setting added after the record takes its default, `SETTINGS_ADDED`), the settings a resume may change left out
+    recorded paths as this checkout reads them (`inputs_here`), the recorded settings as ``settings_type`` reads them (every
+    field from the record, `record_fields.require_fields`), the settings a resume may change left out
     (`RESUME_MAY_CHANGE`) — and its rounds at least the record's, or exactly the rounds done (the campaign then ends
     there, a round left half done kept as it is); more rounds raise the record's count, its paths kept as recorded, and
     are refused once the campaign's val read is claimed (`campaign_validation`), spent or not; a changed rule of the CPU's
@@ -350,6 +427,7 @@ def open_campaign(out: Path, inputs: dict[str, Any], git: dict[str, Any], checks
         if record["schema"] != schema:
             raise SystemExit(f"{out}: a {record['schema']} campaign, not {schema}")
         recorded, asked = inputs_here(record["inputs"]), inputs_here(inputs)
+        require_fields(init_fields(settings_type), settings_record(recorded["settings"]), f"{path}: the settings")
         recorded = start_here({**recorded, "settings": asdict(settings_type(**recorded["settings"]))})
         asked = start_here(asked)
         if but_resumable(recorded) != but_resumable(asked):
@@ -408,8 +486,8 @@ def traffic_model(context: Context, seed: int, traffic: TrafficConfig) -> Prior:
 def start_model(context: Context, settings: Settings) -> tuple[Prior, torch.optim.Optimizer]:
     """The model at the start (`traffic_model` of the campaign's seed and traffic shape) and its optimizer."""
     model = traffic_model(context, settings.seed, TrafficConfig(settings.traffic_hidden, settings.traffic_heads))
-    return model, torch.optim.AdamW(parameter_groups(model, settings.prior_lr, settings.traffic_lr),
-                                    weight_decay=settings.weight_decay)
+    return model, torch.optim.AdamW(decay_groups(model, parameter_groups(model, settings.prior_lr, settings.traffic_lr),
+                                                 settings.decay_scope), weight_decay=settings.weight_decay)
 
 
 def round_done(campaign: Path, round_: int) -> bool:
@@ -449,35 +527,51 @@ def round_start(context: Context, start: Mapping[str, Any], seed: int) -> tuple[
     """Round ``start["round"]`` of the campaign ``start["campaign"]`` opened as a start, in eval mode, with its
     identity — refused by name unless the checkpoint's
     bytes are the recorded ones, the source's rules hold (`source_campaign`: a formal campaign, ``context.formal``,
-    from a formal one), its identity is of this base, under today's procedure masks, with its campaign's traffic shape,
+    from a formal one), its identity is of this base, under its campaign's mask contract, with its campaign's traffic shape,
     after that round, and the new campaign's ``seed`` is not its source's (so that its rounds draw new windows). Stage C's
     start of a campaign (`campaign_start`) and stage D's start call it."""
+    state, held, source = _start_state(context, start, seed, traffic=True)
+    model, _ = start_model(context, source)
+    model.load_state_dict(state["model"])
+    return model.eval(), held
+
+
+def _start_state(context: Context, start: Mapping[str, Any], seed: int, *, traffic: bool
+                 ) -> tuple[dict[str, Any], dict[str, Any], Settings]:
+    """The checkpoint a start names (its state), its identity and its campaign's settings, refused by name as
+    `round_start` says; ``traffic`` False: the traffic shape and features are not compared (the start's prior alone is
+    taken, `Settings.start_traffic` `NEW`)."""
     path = start_checkpoint(start)
     if file_sha256(path) != start["checkpoint_sha256"]:
         raise ValueError(f"{path}: not the checkpoint the campaign started from (its sha256 is not the recorded one)")
     source = settings_of(source_campaign(this_checkout(start["campaign"]), start["round"], formal=context.formal))
     state = torch.load(path, weights_only=False, map_location=context.device)
     held = held_identity(state["identity"])
-    expected = {"schema": POST_CHECKPOINT_SCHEMA, "base": context.base_identity,
-                "traffic": TrafficConfig(source.traffic_hidden, source.traffic_heads).to_dict()}
-    if ({k: held[k] for k in expected} != expected or not opens_under_today(held["procedure_masks"])
+    expected = {"schema": POST_CHECKPOINT_SCHEMA, "base": context.base_identity}
+    if traffic:
+        expected["traffic"] = TrafficConfig(source.traffic_hidden, source.traffic_heads).to_dict()
+    if ({k: held[k] for k in expected} != expected or not held_by_checkpoint(held, source.masks)
             or held["rounds"] != start["round"] + 1):
         raise ValueError(f"{path}: a checkpoint of another base, masks, traffic shape or round than the start's")
     if held["seed"] == seed:
         raise ValueError(f"{path}: its campaign's seed is {seed}; a campaign from a round takes another seed, so that its "
                          f"rounds draw new windows (D162)")
-    model, _ = start_model(context, source)
-    model.load_state_dict(state["model"])
-    return model.eval(), held
+    return state, held, source
 
 
 def campaign_start(context: Context, settings: Settings) -> tuple[Prior, torch.optim.Optimizer]:
     """The model a campaign starts from and a new optimizer: the base model with zero-output Traffic Attention modules
     (``settings.start`` None), or the weights of a round of another campaign (``settings.start``, `round_start`), also
-    refused by name unless its traffic shape is this campaign's. The optimizer starts afresh, and the KL term pulls
-    toward the base model either way."""
+    refused by name unless its traffic shape is this campaign's; with ``settings.start_traffic`` `NEW`, that round's
+    prior alone, with the new zero-output modules of the campaign's seed (`traffic_attention.load_prior`), so that the
+    start speaks as the round's prior with no traffic. The optimizer starts afresh, and the KL term pulls toward the base,
+    or with `Settings.kl_reference` `START` toward this start (`kl_reference`)."""
     model, optimizer = start_model(context, settings)
     if settings.start is None:
+        return model, optimizer
+    if settings.start_traffic == NEW:
+        state, _, _ = _start_state(context, settings.start, settings.seed, traffic=False)
+        load_prior(model, state["model"])          # in place: the optimizer holds these parameters, with no state yet
         return model, optimizer
     source, held = round_start(context, settings.start, settings.seed)
     if held["traffic"] != TrafficConfig(settings.traffic_hidden, settings.traffic_heads).to_dict():
@@ -488,14 +582,17 @@ def campaign_start(context: Context, settings: Settings) -> tuple[Prior, torch.o
 
 
 def settings_of(record: Mapping[str, Any]) -> Settings:
-    """A campaign's settings as its ``campaign.json`` records them."""
-    return Settings(**record["inputs"]["settings"])
+    """A campaign's settings as its ``campaign.json`` records them, every field from the record
+    (`record_fields.require_fields`)."""
+    settings = settings_record(record["inputs"]["settings"])
+    require_fields(init_fields(Settings), settings, "a stage C campaign's settings")
+    return Settings(**settings)
 
 
 def round_model(context: Context, settings: Settings, out: Path, round_: int | None) -> Prior:
     """The model of campaign ``out`` after round ``round_`` (its checkpoint), or at its start (None: `campaign_start`),
-    in eval mode; a checkpoint is refused unless its identity is this campaign's on this base, under procedure masks
-    that open under today's (`opens_under_today`)."""
+    in eval mode; a checkpoint is refused unless its identity is this campaign's on this base, under its mask contract
+    (`contracts.held_by_checkpoint`)."""
     if round_ is None:
         return campaign_start(context, settings)[0].eval()
     model, _ = start_model(context, settings)
@@ -504,7 +601,7 @@ def round_model(context: Context, settings: Settings, out: Path, round_: int | N
     expected = {"schema": POST_CHECKPOINT_SCHEMA, "base": context.base_identity,
                 "traffic": TrafficConfig(settings.traffic_hidden, settings.traffic_heads).to_dict(),
                 "seed": settings.seed}
-    if ({k: held[k] for k in expected} != expected or not opens_under_today(held["procedure_masks"])
+    if ({k: held[k] for k in expected} != expected or not held_by_checkpoint(held, settings.masks)
             or held["rounds"] != round_ + 1):
         raise ValueError(f"{out}/round_{round_}: a checkpoint of another base, masks, traffic shape, seed or round")
     model.load_state_dict(state["model"])
@@ -543,6 +640,8 @@ def run_campaign(out: Path, settings: Settings, context: Context, speakers: Spea
     for round_ in range(first, settings.rounds):
         directory = out / f"round_{round_}"
         directory.mkdir(exist_ok=round_ == first)          # a round left half done keeps its done batches
+        if round_:
+            clear_rollouts(out / f"round_{round_ - 1}")    # the newest round's rollouts kept (`round_speak`)
         windows, drawn = stage.draw(context, settings, round_, out)
         context.splits["train"]["start"].release()        # a round's flights kept, not the campaign's
         if speakers is not None and context.device.type == "cuda":
@@ -556,7 +655,9 @@ def run_campaign(out: Path, settings: Settings, context: Context, speakers: Spea
         if speakers is not None and context.device.type == "cuda":
             torch.cuda.empty_cache()     # the memory of the pass, before the speakers read
         turns: dict[str, Any] = {}
-        readout = stage.readout(model, context, select, settings, speakers, stage=stage, turns=turns)
+        shortfall: dict[str, Any] = {}
+        readout = stage.readout(model, context, select, settings, speakers, stage=stage, turns=turns,
+                                shortfall=shortfall)
         written = sorted(directory.glob("groups_*.pt"))
         record = {
             "round": round_, "git": git_state(), "finished_utc": utc_now(), "draw": drawn,
@@ -567,7 +668,7 @@ def run_campaign(out: Path, settings: Settings, context: Context, speakers: Spea
             "cpu_workers": speakers.cpu_workers if speakers is not None else 0,       # information
             "windows": [stage.record(w) for w in windows], "speaking": spoken,
             "groups_bytes": sum(p.stat().st_size for p in written), "pass": passed, "selection_readout": readout,
-            "turns_readout": turns}
+            "turns_readout": turns, "shortfall_readout": shortfall}
         write_json_atomic(directory / "round.json", record)
         torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(),
                     "identity": stage.identity(context, settings, out, round_ + 1)}, directory / "checkpoint.pt")

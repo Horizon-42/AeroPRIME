@@ -1,6 +1,8 @@
 #include "autopilot/frame.hpp"
 
 #include <cmath>
+#include <stdexcept>
+#include <string>
 
 #include "autopilot/numeric.hpp"
 
@@ -21,7 +23,50 @@ Kin read_state(const State& state, const Chart& chart) {
     k.gamma_rad = gamma;
     k.ground_speed_mps = speed * std::cos(gamma);
     k.mass_kg = state[STATE_MASS];
+    k.heading_deg = k.track_deg;
+    k.ground_gamma_rad = gamma;
+    k.wind_east_mps = 0.0;
+    k.wind_north_mps = 0.0;
     return k;
+}
+
+Kin read_state_in_wind(const State& state, const Chart& chart, double wind_east_mps, double wind_north_mps) {
+    Kin k = read_state(state, chart);
+    const double speed = state[STATE_SPEED], gamma = state[STATE_GAMMA], psi = state[STATE_PSI];
+    const double air_e = speed * std::cos(gamma) * std::cos(psi) - wind_east_mps;
+    const double air_n = speed * std::cos(gamma) * std::sin(psi) - wind_north_mps;
+    const double up = speed * std::sin(gamma);
+    const double horizontal = std::sqrt(air_e * air_e + air_n * air_n);
+    k.speed_mps = std::sqrt(horizontal * horizontal + up * up);
+    k.gamma_rad = std::atan2(up, horizontal);
+    k.heading_deg = tremainder(90.0 - degrees(std::atan2(air_n, air_e)), 360.0);
+    k.wind_east_mps = wind_east_mps;
+    k.wind_north_mps = wind_north_mps;
+    return k;
+}
+
+std::array<double, 2> WindGrid::at(double utc_s, double height_m) const {
+    // The same reading as `wind.WindField.at`: the cell's corners, weights a (time) and b (height).
+    const double x = (utc_s - t0_utc_s) / dt_s, y = (height_m - h0_m) / dh_m;
+    const bool inside = x >= 0.0 && x <= static_cast<double>(times - 1) && y >= 0.0 &&
+                        y <= static_cast<double>(heights - 1);
+    if (!inside) throw std::domain_error("no wind known: t = " + std::to_string(utc_s) + " s, h = " +
+                                         std::to_string(height_m) + " m is outside the wind field");
+    const auto i = static_cast<std::int64_t>(tclamp(std::floor(x), 0.0, static_cast<double>(times - 2)));
+    const auto j = static_cast<std::int64_t>(tclamp(std::floor(y), 0.0, static_cast<double>(heights - 2)));
+    const double a = x - static_cast<double>(i), b = y - static_cast<double>(j);
+    std::array<double, 2> out{};
+    const std::vector<double>* fields[2] = {&east, &north};
+    for (int c = 0; c < 2; ++c) {
+        const std::vector<double>& f = *fields[c];
+        const double f00 = f[i * heights + j], f10 = f[(i + 1) * heights + j];
+        const double f01 = f[i * heights + j + 1], f11 = f[(i + 1) * heights + j + 1];
+        if (std::isnan(f00) || std::isnan(f10) || std::isnan(f01) || std::isnan(f11))
+            throw std::domain_error("no wind known: t = " + std::to_string(utc_s) + " s, h = " +
+                                    std::to_string(height_m) + " m has an unknown node");
+        out[c] = (1 - a) * (1 - b) * f00 + a * (1 - b) * f10 + (1 - a) * b * f01 + a * b * f11;
+    }
+    return out;
 }
 
 Relative relative(const Kin& kin, const Runway& runway) {

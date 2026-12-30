@@ -13,9 +13,9 @@ import pytest
 import torch
 
 import aeroviz_backend.autopilot_segment  # noqa: F401 — puts `ts_transformer` (under learning/) on the path
-from labeller import closed_loop
+from ts_transformer.autopilot import closed_loop
 from ts_transformer.autopilot.conformance import STATE_BOUND_M
-from judge.landing import flown_track
+from landing_judge import flown_track
 from vocabulary.words import COLUMNS, HEADING, UNCHANGED
 from labeller import training_files
 from ts_transformer.prior import training_files as prior_files
@@ -105,7 +105,7 @@ def request(world, **changes):
     sample = world["sample"]
     said = sample["flights"][0]["prior"][0]
     event = [e for e in said["events"] if e["column"] == HEADING][0]
-    return {"clientId": "page", "seq": 1, "airport": sample["airport"], "setId": FIXTURE_SET,
+    return {"clientId": "page", "seq": 1, "windOn": True, "airport": sample["airport"], "setId": FIXTURE_SET,
             "flightKey": sample["flights"][0]["flightKey"], "sentence": 0, "column": COLUMNS[HEADING],
             "row": event["row"], **changes}
 
@@ -123,7 +123,8 @@ def test_every_word_of_a_prior_sentence_flown_live_is_the_exported_flight(world)
         told, sentence = prior_segments.on_words(batch, 0, flown.set.sentences[0], grid, flown.words)
         last = {int(column): int(row) for row, column in zip(*np.nonzero(grid != UNCHANGED))}
         for row, column in zip(*np.nonzero(grid != UNCHANGED)):
-            result = fly_segment(told, inputs, 0, sentence, int(column), int(row), params, flown.words, lambda: False)
+            result = fly_segment(told, inputs, 0, sentence, int(column), int(row), params, flown.words, lambda: False,
+                                 wind_on=True)
             end = int(result.flown.done_cycle[0]) + 2
             live = flown_track(result.flown.states[0, :end].numpy(), world["geometry"])
             rows = min(len(reference), (end - 1) // every_cycles(flown, params) + 1)
@@ -150,7 +151,7 @@ def test_the_live_segment_is_refused_past_the_bound_or_at_another_outcome_or_end
     column = HEADING if (grid[:, HEADING] != UNCHANGED).any() else int(np.nonzero(grid != UNCHANGED)[1][0])
     row = int(np.flatnonzero(grid[:, column] != UNCHANGED)[-1])               # flown on to the judge's outcome
     result = fly_segment(told, flown.set.inputs, 0, sentence, column, row, test_start._params(), flown.words,
-                         lambda: False)
+                         lambda: False, wind_on=True)
     assert result.verdict is not None
     step = flown.words.spec.step_s
 

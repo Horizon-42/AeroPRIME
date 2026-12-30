@@ -23,8 +23,8 @@ from vocabulary.words import COLUMNS, UNCHANGED
 from ts_transformer.prior.batch import collate
 from ts_transformer.prior.model import Prior, PriorConfig
 from vocabulary.masks.procedure import Final
-from ts_transformer.tests.support import MISSED_M
-from ts_transformer.prior.speaker import ABSENT, MOST_GO_AROUNDS, OBSERVED, SAID
+from ts_transformer.tests.support import MISSED_M, holding_altitude, same_flight
+from ts_transformer.prior.speaker import ABSENT, MOST_GO_AROUNDS, NUMBERS_PER_ROW, OBSERVED, SAID
 from ts_transformer.prior.train import masked_log_probability
 from ts_transformer.tests import test_start
 
@@ -48,7 +48,8 @@ def _setup(tmp_path, monkeypatch):
     finals = {geometry.code: tuple(Final(geometry, k, 9_000.0, fas_course_geometry(c.length_m), (), MISSED_M)
                                    for k, c in enumerate(geometry.candidates))}
     torch.manual_seed(0)
-    model = Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4, feedforward=64)).eval()
+    model = holding_altitude(Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4,
+                                                          feedforward=64))).eval()
     inputs, limit = one.executor.inputs, float(one.executor.time_limit_s[0])
 
     def speaking(join_ticks, keys=KEYS[:4]):
@@ -56,7 +57,7 @@ def _setup(tmp_path, monkeypatch):
         many = FlightInputs(**{f.name: getattr(inputs, f.name).expand(count, *getattr(inputs, f.name).shape[1:]).clone()
                                for f in fields(FlightInputs)})
         joined = {} if join_ticks is None else {"join_ticks": join_ticks}
-        loop = Loop(many, [geometry] * count, [test_start.A320_SPEEDS] * count, ["A320"] * count, [limit] * count,
+        loop = Loop(many, [geometry] * count, ["A320"] * count, [limit] * count,
                     test_start._params(), words, interval_s=INTERVAL_S, most_go_arounds=MOST_GO_AROUNDS, device=CPU,
                     **joined)
         flights = {b: {**record, "dataset_id": f"{geometry.code}:{key}"} for b, key in enumerate(keys)}
@@ -80,7 +81,7 @@ def _fly(loop: SpeakingLoop, sources, *, steps: int | None = None, caller=None) 
     k = 0
     while loop.alive.any() and (steps is None or k < steps):
         roles = loop.roles()
-        numbers = np.stack([s.random(len(COLUMNS)) if r == SAID else np.zeros(len(COLUMNS))
+        numbers = np.stack([s.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
                             for s, r in zip(sources, roles)])
         loop.step(numbers, None if caller is None else caller(loop))
         k += 1
@@ -94,7 +95,7 @@ def _fly_plain(loop: SpeakingLoop, sources, *, steps: int | None = None) -> Spea
         loop.observe()
     k = 0
     while loop.alive.any() and (steps is None or k < steps):
-        loop.step(np.stack([s.random(len(COLUMNS)) for s in sources]))
+        loop.step(np.stack([s.random(NUMBERS_PER_ROW) for s in sources]))
         k += 1
     return loop
 
@@ -155,16 +156,15 @@ def test_every_join_tick_zero_says_and_flies_what_the_loop_says_without_join_tic
 def test_a_flight_that_joins_at_its_tick_says_and_flies_what_it_says_alone(tmp_path, monkeypatch):
     """D150: flights that join one loop at their own ticks — before, inside and after another's observed rows — each say,
     with their own numbers, the words they say alone, with the same drawn probabilities and records (to the float
-    tolerance of post-training §6.4), and fly the states they fly alone within STATE_BOUND_M, to the same outcome."""
+    tolerance of post-training §6.4), and the positions and states they say and fly alone (`support.same_flight`: the
+    positions move with the batch within the float tolerance), to the same outcome."""
     speaking, _, _ = _setup(tmp_path, monkeypatch)
     together = _fly(speaking(JOIN_TICKS), _sources(KEYS[:4]))
     drawn = np.stack(together.speaker.drawn_probability, axis=1)       # [B, rows of the batch]
     said_rows = np.stack(together.speaker.said_rows, axis=1)
     for b, key in enumerate(KEYS[:4]):
         alone = _fly(speaking(None, (key,)), _sources((key,)))
-        assert np.array_equal(together.said(b), alone.said(0))
-        assert together.states(b).shape == alone.states(0).shape
-        assert np.allclose(together.states(b), alone.states(0), rtol=0.0, atol=STATE_BOUND_M)
+        assert same_flight(together, alone, b, 0)
         assert together.generated([b])[0].outcome == alone.generated()[0].outcome
         # its rows said to its end (the speaker says a done flight's rows on while the batch is said: not its sentence's)
         its_drawn = np.stack(alone.speaker.drawn_probability, axis=1)[0]
@@ -176,7 +176,8 @@ def test_a_flight_that_joins_at_its_tick_says_and_flies_what_it_says_alone(tmp_p
             assert np.array_equal(a, c)
         (sentence,), (single,) = together.sentences("train")[b: b + 1], alone.sentences("train")
         assert sentence.rows == single.rows and np.array_equal(sentence.time_s, single.time_s)
-        np.testing.assert_allclose(sentence.own, single.own, rtol=0.0, atol=1e-6)
+        # the inputs of the states flown (within `FLOWN_TOLERANCE_M`): scaled, they move by far less than 1e-4
+        np.testing.assert_allclose(sentence.own, single.own, rtol=0.0, atol=1e-4)
 
 
 def test_an_absent_flight_is_never_encoded_heard_or_recorded(tmp_path, monkeypatch):
@@ -201,6 +202,23 @@ def test_an_absent_flight_is_never_encoded_heard_or_recorded(tmp_path, monkeypat
     assert loop.loop.steps == 12 - loop.start and np.array_equal(loop.loop.started(), JOIN_TICKS <= loop.loop.steps)
     said_rows = np.stack(loop.speaker.said_rows, axis=1)
     assert np.array_equal(said_rows.sum(axis=1), [len(loop.said(b)) for b in range(4)])
+
+
+def test_a_joined_flights_states_reach_the_present_tick_from_its_start(tmp_path, monkeypatch):
+    """A flight that joins a loop at its tick has its states to the loop's present tick from its first said tick on,
+    before that tick is judged (the release reads its position up to the judged time, `traffic_windows.judge.releases`):
+    after each step, a flight said at the next tick holds its own row's 2 s rows and the present one."""
+    speaking, _, _ = _setup(tmp_path, monkeypatch)
+    loop = speaking(JOIN_TICKS)
+    sources = _sources(KEYS[:4])
+    checked = 0
+    for _ in range(12):
+        _fly(loop, sources, steps=1)
+        own = loop.own_row()
+        for b in np.flatnonzero((own >= loop.start + loop.given) & loop.alive):
+            assert len(loop.states(b)) == own[b] * loop.every + 1
+            checked += 1
+    assert checked
 
 
 def test_a_copy_of_a_loop_with_join_ticks_says_what_its_original_says(tmp_path, monkeypatch):
@@ -234,7 +252,7 @@ def test_a_row_of_several_roles_is_refused_out_of_order_or_unlike_its_rows(tmp_p
     speaker = loop.speaker
     at, before, known = loop._at(loop.current, loop.before)
     tensors, position = loop.rows_of(loop.t, at, before, known, speaker.heard)
-    numbers = np.zeros((4, len(COLUMNS)))
+    numbers = np.zeros((4, NUMBERS_PER_ROW))
     count = len(speaker.permitted_rows)
     for roles, match in (([SAID, SAID, OBSERVED], "a role"), ([OBSERVED, SAID, OBSERVED, ABSENT], "absent, then observed"),
                          ([SAID, SAID, OBSERVED, OBSERVED], "present for each aircraft not absent")):
@@ -297,14 +315,14 @@ def test_a_row_refused_at_a_flights_first_predicted_step_leaves_the_loop_as_it_w
         if refuse:
             step = loop.loop.step
 
-            def refusing(words_row):
+            def refusing(words_row, positions):
                 loop.loop.step = step
                 raise RowRefused("flight 1: a stand-in's refusal", "stand-in")
 
             loop.loop.step = refusing
             before = state(loop)
             with pytest.raises(RowRefused, match="stand-in"):
-                loop.step(np.full((4, len(COLUMNS)), 0.5))
+                loop.step(np.full((4, NUMBERS_PER_ROW), 0.5))
             after = state(loop)
             assert after[:6] == before[:6] and np.array_equal(after[6], before[6])
         return _fly(loop, sources)
@@ -336,9 +354,9 @@ def test_loops_flown_together_move_each_parts_rows_and_pad_a_copys_narrower_rows
     def row(b, k, value):                                     # one tick's inputs of b aircraft and k candidates
         return RowTensors(np.full((b, 1), value), np.zeros((b, 1, 4)), np.full((b, 1, k, 7), value),
                           np.ones((b, k), bool), np.zeros((b, 1), np.int64), np.zeros((b, 1), bool),
-                          np.zeros((b, 1, 2)), np.zeros((b, 1, 3), np.int64), np.zeros((b, 1, 5)),
-                          np.ones((b, 1), bool), np.zeros((b, 1), bool), np.ones((b, 1), bool),
-                          np.zeros((b, 1, 5), np.int64))
+                          np.zeros((b, 1, 2)), np.zeros((b, 1, 2), np.int64), np.zeros((b, 1, 4)),
+                          np.zeros((b, 1, 3)), np.ones((b, 1), bool), np.zeros((b, 1), bool), np.ones((b, 1), bool),
+                          np.zeros((b, 1, 4), np.int64), np.full((b, 1, 3), np.nan))
 
     copy = SimpleNamespace(_inputs=[row(1, 3, 1.0), row(1, 2, 2.0)])                  # narrower after it was copied
     later = SimpleNamespace(_inputs=[row(1, 3, 5.0 + t) for t in range(4)])
@@ -373,5 +391,4 @@ def test_a_loop_whose_said_flights_left_keeps_a_row_of_records_each_tick_and_goe
     assert len(joint.speaker.said_rows) == joint.t - joint.start
     again = _fly(Loops.together([(joint, [0, 1])], CPU, None), sources)       # a window goes whole, its left flight too
     alone = _fly(speaking(None, keys[1:]), _sources(keys[1:]))
-    assert np.array_equal(again.said(1), alone.said(0))
-    assert np.allclose(again.states(1), alone.states(0), rtol=0.0, atol=STATE_BOUND_M)
+    assert same_flight(again, alone, 1, 0)

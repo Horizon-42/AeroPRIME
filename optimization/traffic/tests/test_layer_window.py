@@ -9,12 +9,13 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from aerodynamic_model.coordinate_frames import AirportENUFrame, AirportReference
-from flight_scenarios.identity import flight_key
+from trajectory_data_process.identity import flight_key
 from flight_scenarios.runway_target import airport_reference_point, find_threshold
 from flight_scenarios.scenario import NoAircraftDynamics
-from traffic import layer_window
-from traffic.block import replay_as_traffic
+from traffic_scene.judge_rules import IFR_ARRIVALS, IFR_DEPARTURES_V1
+from optimization.traffic import check, layer_window
+from optimization.traffic.tests import airport
+from optimization.traffic.block import replay_as_traffic
 from trajectory_data_process.harvest.utc import iso_utc_ms
 from traffic_windows.motion import turned_about_reference
 from traffic_windows.recorded import Recorded, StartMove
@@ -27,11 +28,10 @@ OBSERVATION_S = 16.0
 
 
 def _geometry():
-    """KRDU's airport frame and two candidate ends (05L first): what the module reads of an `AirportGeometry`."""
+    """KRDU's airport frame and two candidate ends (05L first; synthetic thresholds at the reference point)."""
     ref = airport_reference_point("KRDU")
-    frame = AirportENUFrame.for_airport(AirportReference("KRDU", ref["lat"], ref["lon"], ref["elevation_m"]))
-    return SimpleNamespace(code="KRDU", frame=frame,
-                           candidates=(SimpleNamespace(ident="05L"), SimpleNamespace(ident="23R")))
+    return airport.airport(ref["lat"], ref["lon"], {"05L": (ref["lat"], ref["lon"], 50.0),
+                                                    "23R": (ref["lat"], ref["lon"], 230.0)}, "KRDU")
 
 
 def _landing(name: str) -> str:
@@ -63,7 +63,7 @@ def _recorded(name: str, rows: int = 300) -> Recorded:
 def _window(kind="real", start_move=StartMove()):
     """Anchor A with B joining and C taken over (`ROW0_S`); window B: A alone."""
     a, b, c, d, e = (_recorded(name) for name in "ABCDE")
-    scene = Scene(_geometry(), "test", [a, b, c, d, e], STEP)
+    scene = Scene(_geometry(), "test", [a, b, c, d, e], STEP, IFR_ARRIVALS)
     joined = () if kind == "B" else (Joined(b, 1), Joined(c, 2))
     return Window(kind, a, 0, scene, start_move=start_move, joined=joined, span_s=300.0)
 
@@ -166,10 +166,10 @@ def test_a_replay_keeps_the_aircrafts_record_before_its_start():
 
 def test_a_flown_window_is_named_as_every_optimizer_record_and_a_moved_copy_by_its_moved_landing():
     """The records of a layer window are named by `flight_key` (`scenario_batch.scenario_filename`) and give a summary
-    row (`evaluation_export.summary_row`, which needs the callsign and icao24); a copy the window moves in time keeps
+    row (`record_files.summary_row`, which needs the callsign and icao24); a copy the window moves in time keeps
     the callsign and lands later, a name of its own."""
-    from evaluation_export import summary_row
-    from scenario_batch import scenario_filename
+    from judge.record_files import summary_row
+    from optimization.scenario_batch import scenario_filename
 
     window = _window()
     scenario = _fly(window).scenarios[0]
@@ -229,7 +229,7 @@ def test_a_pinned_runway_is_flown_to_and_names_the_aircraft_and_its_record():
         layer_window.optimizer_window(window, _signals(), targets, step_s=STEP, horizon_s=2_000.0, runways={b: "32"})
 
 
-def test_a_window_crosses_a_process_as_json_unchanged():
+def test_a_window_crosses_a_process_as_json_unchanged(monkeypatch):
     """The Solve view's worker hands the job a window as JSON (`OptimizerWindow.to_json`): read back, every scenario,
     every flight's samples, R and G, the targets and the scene keys are the same values."""
     import json
@@ -242,12 +242,16 @@ def test_a_window_crosses_a_process_as_json_unchanged():
     said[:20] = 1
     d = replace(d, go_around=go, runway_said=said)
     flights = [d if f.key == d.key else f for f in window.scene.flights]
-    window = replace(window, scene=Scene(window.scene.geometry, "test", flights, STEP))
+    window = replace(window, scene=Scene(window.scene.geometry, "test", flights, STEP, IFR_DEPARTURES_V1))
     flown = _fly(window)
     back = layer_window.OptimizerWindow.from_json(json.loads(json.dumps(flown.to_json())))
     assert back.record == flown.record and back.scene_keys == flown.scene_keys
     assert [s.to_dict() for s in back.scenarios] == [s.to_dict() for s in flown.scenarios]
     assert back.traffic.airport == flown.traffic.airport and back.traffic.runway_targets == flown.traffic.runway_targets
+    # the scene's judge contract, by name, to the check's window (judge_rules.md §3)
+    assert back.traffic.judge == flown.traffic.judge == "ifr-departures-v1"
+    monkeypatch.setattr(check, "_airport_finals", lambda geometry, root: ())      # no procedure data read here
+    assert check.make_window(back.scenarios[0], back.traffic, procedure_root="root", horizon_s=600.0).judge is IFR_DEPARTURES_V1
     for mine, theirs in zip(flown.traffic.flights, back.traffic.flights, strict=True):
         assert (theirs.flight_key, theirs.runway, theirs.typecode, theirs.runway_in_force) == (
             mine.flight_key, mine.runway, mine.typecode, mine.runway_in_force)
@@ -283,3 +287,38 @@ def test_a_recorded_flight_moved_by_an_entry_shift_has_a_name_of_its_own_that_ma
     assert names[0] == flight_key({"id": "D", "runway": "05L", "icao24": "abc123",
                                    "landing_time_utc": iso_utc_ms(ROW0_S["D"] + 608.0).replace(".000Z", "Z")}, 0)
     assert flown.traffic.flight(names[0]).start_utc_s == ROW0_S["D"] + 8.0
+
+
+def test_a_departure_of_the_scene_is_traffic_named_by_its_recorded_key_with_its_runway_and_no_landing():
+    """Design recorded_traffic_kinds.md S7: a scene of level ``departures`` holds a departure track
+    (`traffic_windows.recorded.traffic_track`); the optimizer's window carries it as a recorded flight of its kind, named
+    by the scene key's flight part, no landed runway, R none, its departure runway; no signals are read for it."""
+    window = _window()
+    rows = 50
+    t = 2.0 * np.arange(rows)
+    departure = Recorded(key="KRDU:DAL1_abc999_05L_D_x", airport="KRDU", runway_index=-1, category=None, typecode=None,
+                         start_s=T + 60.0, step_s=2.0, first_step_s=T + 60.0, landing_s=float("nan"),
+                         e_m=-15_000.0 + 70.0 * t, n_m=-15_000.0 + 0.0 * t, height_m=150.0 + 6.0 * t,
+                         go_around=np.zeros(rows, dtype=bool), runway_said=np.full(rows, -1, dtype=np.int16),
+                         kind="departure", departure_runway="05L", liftoff_s=T + 57.0)
+    window = replace(window, scene=Scene(window.scene.geometry, "test", [*window.scene.flights, departure], STEP, IFR_ARRIVALS))
+    flown = _fly(window)                        # `_signals` holds no entry for the departure: none is read
+    d = flown.traffic.flight("DAL1_abc999_05L_D_x")
+    assert (d.kind, d.runway, d.departure_runway, d.typecode) == ("departure", None, "05L", None)
+    assert d.runway_in_force == (None,) * rows and not d.go_around.any()
+    assert np.array_equal(d.t_utc_s, T + 60.0 + t)
+    e, n = window.scene.geometry.frame.horizontal_from_latlon(d.lat_deg, d.lon_deg)
+    assert np.allclose(e, departure.e_m, atol=1e-6) and np.allclose(n, departure.n_m, atol=1e-6)
+    assert flown.scene_keys["DAL1_abc999_05L_D_x"] == departure.key
+    assert all(f.arrival for f in flown.traffic.flights if f.flight_key != d.flight_key)
+
+
+def test_a_window_under_a_contract_holding_departures_before_lift_off_is_refused_by_name():
+    """`ifr-departures-v3` (the user 2026-11-24): the optimizer does not yet fly departures before their lift-off; such
+    a window is refused by name, never flown on the v2 scene."""
+    from traffic_scene.judge_rules import IFR_DEPARTURES_V3
+
+    a, b, c, d, e = (_recorded(name) for name in "ABCDE")
+    window = Window("real", a, 0, Scene(_geometry(), "test", [a, b, c, d, e], STEP, IFR_DEPARTURES_V3), span_s=300.0)
+    with pytest.raises(ValueError, match="before their lift-off yet"):
+        _fly(window)

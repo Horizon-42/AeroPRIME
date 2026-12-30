@@ -7,11 +7,9 @@ data-driven model consume. It carries the domain types from the modeling plane
 
 from __future__ import annotations
 
-import json
 import math
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
 from aerodynamic_model.common import GeodeticState
@@ -86,7 +84,7 @@ def aircraft_for_code(aircraft_id: str, *, provider: str = "auto") -> Aircraft:
 
 #: Why an airframe cannot be flown (`airframe_refusal`): its type is not identified, or no flight model flies it.
 #: `traffic_windows.commandable` (rule 3), `ts_transformer.autopilot.replay.group_of` and the observed baseline
-#: (`trajectory_data_process.harvest.observed.flyable_refusal`) read these names.
+#: (`observed_evaluation.observed.flyable_refusal`) read these names.
 NO_TYPE, NO_FLIGHT_MODEL = "no identified type", "no aircraft dynamics"
 
 
@@ -222,8 +220,7 @@ class FlightScenario:
             raise ValueError(
                 f"scenario {scenario.source.get('flight_key')!r} was built with performance index "
                 f"{built_with!r}, not today's {performance_index_identity()['sha256']!r}; its aircraft "
-                "would be re-resolved under different decisions — regenerate it with "
-                "./py -m flight_scenarios"
+                "would be re-resolved under different decisions — build it again (`build.build_scenario`)"
             )
         if (scenario.has_dynamics and scenario.target is not None
                 and scenario.source["target_source"] == "runway_threshold"):
@@ -233,19 +230,9 @@ class FlightScenario:
                     f"scenario {scenario.source.get('flight_key')!r}: its runway-threshold target "
                     f"flies {scenario.target.V:.3f} m/s, but {scenario.aircraft.code}'s published "
                     f"approach speed at {scenario.target.m:.0f} kg is {expected:.3f} m/s; the file "
-                    "was prepared under another approach-speed rule or table — regenerate it "
-                    "with ./py -m flight_scenarios"
+                    "was prepared under another approach-speed rule or table — build it again "
+                    "(`build.build_scenario`)"
                 )
         return scenario
 
 
-def save_scenarios(scenarios: list[FlightScenario], path: str | Path) -> None:
-    """Write a list of scenarios to one JSON file (a small dataset)."""
-    payload = [scenario.to_dict() for scenario in scenarios]
-    Path(path).write_text(json.dumps(payload, indent=2), encoding="utf-8")
-
-
-def load_scenarios(path: str | Path) -> list[FlightScenario]:
-    """Read a scenario JSON file back into :class:`FlightScenario` objects."""
-    payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    return [FlightScenario.from_dict(item) for item in payload]

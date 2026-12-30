@@ -6,9 +6,9 @@ the whole file as it was).
 
 from __future__ import annotations
 
-from ts_transformer.data.series import build_series
-from ts_transformer.data.series_settings import SeriesSettings
-from ts_transformer.data.synthetic import synthetic_arrivals
+from flight_series.series import build_series
+from flight_series.series_settings import SeriesSettings
+from ts_transformer.tests.support_synthetic import synthetic_arrivals
 
 AIRPORT, RUNWAY = "KRDU", "05L"
 

@@ -44,10 +44,10 @@ import torch
 from ts_transformer.campaign.training_sets import (
     STRATA, build_airport, candidate_hae_minus_msl_m, index_entry, sample_of,
 )
-from labeller import closed_loop
+from ts_transformer.autopilot import closed_loop
 from labeller import training_files as files
-from data_roots import PUBLISHED_AIRPORTS_ROOT
-from ts_transformer.repo_layout import REPO_ROOT, git_state, repo_relative
+from data_roots import PUBLISHED_AIRPORTS_ROOT, repo_path
+from ts_transformer.repo_layout import git_state, repo_relative
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -62,8 +62,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=1337)
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args(argv)
-    instructions = args.instructions if args.instructions.is_absolute() else REPO_ROOT / args.instructions
-    executor = args.executor if args.executor.is_absolute() else REPO_ROOT / args.executor
+    instructions = repo_path(args.instructions)
+    executor = repo_path(args.executor)
     git = git_state()
     if git["dirty"]:
         parser.error("the tree has uncommitted changes; a Training set is exported from a commit")

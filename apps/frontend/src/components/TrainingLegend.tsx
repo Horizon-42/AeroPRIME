@@ -13,7 +13,7 @@
 import { useState } from "react";
 import type { TrainingLayers } from "../context/AppContext";
 import type { TrainingFlight, TrainingVocabulary } from "../data/trainingSample";
-import { TRAINING_DEVIATION_EDGES_M, type TrainingDeviationStep } from "../data/trainingDeviation";
+import type { TrainingDeviationStep } from "../data/trainingDeviation";
 import {
   TRAINING_CANDIDATE_COLOR,
   TRAINING_DECISION_FAIL_COLOR,
@@ -27,6 +27,8 @@ import {
   type TrainingSentenceKind,
   TRAINING_OUTSIDE_COLOR,
   TRAINING_TRACE_COLOR,
+  TRAINING_DEVIATION_EDGES_M,
+  TRAINING_TRAFFIC_CLASS_COLOR,
   TRAINING_TRAFFIC_COLOR,
   TRAINING_TUBE_COLOR,
   TRAINING_WORD_COLOR,
@@ -34,12 +36,11 @@ import {
 import { SwatchIcon, type Swatch } from "./training/chartKit";
 import { roundKind, TRAINING_SENTENCE_KIND_TEXT } from "../data/trainingSentenceKind";
 import { GROUND_LINE_ALPHA } from "../scene/trainingEntities";
-import { PROCEDURE_FLOOR_COLOR, PROCEDURE_POINT_COLOR } from "../scene/trainingProcedure";
+import { PROCEDURE_FLOOR_ALPHA, PROCEDURE_FLOOR_COLOR, PROCEDURE_POINT_COLOR } from "../scene/trainingProcedure";
 import { trainingPriorOriginOf } from "../data/trainingPriorSample";
 import { useTrainingPriorLayers } from "../data/trainingPriorLayers";
-import { lossesOf, otherOf, silentFromS, trainingWindowOriginOf } from "../data/trainingWindowSample";
+import { lostWith, silentFromS, TRAINING_TRAFFIC_CLASSES, trafficClassOf, trainingWindowOriginOf } from "../data/trainingWindowSample";
 import { useTrainingWindowLayers } from "../data/trainingWindowLayers";
-import { TRAINING_WINDOW_ROLE_COLOR } from "../hooks/useTrainingWindowLayer";
 import NotesToggle, { NotesList } from "./training/NotesToggle";
 import { useTrainingCompare } from "../data/trainingCompare";
 
@@ -77,11 +78,13 @@ export default function TrainingLegend({ layers, vocabulary, flight, flown, flow
 
   // what a window set draws: the traffic's roles, the losses, the other commanded aircraft, a silence, a moved start
   const place = win === undefined ? -1 : win.window.rounds.indexOf(win.end);
-  const roles = new Set(win?.window.traffic.map((aircraft) => aircraft.role) ?? []);
+  const classes = new Set((win?.window.traffic ?? []).map(trafficClassOf));
+  // the recorded row names the arrivals when the window holds a departure
+  const departures = classes.has("departure");
   // a traffic aircraft is red when the aircraft on screen lost separation with it (not with another commanded aircraft)
-  const lostWith = win === undefined ? new Set<string>()
-    : new Set(lossesOf(win.end, win.aircraft.datasetId).map((loss) => otherOf(loss, win.aircraft.datasetId)));
-  const lostTraffic = win !== undefined && win.window.traffic.some((aircraft) => lostWith.has(aircraft.key));
+  const lost = win === undefined ? new Set<string>() : lostWith(win);
+  const lostTraffic = win !== undefined && win.window.traffic.some((aircraft) => lost.has(aircraft.key));
+  const losses = win !== undefined && windowLayers.loss && win.end.losses.length > 0;
   const others = win === undefined ? [] : win.window.commanded.filter((aircraft) => aircraft !== win.aircraft);
   const othersColour = win === undefined ? TRAINING_TRAFFIC_COLOR
     : TRAINING_SENTENCE_COLOR[roundKind(win.round, win.sample.model.start)];
@@ -99,15 +102,22 @@ export default function TrainingLegend({ layers, vocabulary, flight, flown, flow
       text: "flown aircraft (executor)",
       title: `the commanded aircraft where the executor flew it at the selected time — ${TRAINING_SENTENCE_KIND_TEXT[flown ?? "closedLoop"]}; ` +
         "drawn from the first predicted step on (before it only the observed aircraft)" },
-    ...(["recorded", "inserted", "moved"] as const).map((role): Row => ({
-      key: `traffic-${role}`, group: "Aircraft", swatch: { kind: "point", colour: TRAINING_WINDOW_ROLE_COLOR[role], ring: "#000000" },
-      shown: windowLayers.traffic && roles.has(role),
-      text: { recorded: "recorded traffic", inserted: "inserted traffic (window A)", moved: "moved traffic (window D)" }[role],
+    ...TRAINING_TRAFFIC_CLASSES.map((trafficClass): Row => ({
+      key: `traffic-${trafficClass}`, group: "Aircraft",
+      swatch: { kind: "point", colour: TRAINING_TRAFFIC_CLASS_COLOR[trafficClass], ring: "#000000" },
+      shown: windowLayers.traffic && classes.has(trafficClass),
+      text: {
+        recorded: departures ? "recorded arrival" : "recorded traffic", departure: "recorded departure",
+        inserted: "inserted traffic (window A)", moved: "moved traffic (window D)",
+      }[trafficClass],
       title: {
-        recorded: "surrounding traffic flying its recorded trajectory, not commanded: its position at the selected time and, thin, its trajectory over the window",
+        recorded: `${departures ? "an arrival" : "surrounding traffic"} flying its recorded trajectory, not commanded: its position ` +
+          "at the selected time and, thin, its trajectory over the window",
+        departure: "a departure flying its recorded trajectory from lift-off, not commanded: its position at the selected time " +
+          "and, thin, its trajectory over the window",
         inserted: "an aircraft window A inserted into the traffic (not commanded): its position and its trajectory",
         moved: "a recorded aircraft window D moved in time (not commanded): its position and its trajectory",
-      }[role],
+      }[trafficClass],
     })),
     { key: "trafficLost", group: "Aircraft", swatch: { kind: "point", colour: TRAINING_FAILURE_COLOR, ring: "#000000" },
       shown: windowLayers.traffic && lostTraffic, text: "traffic in a loss of separation",
@@ -120,7 +130,7 @@ export default function TrainingLegend({ layers, vocabulary, flight, flown, flow
     // ── trajectories ──
     { key: "track", group: "Trajectories", swatch: { kind: "line", colour: TRAINING_TRACE_COLOR }, shown: layers.observed,
       text: "observed trajectory", title: "the observed (ADS-B) trajectory in 3D and, dashed on the ground, its ground track" },
-    { key: "movedStart", group: "Trajectories", swatch: { kind: "line", colour: TRAINING_WINDOW_ROLE_COLOR.moved },
+    { key: "movedStart", group: "Trajectories", swatch: { kind: "line", colour: TRAINING_TRAFFIC_CLASS_COLOR.moved },
       shown: layers.observed && win !== undefined && win.aircraft.movedStart !== null, text: "moved start (window B)",
       title: "the observed trajectory up to the first predicted step, as window B moved the start (turned, raised or lowered, " +
         "faster or slower); the flown trajectory starts from it" },
@@ -148,22 +158,22 @@ export default function TrainingLegend({ layers, vocabulary, flight, flown, flow
         "on the instructions in force, drawn slate and dashed" },
     ...(autopilotColour === null ? [] : [{ key: "autopilot", group: "Trajectories" as Group, swatch: { kind: "line", colour: autopilotColour } as Swatch,
       shown: true, text: "live executor segment",
-      title: "the picked instruction's segment, flown live by the executor (dashed on the ground): blue, or red when the flight " +
-        "was flown on to an outcome other than a landing" }]),
+      title: "the picked instruction's segment, flown live by the executor (dashed on the ground): blue on the flown trajectory, " +
+        `red when any of it is more than ${TRAINING_DEVIATION_EDGES_M[0]} m off it, or it ended otherwise` }]),
 
     // ── events ──
     { key: "da", group: "Events", swatch: { kind: "symbol", symbol: "waypoint", colour: TRAINING_DECISION_PASS_COLOR }, shown: pathDrawn,
       text: "DA check",
       title: "where the flown trajectory reaches the decision altitude on the way to the threshold: green passed, red " +
         `(${TRAINING_DECISION_FAIL_COLOR}) failed; its distances to the glidepath and the course are in the label and the sentence bar's chip` },
-    { key: "flownEnd", group: "Events", swatch: { kind: "point", colour: flownColour, ring: "#000000" }, shown: pathDrawn,
-      text: "end of the flown trajectory", title: "where the flown trajectory ends, labelled with the judge's outcome" },
-    { key: "loss", group: "Events", swatch: { kind: "line", colour: TRAINING_FAILURE_COLOR },
-      shown: win !== undefined && windowLayers.loss && win.end.losses.length > 0, text: "loss of separation",
-      title: "the two aircraft at a loss of separation, joined by a red line (dashed when no commanded aircraft answers for " +
-        "it); the distance and the required minimum in the label" },
+    { key: "loss", group: "Events", swatch: { kind: "line", colour: TRAINING_FAILURE_COLOR, dash: "3 2" }, shown: losses,
+      text: "loss of separation",
+      title: "the two aircraft at a loss of separation, joined by a dashed red line (thinner and fainter when no commanded " +
+        "aircraft answers for it); the distance and the required minimum in the label" },
+    { key: "lossEnd", group: "Events", swatch: { kind: "symbol", symbol: "loss", colour: TRAINING_FAILURE_COLOR }, shown: losses,
+      text: "aircraft at the loss", title: "where each of the two aircraft was at a loss of separation: a hollow red ring" },
     { key: "selected", group: "Events", swatch: { kind: "line", colour: TRAINING_WORD_COLOR }, shown: selected, text: "selected instruction",
-      title: "yellow: the instruction selected in the sentence bar — where it is issued, the stretch it is in force and its " +
+      title: "yellow: the instruction selected in the sentence bar — the stretch it is in force, labelled where it is issued, and its " +
         "check; every other check fades" },
 
     // ── instruction checks ──
@@ -178,8 +188,8 @@ export default function TrainingLegend({ layers, vocabulary, flight, flown, flow
     { key: "tube", group: "Instruction checks", swatch: { kind: "area", colour: TRAINING_TUBE_COLOR, opacity: TRAINING_ENVELOPE_ALPHA.tube },
       shown: layers.vertical, text: "altitude: tube",
       title: "an altitude instruction's tube, between its lower and upper limit (a level above the airport elevation E)" },
-    { key: "outside", group: "Instruction checks", swatch: { kind: "line", colour: TRAINING_OUTSIDE_COLOR }, shown: true, text: "outside a check",
-      title: "red: the judge's check failed — the track outside a heading band, an altitude tube not held" },
+    { key: "outside", group: "Instruction checks", swatch: { kind: "line", colour: TRAINING_OUTSIDE_COLOR, dash: "3 2" }, shown: true, text: "outside a check",
+      title: "red: the judge's check failed — the track outside a heading band (dashed on the ground), an altitude tube not held (its edges)" },
 
     // ── runways and procedure ──
     { key: "threshold", group: "Runways and procedure", swatch: { kind: "symbol", symbol: "threshold", colour: TRAINING_DESIGNATED_COLOR },
@@ -192,8 +202,10 @@ export default function TrainingLegend({ layers, vocabulary, flight, flown, flow
       text: "procedure region",
       title: "the outline of the region the procedure's masks rule (inside the FAF and the LPV cone), on the ground: the runway " +
         "in force at the selected time in its colour and wider, the other candidate runways grey" },
-    { key: "floor", group: "Runways and procedure", swatch: { kind: "line", colour: PROCEDURE_FLOOR_COLOR }, shown: procedure,
-      text: "OCS floor", title: "the lowest height the masks allow along the final approach course: the W OCS of the LPV minima (FAA Order 8260.58D)" },
+    { key: "floor", group: "Runways and procedure", swatch: { kind: "area", colour: PROCEDURE_FLOOR_COLOR, opacity: PROCEDURE_FLOOR_ALPHA.mine }, shown: procedure,
+      text: "OCS floor",
+      title: "the lowest height the masks allow on the final, as a surface as wide as the procedure region (fainter for the other " +
+        "candidate runways): the W OCS of the LPV minima (FAA Order 8260.58D)" },
     { key: "faf", group: "Runways and procedure", swatch: { kind: "symbol", symbol: "faf", colour: PROCEDURE_POINT_COLOR }, shown: procedure,
       text: "FAF", title: "the final approach fix, where the final approach segment begins (the Maltese cross of the approach charts)" },
     { key: "daPoint", group: "Runways and procedure", swatch: { kind: "symbol", symbol: "waypoint", colour: PROCEDURE_POINT_COLOR }, shown: procedure,

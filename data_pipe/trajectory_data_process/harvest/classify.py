@@ -36,7 +36,7 @@ from final_approach import (
     landing_screen_reason,
 )
 
-from flight_scenarios.identity import flight_key
+from trajectory_data_process.identity import flight_key, track_id
 
 from trajectory_data_process.harvest.airports import Airport
 from trajectory_data_process.harvest.threshold_event import (
@@ -75,7 +75,7 @@ class ClassifiedTrack:
     def flight_key(self) -> str:
         """``<callsign>_<runway>_<icao24>_<landingtime>`` -- unique by the last two.
 
-        Delegates to ``flight_scenarios.identity.flight_key`` rather than formatting the
+        Delegates to ``trajectory_data_process.identity.flight_key`` rather than formatting the
         parts here. That function is the canonical identity: the observed CZML's entity
         ids, the optimizer's record filenames, the ts split keys and the comparison
         builder's reference lookup all derive from it, and it is pinned to a shared test
@@ -89,7 +89,7 @@ class ClassifiedTrack:
         """
         return flight_key(
             {
-                "id": (self.track.callsign or self.track.icao24).replace(" ", "")[:16],
+                "id": track_id(self.track.callsign, self.track.icao24),
                 "runway": self.runway or self.outcome,
                 "icao24": self.track.icao24,
                 "landing_time_utc": self.landing_time_utc or iso_utc(self.track.end_s),

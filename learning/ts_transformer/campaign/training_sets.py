@@ -16,12 +16,12 @@ from typing import Any, Sequence
 import numpy as np
 import torch
 
-from evaluation.cli import DEFAULT_CIFP, DEFAULT_CONFIG
+from data_roots import CIFP_FILE, RUNWAY_THRESHOLDS_CONFIG
 from trajectory_data_process.harvest.airports import load_airport
 from ts_transformer.autopilot import replay
 from executor.executor import Flown, read_rows
 from executor.frame import ALT, LAT, LON, AirportCharts
-from judge.landing import Verdict, flown_track, read_flown, words_said
+from landing_judge import FlownWind, Verdict, flown_track, read_flown, words_said
 from executor.spec import EXECUTOR_SPEC_SCHEMA
 from ts_transformer.autopilot.start import state_rows
 from ts_transformer.campaign import training_flights
@@ -40,11 +40,14 @@ from labeller.artefact import (
 from labeller.read import Reading, admit
 from vocabulary.records import Instruction
 from vocabulary.checks import span_checks
-from vocabulary.checks import tube_bounds, tube_checks
+from vocabulary.checks import Ramp, tube_bounds, tube_checks
 from labeller.readout import KINDS, STRATA as READOUT_STRATA
 from vocabulary.signals import FlightSignals
+from vocabulary.word_frame import air_rows
+from traffic_scene.grid import parse_utc
+from wind.field import WindField
 from vocabulary.spec import READING_RULE, SPEC_SCHEMA, VocabularySpec
-from vocabulary.words import ALTITUDE, ANGLE, ANGLE_LEVEL, COLUMNS, HEADING, RUNWAY, RUNWAY_GO_AROUND, UNCHANGED, Words
+from vocabulary.words import ALTITUDE, COLUMNS, HEADING, RUNWAY, RUNWAY_GO_AROUND, UNCHANGED, Words
 from io_utils import file_sha256
 
 
@@ -76,23 +79,29 @@ def choose(indices: list[set[int]], strata: dict[int, str], records: list[dict[s
 
 
 # ---- the envelopes of a sentence's words on a track (the views draw them)
-def envelopes(instructions: list[Instruction], track_deg: np.ndarray, distance_m: np.ndarray, altitude_msl_m: np.ndarray,
-              ground_speed_mps: np.ndarray, geometry: AirportGeometry, spec: VocabularySpec, words: Words
-              ) -> dict[str, list[dict[str, Any]]]:
-    """The words' envelopes on a smoothed track (its 2 s rows): the heading bands (`envelope.heading_words_inside`'s
-    rows and verdicts), the altitude tubes (`labeller.vertical`, on the height above the airport elevation E) and the
-    speed spans — the
-    labeller's own checks, on the observed track, and the judge's, on a flown one."""
-    rows = len(track_deg)
+def envelopes(instructions: list[Instruction], heading_deg: np.ndarray, distance_m: np.ndarray, altitude_msl_m: np.ndarray,
+              word_speed_mps: np.ndarray, geometry: AirportGeometry, spec: VocabularySpec, words: Words, *, every: int,
+              ramp: Ramp | None) -> dict[str, list[dict[str, Any]]]:
+    """The words' envelopes on a smoothed track (its 2 s rows) read in the words' frame (`vocabulary.word_frame`: the
+    track and the ground speed under ``ground``, the heading and the indicated airspeed under ``air``): the heading
+    bands (`envelope.heading_words_inside`'s rows and verdicts), the altitude tubes (`labeller.vertical`, on the height
+    above the airport elevation E) and the speed spans — the labeller's own checks, on the observed track, and the
+    judge's, on a flown one; ``every`` the sentence's 2 s rows a step: a word has its value one step later, where its
+    band starts (as `landing_judge` judges it); ``ramp`` the executor's angle law on a flown track, None on an observed
+    one (`checks.tube_bounds`)."""
+    rows = len(heading_deg)
     heading = [(word.row, float(word.info["target_deg"])) for word in instructions if word.column == HEADING]
     height = np.asarray(altitude_msl_m) - geometry.elevation_m
-    tubes = [files.tube_payload(word.row, first, end, words.altitude_level_m(word.value), low, high, geometry.elevation_m,
-                                check)
-             for (word, first, end, low, high), check in zip(tube_bounds(instructions, distance_m, height, spec, words),
-                                                      tube_checks(instructions, distance_m, height, spec, words))]
+    tubes = [files.tube_payload(word.row, first, end,
+                                words.altitude_level_m(word.value) if words.is_level_class(word.value) else None,
+                                low, high, geometry.elevation_m, check)
+             for (word, first, end, low, high), check in zip(tube_bounds(instructions, distance_m, height, spec, words, every=every,
+                                                                  ramp=ramp),
+                                                      tube_checks(instructions, distance_m, height, spec, words,
+                                                                  every=every, ramp=ramp))]
     spans = [files.speed_payload(check, check["target_mps"], spec.speed_tolerance_mps)
-             for check in span_checks(instructions, ground_speed_mps, spec, words)]
-    return {"heading": files.heading_bands(track_deg, heading, spec.rows_exact(spec.heading_lead_s), rows,
+             for check in span_checks(instructions, word_speed_mps, spec, words, every=every)]
+    return {"heading": files.heading_bands(heading_deg, heading, every, rows,
                                            spec.heading_tolerance_deg),
             "altitude": tubes, "speed": spans}
 
@@ -100,26 +109,28 @@ def envelopes(instructions: list[Instruction], track_deg: np.ndarray, distance_m
 def said(column: int, value: int, runway_index: int, geometry: AirportGeometry, words: Words) -> dict[str, Any]:
     """What a word says, decoded with the vocabulary (`Words`) so the views decode nothing: the runway word its candidate
     or go-around; a heading word its class relative to the course of the runway in force (``runway_index``) and the
-    compass track that makes; an altitude word its level above the airport elevation E and in MSL, or "no level-off"; an
-    angle word its nominal flight-path angle (descending positive); a speed word its ground speed, or "unspecified"."""
+    compass track that makes (``trackDeg``; under an air-referenced spec the compass heading, ``headingDeg``); an
+    altitude word its level above the airport elevation E and in MSL, or "no level-off"; a speed word its ground speed (``speedMps``; under air the indicated
+    airspeed, ``iasMps``)."""
+    air = words.spec.words_frame == "air"
     if column == RUNWAY:
         return {"goAround": True} if value == RUNWAY_GO_AROUND else {"runway": geometry.candidates[value].ident,
                                                                       "runwayIndex": value}
     if column == HEADING:
         course = geometry.candidates[runway_index].course_deg
-        return {"relativeDeg": words.heading_relative_deg(value), "trackDeg": round(words.heading_track_deg(value, course), 3)}
+        return {"relativeDeg": words.heading_relative_deg(value),
+                "headingDeg" if air else "trackDeg": round(words.heading_track_deg(value, course), 3)}
     if column == ALTITUDE:
-        level = words.altitude_level_m(value)
+        # an angle class says no level (the display format's "no level-off"; its angle waits for the frontend step)
+        level = words.altitude_level_m(value) if words.is_level_class(value) else None
         return {"noLevelOff": level is None, "levelM": level,
                 "mslM": None if level is None else round(words.altitude_msl_m(value, geometry.elevation_m), 1)}
-    if column == ANGLE:
-        return {"angleDeg": words.angle_deg(value), "climb": value == words.angle_climb, "level": value == ANGLE_LEVEL}
-    return {"speedMps": words.speed_mps(value)}
+    return {"iasMps" if air else "speedMps": words.speed_mps(value)}
 
 
 def events(grid: np.ndarray, correction: np.ndarray | None, geometry: AirportGeometry, words: Words
            ) -> list[dict[str, Any]]:
-    """Every word said in a sentence's grid (``[rows, 5]``, row 0 says every primitive), each with its row, primitive
+    """Every word said in a sentence's grid (``[rows, 4]``, row 0 says every primitive), each with its row, primitive
     and value, whether the closed-loop reading added it (``correction``; an open-loop sentence has none) and what it
     says (`said`, a heading word with the runway in force at its row: go-around changes no runway)."""
     out, runway = [], -1
@@ -135,39 +146,56 @@ def events(grid: np.ndarray, correction: np.ndarray | None, geometry: AirportGeo
 
 
 # ---- one flight
-def observed_payload(flight: FlightSignals, geometry: AirportGeometry, attitude: dict[str, np.ndarray | None]
-                     ) -> dict[str, Any]:
-    """The observed track on its 2 s rows, with the attitude of each row (`observed_attitude`, of the same rows)."""
+def air_payload(utc_s: np.ndarray, height_msl_m: np.ndarray, track_deg: np.ndarray, ground_speed_mps: np.ndarray,
+                climb_mps: np.ndarray, wind: WindField) -> dict[str, Any]:
+    """A drawn track's rows in the air of an air-referenced set (`vocabulary.word_frame.air_rows`): the compass heading,
+    the indicated airspeed and the wind (east, north: the direction the air moves TO), what the view draws the heading
+    and speed words against."""
+    air = air_rows(utc_s, height_msl_m, track_deg, ground_speed_mps, climb_mps, wind)
+    return {"headingDeg": files.rounded(np.mod(air.heading_deg, 360.0), 2), "iasMps": files.rounded(air.ias_mps, 2),
+            "windEastMps": files.rounded(air.wind_east_mps, 2), "windNorthMps": files.rounded(air.wind_north_mps, 2)}
+
+
+def observed_payload(flight: FlightSignals, geometry: AirportGeometry, attitude: dict[str, np.ndarray | None],
+                     wind: WindField | None = None) -> dict[str, Any]:
+    """The observed track on its 2 s rows, with the attitude of each row (`observed_attitude`, of the same rows);
+    under an air-referenced set (``wind``, its airport's field) its rows in the air (``air``, `air_payload`)."""
     if len(attitude["headingDeg"]) != flight.n_rows:
         raise ValueError(f"{flight.dataset_id}: {len(attitude['headingDeg'])} attitude rows for {flight.n_rows} observed rows")
     lat, lon = geometry.frame.latlon_from_horizontal(flight.e_m, flight.n_m)
+    air = {} if wind is None else {"air": air_payload(
+        parse_utc(flight.entry_time_utc).timestamp() + flight.time_s, flight.altitude_m, flight.track_deg,
+        flight.ground_speed_mps, flight.vertical_rate_mps, wind)}
     return {"rows": flight.n_rows, "timeS": files.rounded(flight.time_s, 1), "eM": files.rounded(flight.e_m, 1),
             "nM": files.rounded(flight.n_m, 1), "latDeg": files.rounded(lat, 7), "lonDeg": files.rounded(lon, 7),
             "altitudeMslM": files.rounded(flight.altitude_m, 1), "trackDeg": files.rounded(flight.track_deg, 2),
             "groundSpeedMps": files.rounded(flight.ground_speed_mps, 2),
-            "verticalRateMps": files.rounded(flight.vertical_rate_mps, 2), "attitude": attitude_payload(attitude)}
+            "verticalRateMps": files.rounded(flight.vertical_rate_mps, 2), "attitude": attitude_payload(attitude), **air}
 
 
 def open_loop_payload(flight: FlightSignals, reading: Reading, geometry: AirportGeometry, spec: VocabularySpec,
-                      words: Words) -> dict[str, Any]:
-    """The labelled (open-loop) sentence on the 2 s rows, with the labeller's envelopes on the observed track."""
-    admitted = admit(flight, geometry, spec)
-    smoothed = admitted.smoothed
+                      words: Words, wind: WindField | None = None) -> dict[str, Any]:
+    """The labelled (open-loop) sentence on the 2 s rows, with the labeller's envelopes on the observed track, read in
+    the words' frame (``wind``: the airport's field, exactly under an air-referenced spec)."""
+    admitted = admit(flight, geometry, spec, wind)
+    smoothed, frame = admitted.smoothed, admitted.frame
     return {"rows": len(reading.words), "words": reading.words.astype(int).tolist(), "events": events(reading.words, None, geometry, words),
             "kinds": [{"row": item.row, "column": item.column, "kind": item.kind} for item in reading.instructions],
-            "captureRow": reading.capture_row, "unspecifiedRow": reading.unspecified_row,
+            "captureRow": reading.capture_row,
             "goAroundRows": list(reading.go_around_rows), "runwayAgainRows": list(reading.runway_again_rows),
-            "envelopes": envelopes(reading.instructions, smoothed.track_deg, smoothed.distance_m, smoothed.altitude_m,
-                                   smoothed.ground_speed_mps, geometry, spec, words)}
+            "envelopes": envelopes(reading.instructions, frame.heading_deg, smoothed.distance_m, smoothed.altitude_m,
+                                   frame.word_speed_mps, geometry, spec, words, every=1, ramp=None)}
 
 
 def flight_head(flight: FlightSignals, flight_key: str, split: str, stratum: str, kind: str, group: str, reading: Reading,
-                geometry: AirportGeometry, attitude: dict[str, np.ndarray | None], words: Words) -> dict[str, Any]:
-    """A set's flight before its closed-loop sentences: who it is, its observed track and its open-loop sentence."""
+                geometry: AirportGeometry, attitude: dict[str, np.ndarray | None], words: Words,
+                wind: WindField | None = None) -> dict[str, Any]:
+    """A set's flight before its closed-loop sentences: who it is, its observed track and its open-loop sentence
+    (``wind``: its airport's field, exactly under an air-referenced spec)."""
     return {"datasetId": flight.dataset_id, "flightKey": flight_key, "split": split, "stratum": stratum, "kind": kind,
             "typecode": flight.typecode, "group": group, "runway": flight.runway, "runwayIndex": reading.runway_index,
-            "entryTimeUtc": flight.entry_time_utc, "observed": observed_payload(flight, geometry, attitude),
-            "openLoop": open_loop_payload(flight, reading, geometry, words.spec, words), "closedLoop": {}}
+            "entryTimeUtc": flight.entry_time_utc, "observed": observed_payload(flight, geometry, attitude, wind),
+            "openLoop": open_loop_payload(flight, reading, geometry, words.spec, words, wind), "closedLoop": {}}
 
 
 def flown_states_row_cycles(sentence: ClosedLoopSentence, cycle_s: float, step_s: float) -> np.ndarray:
@@ -176,29 +204,37 @@ def flown_states_row_cycles(sentence: ClosedLoopSentence, cycle_s: float, step_s
 
 
 def flown_sentence(flown: Flown, j: int, geometry: AirportGeometry, reference: FlightSignals, said: np.ndarray,
-                   sentence_step_s: float, aero: np.ndarray, words: Words, *, outcome: str, end_cycle: int,
-                   last_cycle: int, crossing: dict[str, Any] | None) -> dict[str, Any]:
+                   said_positions: np.ndarray, sentence_step_s: float, aero: np.ndarray, words: Words, *,
+                   outcome: str, end_cycle: int, last_cycle: int, crossing: dict[str, Any] | None, flown_wind: FlownWind | None) -> dict[str, Any]:
     """The block of a sentence the executor flew, in every stage:
-    flight ``j`` of ``flown``, told the words ``said`` (``[rows, 5]``, rows ``sentence_step_s`` apart, the executor's own
-    sentence rows); ended in ``outcome`` at the state row ``end_cycle``, drawn to the state ``last_cycle``
+    flight ``j`` of ``flown``, told the words ``said`` (``[rows, 4]``, rows ``sentence_step_s`` apart, the executor's own
+    sentence rows) at ``said_positions`` (`vocabulary.positions`); ended in ``outcome`` at the state row ``end_cycle``,
+    drawn to the state ``last_cycle``
     (`training_flights.last_state_cycle`; a window ended at a loss of separation: the end of its row), with its
     ``crossing`` (`training_flights.crossing_payload`; None when it crossed nothing or no judge ended it). Its outcome and
     end cycle, the crossing with the DA check, the flight to its outcome on the 2 s rows from the first predicted step,
     unrounded (``track``, for every stage; with its ``attitude``), and the judge's envelopes of the words on it
     (`envelopes`: each word from the flown row where the executor heard it, `judge.words_said`; None when fewer than two
     rows were flown), refused unless they end within the track. ``reference``: the observed flight, of which only the
-    identity is read (`judge.flown_signals`). A stage adds its own fields beside it."""
+    identity is read (`judge.flown_signals`). ``flown_wind``: the wind the executor flew it in (`landing_judge.FlownWind`,
+    exactly under an air-referenced spec): the envelopes read the words in the air, as the judge does, and the track
+    adds its rows in the air (``air``, `air_payload`) and the UTC of its cycle 0 (``cycle0UtcS``). A stage adds its own
+    fields beside it."""
     spec = words.spec
     cycles = np.arange(0, last_cycle + 1, int(round(spec.step_s / flown.cycle_s)))
     whole = flown_track(flown.states[j, : last_cycle + 1].cpu().numpy(), geometry)
     states = flown.states[j, cycles].cpu().numpy()
     judged = None
-    smoothed = read_flown(flown, j, outcome, end_cycle, geometry, reference, spec)
-    if smoothed is not None:
-        heard = words_said(flown, j, replay.instructions_of(said, geometry, words), sentence_step_s, spec, end_cycle)
+    read = read_flown(flown, j, outcome, end_cycle, geometry, reference, spec, flown_wind)
+    if read is not None:
+        smoothed, frame = read
+        instructions = replay.instructions_of(said, said_positions, geometry, words)
+        heard = words_said(flown, j, instructions, sentence_step_s, spec, end_cycle)
         reached = [word for word in heard.moved if word.row < len(smoothed.track_deg)]
-        judged = envelopes(reached, smoothed.track_deg, smoothed.distance_m, smoothed.altitude_m,
-                           smoothed.ground_speed_mps, geometry, spec, words)
+        judged = envelopes(reached, frame.heading_deg, smoothed.distance_m, smoothed.altitude_m,
+                           frame.word_speed_mps, geometry, spec, words,
+                           every=int(round(sentence_step_s / spec.step_s)),
+                           ramp=Ramp(smoothed.ground_speed_mps, spec.step_s))
         # a heading word whose lead runs past the flight's end has an empty band (``firstRow == stopRow``, maybe past
         # the track): not judged, and nothing to draw (`envelope.heading_word_rows`)
         ends = ([band["stopRow"] for band in judged["heading"] if band["stopRow"] > band["firstRow"]]
@@ -206,13 +242,17 @@ def flown_sentence(flown: Flown, j: int, geometry: AirportGeometry, reference: F
         if max(ends, default=0) > len(cycles):
             raise ValueError(f"{reference.dataset_id}: an envelope ends at row {max(ends)}, past the flown track's "
                              f"{len(cycles)} rows")
+    air = {} if flown_wind is None else {
+        "cycle0UtcS": flown_wind.start_utc_s,
+        "air": air_payload(flown_wind.start_utc_s + cycles * flown.cycle_s, states[:, ALT], whole["track"][cycles],
+                           whole["ground_speed"][cycles], whole["vertical_rate"][cycles], flown_wind.field)}
     return {"outcome": outcome, "endCycle": int(end_cycle), "crossing": crossing,
             "track": {"rows": len(cycles), "lastCycle": int(last_cycle), "eM": files.unrounded(whole["e"][cycles]),
                       "nM": files.unrounded(whole["n"][cycles]), "latDeg": files.unrounded(states[:, LAT]),
                       "lonDeg": files.unrounded(states[:, LON]), "heightMslM": files.unrounded(states[:, ALT]),
                       "trackDeg": files.unrounded(np.mod(whole["track"][cycles], 360.0)),
                       "groundSpeedMps": files.unrounded(whole["ground_speed"][cycles]),
-                      "verticalRateMps": files.unrounded(whole["vertical_rate"][cycles])},
+                      "verticalRateMps": files.unrounded(whole["vertical_rate"][cycles]), **air},
             "attitude": attitude_payload(executor_attitude(flown, j, cycles, aero)), "envelopes": judged}
 
 
@@ -278,10 +318,12 @@ def replay_payload(flown: Flown, j: int, verdict: Verdict, part: replay.Batch, a
     its block (`flown_sentence`: the flight to its outcome, a dynamics failure's failed state left out, as the live
     executor draws it) and stage A's own fields: whether it flew the sentence and the words not reached."""
     geometry = part.geometries[j]
-    block = flown_sentence(flown, j, geometry, part.signals[j], part.sentences[j].grid, part.row_interval_s, aero, words,
+    block = flown_sentence(flown, j, geometry, part.signals[j], part.sentences[j].grid, part.sentences[j].positions,
+                           part.row_interval_s, aero, words,
                            outcome=verdict.outcome, end_cycle=verdict.end_row,
                            last_cycle=training_flights.last_state_cycle(verdict.outcome, verdict.end_row),
-                           crossing=training_flights.crossing_payload(verdict, flown, j, geometry))
+                           crossing=training_flights.crossing_payload(verdict, flown, j, geometry),
+                           flown_wind=FlownWind.of(part.flight_winds(), j))
     return {**block, "flewTheSentence": bool(verdict.flew_the_sentence),
             "notReached": 0 if verdict.words is None else int(verdict.words["not_reached"])}
 
@@ -310,42 +352,37 @@ def closed_loop_payload(stored: ClosedLoopSentence, replayed: dict[str, Any], in
 
 # ---- the set's head
 def vocabulary_block(spec: VocabularySpec, words: Words) -> dict[str, Any]:
-    def angle_name(index: int) -> str:
-        if index == 0:
-            return "level"
-        return "climb" if index == words.angle_climb else f"descent {index}"
-
-    return {"readingRule": READING_RULE, "columns": list(COLUMNS), "stepS": spec.step_s,
-            "headingStepDeg": spec.heading_step_deg, "headingLeadS": spec.heading_lead_s, "angleLeadS": spec.angle_lead_s,
-            "speedLeadS": spec.speed_lead_s,
-            "headingToleranceDeg": spec.heading_tolerance_deg,
-            "altitudeLevelsM": files.rounded(words.altitude_levels, 1),
-            "altitudeTolerancesM": files.rounded(words.altitude_tolerances, 1), "noLevelOff": words.altitude_no_level_off,
-            "angleClasses": [{"index": k, "name": angle_name(k), "nominalDeg": words.angle_deg(k),
-                              "lowDeg": words.angle_bounds(k)[0], "highDeg": words.angle_bounds(k)[1]}
-                             for k in range(words.n_descent + 2)],
-            "speed": {"minMps": spec.speed_min_mps, "stepMps": spec.speed_step_mps, "levels": words.n_speed_levels,
-                      "unspecified": words.speed_unspecified, "toleranceMps": spec.speed_tolerance_mps},
-            "closedLoopLateralM": spec.closed_loop_lateral_m, "closedLoopVerticalM": spec.closed_loop_vertical_m,
-            "rowIntervalsS": list(ROW_INTERVALS_S)}
+    """The vocabulary block of a Training set: refused by name. The four-column vocabulary (no angle column, no leads,
+    positions) has no Training-view format yet: the frontend's step comes after stage B, on the user's word
+    (notes/two_tier4_offset_stage_b_handover.zh.md §4 step 4)."""
+    raise ValueError("the Training sets of the four-column vocabulary wait for the frontend step (stage B handover §4 "
+                     "step 4): no export before it")
 
 
-def candidate_hae_minus_msl_m(runway_ends_from: dict[str, str], geometry: AirportGeometry) -> dict[str, float]:
-    """Each candidate's HAE − MSL offset, metres by ident, from the CIFP its candidates were read from (the artefact's
-    ``signals.json`` ``runway_ends_from``, refused unless the CIFP is that file, by sha256): what the data plane
-    subtracts from the reported heights of a flight landing there. A flight's MSL height plus its runway's offset is the
-    height its aircraft reported — the ellipsoid height Cesium draws in. Refused by name for a candidate the published
-    data gives no offset (a candidate needs no arrival, so the arrival manifest's runway targets cannot give it). The
-    runway configuration's bytes are not checked: it gives the runway ends, not an offset (every runway fact comes from
-    the CIFP), and a candidate not in it is refused below."""
-    if file_sha256(DEFAULT_CIFP) != runway_ends_from["cifp_sha256"]:
-        raise ValueError(f"{DEFAULT_CIFP} is not the CIFP the artefact's candidates were read from "
+def runway_hae_minus_msl_m(runway_ends_from: dict[str, str], geometry: AirportGeometry) -> dict[str, float]:
+    """Each published runway's HAE − MSL offset at ``geometry``'s airport, metres by ident, from the CIFP its candidates
+    were read from (the artefact's ``signals.json`` ``runway_ends_from``, refused unless the CIFP is that file, by
+    sha256): what the data plane subtracts from the reported heights of a flight landing on it or departing from it
+    (`flight_scenarios.datum`). A flight's MSL height plus its runway's offset is the height its aircraft reported — the
+    ellipsoid height Cesium draws in. Every runway, not only the candidates: a recorded departure's runway need not be a
+    candidate (`recorded_traffic_kinds.md` §2). Refused by name for a candidate the published data gives no offset (a
+    candidate needs no arrival, so the arrival manifest's runway targets cannot give it). The runway configuration's
+    bytes are not checked: it gives the runway ends, not an offset (every runway fact comes from the CIFP), and a
+    candidate not in it is refused below."""
+    if file_sha256(CIFP_FILE) != runway_ends_from["cifp_sha256"]:
+        raise ValueError(f"{CIFP_FILE} is not the CIFP the artefact's candidates were read from "
                          f"(sha256 {runway_ends_from['cifp_sha256'][:12]} recorded)")
     published = {str(runway.ident).upper(): float(runway.hae_minus_msl_m)
-                 for runway in load_airport(geometry.code, config_file=DEFAULT_CONFIG, cifp_file=DEFAULT_CIFP).runways}
+                 for runway in load_airport(geometry.code, config_file=RUNWAY_THRESHOLDS_CONFIG, cifp_file=CIFP_FILE).runways}
     missing = [c.ident for c in geometry.candidates if c.ident not in published]
     if missing:
         raise ValueError(f"{geometry.code}: the published runway data gives no height offset for candidate(s) {missing}")
+    return published
+
+
+def candidate_hae_minus_msl_m(runway_ends_from: dict[str, str], geometry: AirportGeometry) -> dict[str, float]:
+    """Each candidate's HAE − MSL offset, metres by ident (`runway_hae_minus_msl_m`, the candidates only)."""
+    published = runway_hae_minus_msl_m(runway_ends_from, geometry)
     return {c.ident: published[c.ident] for c in geometry.candidates}
 
 
@@ -411,7 +448,8 @@ def heads(flights: training_flights.SetFlights, stored: dict[int, ClosedLoopSent
         said_go_around = bool((sentence.rows.grid[:, RUNWAY] == RUNWAY_GO_AROUND).any())
         out[flight.dataset_id] = flight_head(flight, series.scenario.source["flight_key"], split,
                                              sentence.withheld.stratum, KINDS[said_go_around], drawn.groups[j], reading,
-                                             geometry, observed_attitude(series), words)
+                                             geometry, observed_attitude(series), words,
+                                             flights.winds.of(flight.airport))
     return out
 
 
@@ -454,8 +492,8 @@ def split_flights(instructions: Path, split: str, chosen: list[str], intervals: 
         raise ValueError(f"{split}: {missing[:3]} have no closed-loop sentence at every row interval of {list(intervals)}")
     per_flight: dict[str, dict[str, Any]] = {}
     changed: list[ChangedFlight] = []
-    for interval in intervals:          # one Δ's sentences loaded at a time (a sentence read is a view into its file)
-        stored = training_flights.stored_closed_loop(instructions, split, interval, words)
+    for interval in intervals:          # one Δ's sentences of the chosen flights, read at a time
+        stored = training_flights.stored_closed_loop(instructions, split, interval, words, places=drawn.indices)
         if not per_flight:
             per_flight = heads(flights, stored, split, geometry, words)
         batch, sentences = training_flights.closed_loop_batch(instructions, split, flights, stored, interval, params,

@@ -106,7 +106,6 @@ export function procedureAnnotationDisplayLevel(
   annotation: Pick<ProcedureEntityAnnotation, "kind" | "status">,
 ): ProcedureDisplayLevel {
   if (
-    annotation.kind === "PRECISION_SURFACE" ||
     annotation.kind === "TURNING_MISSED_DEBUG" ||
     annotation.kind === "MISSING_FINAL_SURFACE"
   ) {
@@ -137,6 +136,7 @@ export function procedureAnnotationDisplayLevel(
     annotation.kind === "SEGMENT_ENVELOPE_PRIMARY" ||
     annotation.kind === "SEGMENT_ENVELOPE_SECONDARY" ||
     annotation.kind === "FINAL_OEA" ||
+    annotation.kind === "PRECISION_SURFACE" ||
     annotation.kind === "ALTITUDE_CONSTRAINT" ||
     annotation.kind === "FINAL_ALTITUDE_CONSTRAINT" ||
     annotation.kind === "MISSED_SURFACE"
@@ -201,7 +201,7 @@ export function procedureAnnotationMeaning(
     return "Sloping LNAV/VNAV obstacle clearance surface estimate built from final centerline plus source-backed GPA and TCH path point data.";
   }
   if (kind === "PRECISION_SURFACE") {
-    return "Debug-estimate LPV/GLS precision surface. It is useful for visual comparison but is not certified W/X/Y construction.";
+    return "LPV W obstacle clearance surface (FAA Order 8260.58D) as the procedure masks of the learned model read it: level to its origin before the threshold, then rising at its angle, laterally the LPV cone up to the FAF. Read from the airport's procedure file; the X and Y surfaces are not drawn.";
   }
   if (kind === "ALIGNED_CONNECTOR") {
     return "Visual connector used to show how intermediate and final protected areas join around the alignment transition.";

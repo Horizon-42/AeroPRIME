@@ -30,9 +30,9 @@
  * notes. Every chip carries its full reading in its tooltip. The judge's verdicts are TALLIED AT EACH ROW'S END
  * (`rowTally`), lined up on the slash, and a word with an envelope carries its verdict as a dot at its band's left.
  *
- * The cursor is in flight time and is moved by clicking a band or a step number: what it reports is the artefact's own
- * row, never a rounded pixel. It does NOT drive `viewer.clock`: Training loads no CZML, and the clock belongs to
- * Evaluation's playback.
+ * The cursor is in flight time and is moved by clicking a band or by the time scrubber under the rows: what it reports is
+ * the artefact's own row, never a rounded pixel. The Play button left of the scrubber plays it (`ScrubberPlay`). It does
+ * NOT drive `viewer.clock`: Training loads no CZML, and the clock belongs to Evaluation's playback.
  *
  * ONE COLUMN IS HIGHLIGHTED, NEVER A STEP. Clicking a band selects its word class (`trainingColumn`) and puts the cursor
  * at its row; every view then highlights that column's word in force at the cursor, and only it. Clicking the selected
@@ -57,6 +57,9 @@ import useDrawnTrainingLayers from "../hooks/useDrawnTrainingLayers";
 import { setTrainingCompare, useTrainingCompare } from "../data/trainingCompare";
 import TrainingReadbackWindow from "./TrainingReadbackWindow";
 import ModelSettings from "./training/ModelSettings";
+import { PlayButton } from "./training/CursorSlider";
+import useCursorPlayback, { stopCursorPlayback } from "../hooks/useCursorPlayback";
+import { sentenceAxis, type TrainingSliderAxis } from "../data/trainingSlider";
 import { TrainingAutopilotStatus } from "./TrainingAutopilotStatus";
 import useMeasuredWidth from "../hooks/useMeasuredWidth";
 import { chooseTrainingTab, tabForKey, useTrainingTabs } from "../data/trainingTabs";
@@ -95,6 +98,7 @@ import {
   readingRowAt,
   readingRowTimeS,
   sentenceColumnRuns,
+  trainingSelectionKey,
   sentenceWordAt,
   trainingBandLabel,
   trainingEnvelopeIndex,
@@ -130,6 +134,10 @@ const AXIS_H = 30;
 const SCRUB_TRACK_Y = 7;
 const SCRUB_TRACK_H = 4;
 const SCRUB_KNOB_R = 6;
+/** The Play button left of the scrubber, in the gutter: its size (px, the slider's) and its gap to the track. */
+const PLAY_W = 20;
+const PLAY_H = 18;
+const PLAY_GAP = 8;
 const VIEW_H = HEAD_H + TRAINING_COLUMNS.length * ROW_H + AXIS_H;
 /** Used until the element has been measured, and in jsdom, which has no layout. */
 const DEFAULT_PLOT_W = 1074;
@@ -179,7 +187,7 @@ function TimeCursor({ x, top, bottom }: { x: number; top: number; bottom: number
  * THE TIME SCRUBBER, the axis under the rows (the user, 2026-11-08): press or drag anywhere on it (the primary button) to
  * move the cursor; ← / → (and ↓ / ↑) step one row, Home / End go to the ends. Its track fills up to the cursor; the knob is the cursor's foot; the labels
  * are the times instructions are issued at, and the end. It only moves the cursor: selecting an instruction (and flying it)
- * stays a click on its band in the rows above.
+ * stays a click on its band in the rows above. The bar stops the playback when the user takes it.
  */
 function TimeScrubber({ x0, plotW, y, endS, cursorS, stepS, onChange, ticks }: {
   x0: number; plotW: number; y: number; endS: number; cursorS: number; stepS: number;
@@ -227,6 +235,17 @@ function TimeScrubber({ x0, plotW, y, endS, cursorS, stepS, onChange, ticks }: {
       ))}
       <circle cx={x} cy={y + SCRUB_TRACK_Y + SCRUB_TRACK_H / 2} r={SCRUB_KNOB_R} className="training-sentence-scrub-knob" />
     </g>
+  );
+}
+
+/** PLAY, left of the scrubber (the user, 2026-11-22): the cursor slider's button for the cursor's one playback
+ *  (`useCursorPlayback`), on the bar's axis, at the speed chosen at the slider's right. It stops at the axis's end. */
+function ScrubberPlay({ axis, x, y }: { axis: TrainingSliderAxis; x: number; y: number }) {
+  const playback = useCursorPlayback(axis);
+  return (
+    <foreignObject x={x} y={y} width={PLAY_W} height={PLAY_H}>
+      <PlayButton playback={playback} />
+    </foreignObject>
   );
 }
 
@@ -714,8 +733,14 @@ export default function TrainingSentenceBar() {
 
           <line x1={GUTTER} x2={GUTTER + plotW} y1={HEAD_H + TRAINING_COLUMNS.length * ROW_H}
             y2={HEAD_H + TRAINING_COLUMNS.length * ROW_H} className="training-sentence-axis" />
+          <ScrubberPlay axis={sentenceAxis(trainingSelectionKey(selection)!, reading, stepS)}
+            x={GUTTER - SCRUB_KNOB_R - PLAY_GAP - PLAY_W}
+            y={HEAD_H + TRAINING_COLUMNS.length * ROW_H + SCRUB_TRACK_Y + SCRUB_TRACK_H / 2 - PLAY_H / 2} />
           <TimeScrubber x0={GUTTER} plotW={plotW} y={HEAD_H + TRAINING_COLUMNS.length * ROW_H} endS={endS} cursorS={cursorS}
-            stepS={reading.rowS} onChange={setCursorS}
+            stepS={reading.rowS} onChange={(seconds) => {
+              stopCursorPlayback();
+              setCursorS(seconds);
+            }}
             ticks={tickTimes.flatMap((t, index) => (tickShown[index] ? [{ t, last: index === tickTimes.length - 1 }] : []))} />
           {/* the live executor on its word's row, in flight time (none for a segment with no line: 3D flies nothing) */}
           {autopilot !== null && (autopilot.status === "flying"

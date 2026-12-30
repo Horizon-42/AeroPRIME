@@ -709,7 +709,7 @@ annotated for simultaneous approaches, PRM or offset approaches, HUR, FMA, CTRDs
 |---|---|
 | `README.md` | this index |
 | `download.sh` | re-fetches everything in `papers/`, cuts the two PDF excerpts with ghostscript, and regenerates the parsed 7360.1K CSV. It does not fetch the `../runway_assignment/` files |
-| `papers/7110.65BB_*.html` | 7110.65BB Change 3 sections: 0-0 (Explanation of Changes), 2-1, 3-9, 3-10, 5-5, 5-9, 7-4; for §2.9 also 1-2, 2-7, 4-5, 4-8, 5-1, 5-2, 5-14, 7-2, 7-9; plus the index; for §8 also 5-7 |
+| `papers/7110.65BB_*.html` | 7110.65BB Change 3 sections: 0-0 (Explanation of Changes), 2-1, 3-9, 3-10, 5-5, 5-9, 7-4; for §2.9 also 1-2, 2-7, 4-5, 4-8, 5-1, 5-2, 5-14, 7-2, 7-9; plus the index; for §8 also 5-7; for `departure_rules.md` also 5-8 |
 | `papers/7210.3EE_*.html` | 7210.3EE Change 3, Ch. 10 Sec. 4, plus the index |
 | `cwt_supplement.csv` | this project's supplement to 7360.1K Appendix A: types the Order does not list yet, one row each with its source (`type_designator,cwt,source,added`); read with the parsed Appendix A by `simulation/traffic_scene/runway_schedule.py` `read_cwt_tables` (a type in both is refused) |
 | `papers/PCG_*.html` | P/CG Change 3: letters A, B, C, D, E, F, L, P, S, T, U, V, plus the index |
@@ -718,12 +718,13 @@ annotated for simultaneous approaches, PRM or offset approaches, HUR, FMA, CTRDs
 | `papers/FAA_JO_7110.65BB_Basic_…_EXCERPT_5-5-4_legacy_wake.pdf` | superseded legacy terminal wake text |
 | `papers/FAA_JO_7360.1K_…_EXCERPT.pdf`, `…_AppendixA_categories_parsed.csv` | type → CWT / weight / ICAO WTC / SRS |
 | `papers/FAA_JO_7110.308E_…pdf`, `…7110.110B…pdf`, `…7110.663A…pdf` | CSPR, DCIA and CRDA orders |
-| `papers/FAA_N_JO_7110.80{1..6}_…pdf`, `FAA_N_JO_7360.7_…pdf` | the notices |
+| `papers/FAA_N_JO_7110.80{1..7}_…pdf`, `FAA_N_JO_7360.7_…pdf` | the notices (807, ASDE, added 2026-11-20 for `departure_rules.md`) |
 | `papers/US_AIP_*.html` | GEN 1.7, differences from ICAO |
 | `papers/ICAO_APAC_…IP03…pdf` | the ICAO paper on PANS-ATM Amendment 12 |
 | `papers/EUROCONTROL_RECAT-EU_Edition_2.0_2024-11-08.pdf` | RECAT-EU |
 | `papers/SKYbrary_*.html` | the three SKYbrary articles |
 | `established_and_wide_parallels.md` | §9: findings note on a numeric "established" and on parallels ≥ 4,300 ft, KSMF (2026-11-02) |
+| `departure_rules.md` | S9: JO 7110.65BB's departure separation rules (3-9-6…3-9-9, 3-10-3/3-10-4, 5-8-3…5-8-5) with SI values, what a judge needs and what our data has, and a proposal of checks (reading) (2026-11-20) |
 | `download_established_and_wide_parallels.sh` | re-fetches the §9 sources and cuts their excerpts (cycle-bound for the KSMF charts) |
 | `papers/AIM_*.html` | AIM Change 3: chapter 1 section 1, chapter 5 sections 4 and 5, plus the index (§9) |
 | `papers/FAA-H-8083-16B_…_EXCERPT_….pdf`, `papers/FAA_IPH_landing_page.html` | IPH 2017, simultaneous approaches (§9) |

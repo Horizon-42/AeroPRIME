@@ -7,10 +7,10 @@
  * speed V, total flight time) and its scenario aircraft mass. Comparison mode adds the
  * selected result's final time and paints Prediction outcomes with the same green/red/gray
  * pass/fail/undecided language as Ground Truth.
- * Clicking a row tracks that flight in the Cesium viewer.
+ * Clicking a row makes the camera follow that flight smoothly (`scene/smoothFollow`).
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp } from "../context/AppContext";
 import type { ObservedFlightSummary } from "../utils/observedFlightSummary";
 import {
@@ -19,8 +19,7 @@ import {
   type FlightComparisonDatum,
 } from "../hooks/useFlightComparisonData";
 import { formatDuration, formatSpeed, formatMass } from "../utils/flightListFormat";
-import { trackEntityById } from "../utils/trackEntity";
-import { trafficOutcomeTitle } from "../utils/trafficOutcome";
+import { followEntity } from "../scene/smoothFollow";
 import { COMPARISON_KIND_COLORS } from "../utils/trajectoryRenderModel";
 
 interface FlightTableProps {
@@ -34,15 +33,23 @@ interface FlightTableProps {
 const OPTIMIZED_TIME_COLOR = COMPARISON_KIND_COLORS.simulator;
 
 export default function FlightTable({ flightIds, flightSummaries }: FlightTableProps) {
-  const { viewer, selectedFlightId, setSelectedFlightId } = useApp();
+  const { viewer, selectedFlightId, setSelectedFlightId, trajectoryDataSource } = useApp();
   const { byFlightKey, comparisonActive, resultKind } = useFlightComparisonData();
   const [collapsed, setCollapsed] = useState(true);
+  // the flight the last click asked to follow: followed while it is the selected one and this list is shown (Evaluate)
+  const [clicked, setClicked] = useState<{ id: string } | null>(null);
+  useEffect(() => {
+    if (viewer === null || clicked === null || clicked.id !== selectedFlightId) return undefined;
+    // the row's aircraft: the entity of the drawn layer the rows are read from (its position moves with the clock)
+    const entity = trajectoryDataSource?.entities.getById(clicked.id);
+    return entity === undefined ? undefined : followEntity(viewer, entity);
+  }, [viewer, trajectoryDataSource, clicked, selectedFlightId]);
 
   if (flightIds.length === 0) return null; // hide if no data loaded
 
   function handleRowClick(id: string) {
     setSelectedFlightId(id);
-    if (viewer) trackEntityById(viewer, id);
+    setClicked({ id });
   }
 
   return (
@@ -90,18 +97,8 @@ export default function FlightTable({ flightIds, flightSummaries }: FlightTableP
                 ? comparisonOutcome(comparison, resultKind)
                 : null;
               const callsign = summary?.callsign ?? id;
-              // The row's info text: the flight, its outcome, a traffic window's or scene group's outcome, and
-              // a scene group's delay (none when it has no slot).
-              const info = [
-                id,
-                outcome?.label,
-                comparisonActive && comparison?.trafficOutcome
-                  ? `traffic: ${trafficOutcomeTitle(comparison.trafficOutcome)}`
-                  : undefined,
-                comparisonActive && comparison?.trafficDelayS != null
-                  ? `delay ${Math.round(comparison.trafficDelayS)} s`
-                  : undefined,
-              ].filter(Boolean).join(" — ");
+              // The row's info text: the flight and its outcome.
+              const info = [id, outcome?.label].filter(Boolean).join(" — ");
               return (
                 <tr
                   key={id}

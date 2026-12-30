@@ -13,12 +13,13 @@ import {
   autopilotWord,
   nextPick,
   parseTrainingAutopilot,
-  requestTrainingAutopilot,
   trainingAutopilotRequest,
   TRAINING_AUTOPILOT_SCHEMA,
   TRAINING_AUTOPILOT_SEGMENT_END,
   type TrainingAutopilotView,
 } from "../trainingAutopilot";
+import { autopilotPathText } from "../trainingText";
+import { AutopilotError, postAutopilot } from "../trainingAutopilotRequest";
 import { lastStateCycle, trainingReadingOf } from "../trainingSample";
 import { TRAINING_AUTOPILOT_COLOR, TRAINING_FAILURE_COLOR } from "../../utils/trainingWordColors";
 import { requestOf, stageAAnswers, stageASelection } from "./stageA";
@@ -54,7 +55,38 @@ describe("the answer", () => {
     expect(parsed.value.crossing!.decision!.passed).toBe(false);
     expect(parsed.value.crossing!.decision!.verticalOk).toBe(false);
     expect(parsed.value.crossing!.evaluation).toMatchObject({ passed: false, violations: ["vertical"] });
-    expect(autopilotColour(parsed.value)).toBe(TRAINING_FAILURE_COLOR);
+    // it fails the landing as the stored flight does, on its path: blue — red is off the path, not how it ended
+    expect(autopilotColour(parsed.value)).toBe(TRAINING_AUTOPILOT_COLOR);
+  });
+
+  it("is red when any of it is off the drawn flown path, whichever word it flies, or when it ends otherwise", () => {
+    const [middle, final] = stageAAnswers();
+    const read = (raw: Record<string, any>) => {
+      const parsed = parseTrainingAutopilot(raw, requestOf(raw), selection);
+      if (!parsed.ok) throw new Error(parsed.problem);
+      return parsed.value;
+    };
+    const moved = read({ ...middle, track: { ...middle.track, nM: middle.track.nM.map((n: number) => n + 500) } });
+    expect(moved.path.kind).toBe("aside");
+    expect(autopilotColour(moved)).toBe(TRAINING_FAILURE_COLOR);
+    expect(autopilotPathText(moved)).toMatch(/^\d+ m off the stored path$/);
+    const high = read({ ...middle, track: { ...middle.track, altitudeMslM: middle.track.altitudeMslM.map((h: number) => h + 100) } });
+    expect(autopilotColour(high)).toBe(TRAINING_FAILURE_COLOR);
+    expect(autopilotPathText(high)).toMatch(/^\d+ m off the stored path in height$/);
+    const otherwise = read({ ...final, segment: { ...final.segment, end: "landed" } });
+    expect(autopilotColour(otherwise)).toBe(TRAINING_FAILURE_COLOR);
+    expect(autopilotPathText(otherwise)).toBe("ends otherwise than the stored flight");
+    expect(autopilotPathText(read(middle))).toBe("on the stored path");
+  });
+
+  it("is off the path on a part of it flown before the word: an earlier pass is not the segment's", () => {
+    const [raw] = stageAAnswers();
+    const { flown } = trainingReadingOf(selection.flight, selection.vocabulary.stepS, 2).closed!;
+    const early = (values: number[]) => raw.track.cycle.map(() => values[0]);
+    const parsed = parseTrainingAutopilot({ ...raw, track: { ...raw.track, eM: early(flown.eM), nM: early(flown.nM),
+      altitudeMslM: early(flown.altitudeMslM) } }, requestOf(raw), selection);
+    if (!parsed.ok) throw new Error(parsed.problem);
+    expect(parsed.value.path.kind).toBe("aside");
   });
 
   it("refuses another schema by name", () => {
@@ -132,8 +164,8 @@ describe("the pick and the view", () => {
     expect(first).toEqual({ rowIntervalS: 2, column: "heading", row: 52, attempt: 0 });
     expect(nextPick(first, 2, "heading", 52).attempt).toBe(1);
     expect(nextPick(first, 4, "heading", 52).attempt).toBe(0);
-    expect(trainingAutopilotRequest(selection, first)).toEqual({
-      airport: "KXXX", setId: "fixture_set", flightKey: "KXXX:test_fixture", rowIntervalS: 2, column: "heading", row: 52,
+    expect(trainingAutopilotRequest(selection, first, false)).toEqual({
+      airport: "KXXX", setId: "fixture_set", flightKey: "KXXX:test_fixture", rowIntervalS: 2, column: "heading", row: 52, windOn: false,
     });
   });
 
@@ -180,11 +212,30 @@ describe("the request", () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     try {
       const request = requestOf(stageAAnswers()[0]);
-      await requestTrainingAutopilot("http://backend.test/", request);
-      await expect(requestTrainingAutopilot("http://backend.test", request)).rejects.toThrow("the backend refused (409): superseded");
+      const { signal } = new AbortController();
+      await postAutopilot("http://backend.test/", "/autopilot/segment", "", request, signal);
+      const refused = await postAutopilot("http://backend.test", "/autopilot/segment", "-window", request, signal).catch((error: AutopilotError) => error) as AutopilotError;
+      expect(refused).toBeInstanceOf(AutopilotError);
+      expect(refused.failure).toEqual({ kind: "refused", status: 409, error: "superseded" });
       expect(bodies[0]).toMatchObject({ ...request, seq: (bodies[1].seq as number) - 1 });
-      expect(typeof bodies[0].clientId).toBe("string");
+      expect(bodies[1].clientId).toBe(`${bodies[0].clientId}-window`);
       expect(bodies[0].column).toBe("heading");
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it("says when nothing answered, and when the answer is not JSON", async () => {
+    const original = globalThis.fetch;
+    const failing = async (fetchMock: unknown) => {
+      globalThis.fetch = fetchMock as typeof fetch;
+      return (await postAutopilot("http://b", "/p", "", {}, new AbortController().signal).catch((error: AutopilotError) => error) as AutopilotError).failure;
+    };
+    try {
+      expect(await failing(async () => { throw new TypeError("Failed to fetch"); }))
+        .toEqual({ kind: "noAnswer", backendUrl: "http://b", error: "Failed to fetch" });
+      expect(await failing(async () => ({ ok: false, status: 502, text: async () => "<html>" })))
+        .toEqual({ kind: "unreadable", problem: "HTTP 502 with something that is not JSON: <html>" });
     } finally {
       globalThis.fetch = original;
     }

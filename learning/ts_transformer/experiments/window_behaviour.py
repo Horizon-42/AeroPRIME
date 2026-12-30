@@ -50,7 +50,7 @@ from typing import Any, Iterator
 import numpy as np
 import torch
 
-from labeller.closed_loop import open_closed_loop
+from ts_transformer.autopilot.closed_loop import open_closed_loop
 from ts_transformer.campaign import multi_process, multi_round, multi_settings
 from ts_transformer.campaign import round_loop, round_speak
 from ts_transformer.campaign import round_settings
@@ -58,6 +58,7 @@ from ts_transformer.campaign.grpo_round import SampledRound
 from ts_transformer.campaign.window_result import WindowResult
 from io_utils import utc_now, write_json_atomic
 from ts_transformer.repo_layout import REPO_ROOT, git_state
+from data_roots import repo_path
 
 WINDOW_BEHAVIOUR_SCHEMA = "ts-window-behaviour-v1"
 #: The readout's windows of each span, by default.
@@ -259,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--against", type=Path, help="another record (behaviour.json) to compare with")
     parser.add_argument("--out", type=Path, required=True, help="a new directory")
     args = parser.parse_args(argv)
-    campaign, out = (p if p.is_absolute() else REPO_ROOT / p for p in (args.campaign, args.out))
+    campaign, out = (repo_path(p) for p in (args.campaign, args.out))
     if out.exists():
         parser.error(f"{out} exists: the check writes a new directory")
     if args.windows is not None and args.windows < 1 or args.readout_per_span < 0:
@@ -276,12 +277,12 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as refused:
         parser.error(str(refused))
     inputs = round_loop.inputs_here(record["inputs"])
-    open_closed_loop(Path(inputs["instructions"]), Path(inputs["executor"]))
-    edges_reference = Path(inputs["windows"]) / "conformance" / "edges.npz"
+    paths = round_settings.CampaignPaths.of(inputs)
+    open_closed_loop(paths.instructions, paths.executor)
     torch.set_num_threads(1)
-    context = round_settings.open_context(Path(inputs["prior"]), Path(inputs["instructions"]), Path(inputs["executor"]),
-                                      edges_reference, torch.device("cpu"), Path(inputs["procedure_root"]),
-                                      procedure_rules=settings.procedure_rules, speed_mask=settings.speed_mask,
+    context = round_settings.open_context(paths, torch.device("cpu"), masks=settings.masks, variation=settings.executor_variation,
+                                          recorded_traffic=settings.recorded_traffic,
+                                          recorded_losses=settings.recorded_losses,
                                       formal=True, data=False,
                                       splits=("train", "select"))
     context = replace(context, **multi_process.process_of(args))

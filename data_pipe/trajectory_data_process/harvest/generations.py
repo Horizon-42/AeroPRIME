@@ -2,7 +2,7 @@
 
 The live harvest (``outputs/harvest``) is rebuilt whenever the roster rules change or new
 data is merged in, and every ts checkpoint fingerprints the exact bytes it trained on
-(``ts_transformer.data.data_provenance``: each airport's arrival-manifest SHA-256 and each
+(``flight_series.data_provenance``: each airport's arrival-manifest SHA-256 and each
 source track's). A checkpoint can therefore only be replayed against the generation it
 was trained on. Freezing keeps that generation: its root is MOVED aside (never edited or
 copied) and ``FROZEN.json`` records the SHA-256 of every airport's arrival and tracks
@@ -32,7 +32,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from data_roots import DATA as GENERATIONS_ROOT
+from data_roots import DATA as GENERATIONS_ROOT, arrival_manifest_path, tracks_manifest_path
+from io_utils import file_sha256
 
 FROZEN_MARKER = "FROZEN.json"
 FROZEN_SCHEMA = "harvest-frozen-generation-v1"
@@ -45,10 +46,6 @@ _AIRPORT_DIR = re.compile(r"[A-Z]{4}")
 #: on (v5 arrival rosters, 42,650 arrivals), frozen when the 2026-08-22..09-22 download
 #: was merged into the live root.
 FROZEN_GENERATIONS: tuple[str, ...] = ("harvest-v5-20260823",)
-
-
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def frozen_generation_roots() -> tuple[Path, ...]:
@@ -104,19 +101,19 @@ def freeze_generation(root: Path, *, reason: str) -> dict[str, Any]:
     for airport_dir in sorted(
         path for path in root.iterdir() if path.is_dir() and _AIRPORT_DIR.fullmatch(path.name)
     ):
-        arrivals = airport_dir / "arrivals" / "manifest.json"
-        tracks = airport_dir / "tracks" / "manifest.json"
+        arrivals = arrival_manifest_path(airport_dir.name, root)
+        tracks = tracks_manifest_path(airport_dir.name, root)
         if not arrivals.is_file() or not tracks.is_file():
             raise FileNotFoundError(
                 f"{airport_dir} lacks arrivals/manifest.json or tracks/manifest.json; "
                 "only a complete harvest root can be frozen"
             )
         airports[airport_dir.name] = {
-            "arrival_manifest_sha256": _sha256(arrivals),
+            "arrival_manifest_sha256": file_sha256(arrivals),
             "arrival_schema_version": json.loads(arrivals.read_text(encoding="utf-8"))[
                 "schema_version"
             ],
-            "tracks_manifest_sha256": _sha256(tracks),
+            "tracks_manifest_sha256": file_sha256(tracks),
         }
     if not airports:
         raise ValueError(f"{root} holds no airport harvest to freeze")

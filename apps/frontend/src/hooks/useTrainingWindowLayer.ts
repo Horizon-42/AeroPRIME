@@ -5,13 +5,15 @@
  * DA point and words as it does for stage A, since a round's sentence is read as a closed-loop one):
  *
  *  • THE OTHER AIRCRAFT (`traffic` switch, one for both): each one's track over the window, thin, in its role's colour
- *    (on its record; window A's inserted one; window D's moved one), and where each is at the cursor's time — a point with
+ *    (on its record; window A's inserted one; window D's moved one) — a recorded departure in a grey of its own
+ *    (`trafficColour`) —, and where each is at the cursor's time — a point with
  *    its key, placed between the record's 2 s rows the cursor falls between (the only number computed here: a straight
  *    line between two of the exporter's points). An aircraft not in the air at the cursor is not drawn. The traffic is on
  *    the window's clock; the cursor is on the commanded aircraft's (`onAircraftClock`).
  *  • THE LOSSES OF SEPARATION (`loss` switch) of the round on screen, between any two of the window's aircraft (stage C's:
- *    the one its commanded aircraft is in): the two at the loss's time, joined by a red line, with the minimum and the
- *    distance the judge found (the exporter's numbers); dashed when no commanded aircraft answers for it (D145).
+ *    the one its commanded aircraft is in): the two at the loss's time, each in a ring, joined by a dashed red line, with
+ *    the minimum and the distance the judge found (the exporter's numbers); thinner and fainter when no commanded aircraft
+ *    answers for it (D145).
  *  • STAGE D'S OTHER COMMANDED AIRCRAFT (frontend §5.4): each one's flown track of the round (`otherCommanded` switch),
  *    thinner and at half opacity, and its point at the cursor (always; a click selects it); a commanded aircraft's track
  *    from the row it is silent on is slate and dashed (D144), the one on screen's too.
@@ -36,39 +38,47 @@ import { isCesiumViewerUsable } from "../utils/isCesiumViewerUsable";
 import { pickTrainingWindowAircraft, useTrainingWindowLayers } from "../data/trainingWindowLayers";
 import { useTrainingLabels } from "../data/trainingLabels";
 import {
-  lossesOf,
+  lostWith,
   onAircraftClock,
   onWindowClock,
-  otherOf,
   silentFromS,
   trackAt,
+  trafficClassOf,
   trainingWindowOriginOf,
   windowAircraftAt,
   windowShiftText,
   type TrainingWindowOrigin,
-  type TrainingWindowRole,
+  type TrainingWindowTraffic,
 } from "../data/trainingWindowSample";
 import { roundKind } from "../data/trainingSentenceKind";
 import {
-  TRAINING_FAILURE_COLOR, TRAINING_SENTENCE_COLOR, TRAINING_TRAFFIC_COLOR,
+  TRAINING_FAILURE_COLOR, TRAINING_SENTENCE_COLOR, TRAINING_TRAFFIC_CLASS_COLOR, TRAINING_TRAFFIC_COLOR, TRAINING_TRAFFIC_TRACK_ALPHA,
 } from "../utils/trainingWordColors";
-import { TRAINING_LOSS_KIND_TEXT, TRAINING_OUTCOME_TAG } from "../data/trainingText";
-import { TRAFFIC_POINT_PX } from "../scene/aircraftPoint";
-import { airLine, entityGroup, lonLatHeights, marker } from "../scene/trainingEntities";
-import { runwayInForce } from "../data/trainingProcedure";
-import { drawProcedureLimits } from "../scene/trainingProcedure";
+import { TRAINING_LOSS_KIND_TEXT, TRAINING_OUTCOME_TAG, TRAINING_TRAFFIC_CLASS_TEXT } from "../data/trainingText";
+import { POINT_OUTLINE_PX, TRAFFIC_POINT_PX } from "../scene/aircraftPoint";
+import { LOSS_HOLE } from "../scene/chartSymbols";
+import { airLine, entityGroup, fixMarker, lonLatHeights, marker } from "../scene/trainingEntities";
+import useProcedureLimits from "./useProcedureLimits";
 import { callsignOfKey } from "../utils/flightKey";
 
 /** The id prefix of another commanded aircraft's point at the cursor: a click on one selects that aircraft. */
 const COMMANDED_AT = "training-window-commanded-at-";
 
-/** Each role's colour: an aircraft on its record, window A's inserted one, window D's moved one. */
-const TRAINING_WINDOW_ROLE_COLOR_MOVED = "#fbbf24";
-export const TRAINING_WINDOW_ROLE_COLOR: Record<TrainingWindowRole, string> = {
-  recorded: TRAINING_TRAFFIC_COLOR,
-  inserted: "#f472b6",
-  moved: TRAINING_WINDOW_ROLE_COLOR_MOVED,
-};
+/** A traffic aircraft's colour: its class's, red when it is in a loss with the commanded aircraft on screen. */
+function trafficColour(aircraft: TrainingWindowTraffic, lost: Set<string>): string {
+  return lost.has(aircraft.key) ? TRAINING_FAILURE_COLOR : TRAINING_TRAFFIC_CLASS_COLOR[trafficClassOf(aircraft)];
+}
+
+/** Its runway as its label and its description name it: the one it departs from, or lands on. */
+const runwayText = (aircraft: TrainingWindowTraffic, runway: string) =>
+  `${trafficClassOf(aircraft) === "departure" ? "departing " : ""}${runway}`;
+
+/** It as its track's description names it: its class, its shift, its runway. */
+function trafficText(aircraft: TrainingWindowTraffic): string {
+  const shift = aircraft.shiftS === null ? "" : `, shifted ${windowShiftText(aircraft.shiftS)}`;
+  return `${callsignOfKey(aircraft.key)} (${TRAINING_TRAFFIC_CLASS_TEXT[trafficClassOf(aircraft)]}${shift}) · ` +
+    runwayText(aircraft, `runway ${aircraft.runway}`);
+}
 
 const ENTITY = {
   track: (key: string) => `training-window-track-${key}`,
@@ -83,21 +93,17 @@ const ENTITY = {
   movedStart: "training-window-moved-start",
 };
 /** Window B's moved start: the colour of the moved aircraft of window D (a start moved, not the record). */
-const MOVED_START_COLOR = TRAINING_WINDOW_ROLE_COLOR_MOVED;
+const MOVED_START_COLOR = TRAINING_TRAFFIC_CLASS_COLOR.moved;
 
-/** The keys of the other aircraft of the losses the commanded aircraft on screen is in, in its round. */
-function lostWith(origin: TrainingWindowOrigin): Set<string> {
-  const id = origin.aircraft.datasetId;
-  return new Set(lossesOf(origin.end, id).map((loss) => otherOf(loss, id)));
-}
+/** The ring at each end of a loss of separation on screen (px): just around an aircraft's point with its outline. */
+const LOSS_RING_PX = (TRAFFIC_POINT_PX + 2 * POINT_OUTLINE_PX) / LOSS_HOLE;
 
 function drawTrafficTracks(viewer: Cesium.Viewer, origin: TrainingWindowOrigin) {
   const group = entityGroup(viewer);
   const lost = lostWith(origin);
   for (const aircraft of origin.window.traffic) {
-    const hue = lost.has(aircraft.key) ? TRAINING_FAILURE_COLOR : TRAINING_WINDOW_ROLE_COLOR[aircraft.role];
-    group.add(airLine(ENTITY.track(aircraft.key), `${callsignOfKey(aircraft.key)} (${aircraft.role}${aircraft.shiftS === null ? "" : `, shifted ${windowShiftText(aircraft.shiftS)}`}) · runway ${aircraft.runway}`,
-      Cesium.Cartesian3.fromDegreesArrayHeights(lonLatHeights(aircraft)), hue, 1.5, 0.6));
+    group.add(airLine(ENTITY.track(aircraft.key), trafficText(aircraft),
+      Cesium.Cartesian3.fromDegreesArrayHeights(lonLatHeights(aircraft)), trafficColour(aircraft, lost), 1.5, TRAINING_TRAFFIC_TRACK_ALPHA));
   }
   return group;
 }
@@ -110,19 +116,18 @@ function drawTrafficAt(viewer: Cesium.Viewer, origin: TrainingWindowOrigin, time
   for (const aircraft of origin.window.traffic) {
     const at = trackAt(aircraft, windowS);
     if (at === null) continue;
-    const hue = lost.has(aircraft.key) ? TRAINING_FAILURE_COLOR : TRAINING_WINDOW_ROLE_COLOR[aircraft.role];
-    const name = `${callsignOfKey(aircraft.key)} · ${aircraft.runway}`;
-    group.add(marker(ENTITY.at(aircraft.key), `${name} at ${timeS.toFixed(0)} s`, Cesium.Cartesian3.fromDegrees(...at), hue, TRAFFIC_POINT_PX,
-      labelled ? name : undefined));
+    const name = `${callsignOfKey(aircraft.key)} · ${runwayText(aircraft, aircraft.runway)}`;
+    group.add(marker(ENTITY.at(aircraft.key), `${name} at ${timeS.toFixed(0)} s`, Cesium.Cartesian3.fromDegrees(...at),
+      trafficColour(aircraft, lost), TRAFFIC_POINT_PX, labelled ? name : undefined));
   }
   return group;
 }
 
 /** Every loss of separation of the round on screen, between any two of the window's aircraft (stage C's: the one its
- *  commanded aircraft is in): the two at the loss's time joined by a red line, with the minimum and the distance; dashed
- *  when no commanded aircraft answers for it (a loss the records also have, multi-aircraft control D145); ``labelled``: the
- *  numbers written at it. */
-function drawLosses(viewer: Cesium.Viewer, origin: TrainingWindowOrigin, labelled: boolean) {
+ *  commanded aircraft is in): the two at the loss's time, each in a ring just around its point (a filled point is an aircraft), joined by a red
+ *  line, dashed (a solid line is a track), with the minimum and the distance; thinner and fainter when no commanded aircraft
+ *  answers for it (a loss the records also have, multi-aircraft control D145); ``labelled``: the numbers written at it. */
+export function drawLosses(viewer: Cesium.Viewer, origin: TrainingWindowOrigin, labelled: boolean) {
   const group = entityGroup(viewer);
   const place = origin.window.rounds.indexOf(origin.end);
   origin.end.losses.forEach((loss, k) => {
@@ -136,10 +141,11 @@ function drawLosses(viewer: Cesium.Viewer, origin: TrainingWindowOrigin, labelle
       : `${loss.answering.map(callsignOfKey).join(", ")} answer${loss.answering.length === 1 ? "s" : ""} for it`;
     const text = `lost separation (${TRAINING_LOSS_KIND_TEXT[loss.kind]}) · ${loss.distanceM.toFixed(0)} m of ` +
       `${loss.requiredM.toFixed(0)} m required · ${answered}`;
-    group.add(airLine(ENTITY.loss(k), text, [oneAt, twoAt], TRAINING_FAILURE_COLOR, 3, 1, loss.answering.length === 0));
-    group.add(marker(ENTITY.lossOwn(k), `${callsignOfKey(first)} at the loss (${loss.timeS.toFixed(0)} s of the window)`, oneAt, TRAINING_FAILURE_COLOR, 10,
-      labelled ? text : undefined));
-    group.add(marker(ENTITY.lossOther(k), `${callsignOfKey(second)} at the loss`, twoAt, TRAINING_FAILURE_COLOR, 10));
+    const [width, alpha] = loss.answering.length === 0 ? [2, 0.55] : [3, 1];
+    group.add(airLine(ENTITY.loss(k), text, [oneAt, twoAt], TRAINING_FAILURE_COLOR, width, alpha, true));
+    group.add(fixMarker(ENTITY.lossOwn(k), `${callsignOfKey(first)} at the loss (${loss.timeS.toFixed(0)} s of the window)`, oneAt, "loss",
+      TRAINING_FAILURE_COLOR, LOSS_RING_PX, labelled ? { text } : undefined));
+    group.add(fixMarker(ENTITY.lossOther(k), `${callsignOfKey(second)} at the loss`, twoAt, "loss", TRAINING_FAILURE_COLOR, LOSS_RING_PX));
   });
   return group;
 }
@@ -231,16 +237,7 @@ export default function useTrainingWindowLayer(): void {
   const flight = mode === "training" && trainingSelection !== null ? trainingSelection.flight : null;
   const origin = flight === null ? undefined : trainingWindowOriginOf(flight);
   const { trainingCursorS } = useTrainingCursor();
-
-  // the runway the procedure's masks act on: the one in force at the cursor's row in the round's sentence on screen
-  const closed = flight === null || origin === undefined ? null : flight.closedLoop[String(origin.sample.model.rowIntervalS)];
-  const designated = closed === null ? -1
-    : runwayInForce(closed.events, Math.max(Math.floor((trainingCursorS - closed.startS) / closed.rowIntervalS + 1e-9), 0));
-  useEffect(() => {
-    if (!isCesiumViewerUsable(viewer) || origin === undefined || !layers.procedure) return;
-    const group = drawProcedureLimits(viewer, origin.sample.procedure, designated, labels.runways);
-    return () => group.remove();
-  }, [viewer, origin, designated, layers.procedure, labels.runways]);
+  useProcedureLimits(origin?.sample, flight, layers.procedure);
 
   useEffect(() => {
     if (!isCesiumViewerUsable(viewer) || origin === undefined || !layers.traffic) return;

@@ -14,7 +14,7 @@ from trajectory_data_process.harvest.airports import (
     threshold_frame_snapshot,
 )
 from trajectory_data_process.harvest.store import ALTITUDE_SOURCE
-from trajectory_data_process.harvest.observed import (
+from observed_evaluation.observed import (
     observed_record,
     source_event_availability,
 )
@@ -237,7 +237,7 @@ def test_observed_record_names_the_resolved_airframe_type_and_omits_it_when_unre
     """The speed gate keys on ``source.aircraft_type`` (judge.speed_gate.TYPECODE_KEYS):
     a resolvable icao24 writes the identity's ICAO type and the resolved landing mass into
     the states; an unresolvable one writes no type and the nominal mass."""
-    from trajectory_data_process.harvest import observed as observed_module
+    from observed_evaluation import observed as observed_module
 
     track, runway = _estimated_track_and_runway()
     monkeypatch.setattr(
@@ -276,7 +276,7 @@ def test_the_flyable_baseline_leaves_out_an_airframe_no_model_flies(monkeypatch)
     and a record without a type (identity unresolved) are left out by the airframe rule's reasons."""
     from flight_scenarios.scenario import NO_FLIGHT_MODEL, NO_TYPE
     from judge.records import record_from_dict
-    from trajectory_data_process.harvest import observed as observed_module
+    from observed_evaluation import observed as observed_module
 
     track, runway = _estimated_track_and_runway()
     for resolved, reason in (((64_500.0, "A320"), None), ((None, "PC12"), NO_FLIGHT_MODEL), (None, NO_TYPE)):
@@ -294,7 +294,7 @@ def test_the_observed_batch_writes_the_whole_report_and_the_flyable_one(tmp_path
     from evaluation.tests.factories import assessment_context, observed_payload, write_batch
     from flight_scenarios.scenario import NO_TYPE
     from judge.metrics import OBSERVED_AVAILABILITY_DENOMINATOR
-    from trajectory_data_process.harvest.observed import (
+    from observed_evaluation.observed import (
         FLYABLE_REPORT_NAME, REPORT_NAME, SUMMARY_NAME, evaluate_observed, write_observed_reports,
     )
     from trajectory_data_process.harvest.store import HarvestPaths
@@ -313,7 +313,7 @@ def test_the_observed_batch_writes_the_whole_report_and_the_flyable_one(tmp_path
     }
     (paths.approach / SUMMARY_NAME).write_text(json.dumps(summary), encoding="utf-8")
 
-    whole, flyable = evaluate_observed(paths, contexts={("KRDU", "05L"): assessment_context()}, winds={})
+    whole, flyable = evaluate_observed(paths, contexts={("KRDU", "05L"): assessment_context()}, wind_fields={})
     write_observed_reports(paths, whole, flyable)
 
     written = json.loads((paths.approach / REPORT_NAME).read_text(encoding="utf-8"))
@@ -327,7 +327,7 @@ def test_the_observed_batch_writes_the_whole_report_and_the_flyable_one(tmp_path
 
 def test_a_failed_observed_rebuild_leaves_the_previous_records_and_summary(tmp_path, monkeypatch):
     """Records are built in a staging directory and swapped in only when all succeeded."""
-    from trajectory_data_process.harvest import observed
+    from observed_evaluation import observed
     from trajectory_data_process.harvest.store import HarvestPaths
 
     paths = HarvestPaths(tmp_path, "KAAA")
@@ -359,8 +359,8 @@ def test_a_failed_observed_rebuild_leaves_the_previous_records_and_summary(tmp_p
 
 def test_the_observed_record_s_id_is_the_one_its_flight_key_was_built_from(monkeypatch):
     """A callsign with blanks (the fleet holds such, e.g. ``'0  YP'``) is written as the flight_key's id, not raw."""
-    from flight_scenarios.identity import flight_key
-    from trajectory_data_process.harvest import observed as observed_module
+    from trajectory_data_process.identity import flight_key
+    from observed_evaluation import observed as observed_module
 
     track, runway = _estimated_track_and_runway()
     track = {**track, "callsign": "0  YP", "flight_key": "0YP_18_abc123_20260812T000000Z"}
@@ -379,7 +379,7 @@ def _two_assigned_tracks_one_arrival(tmp_path, monkeypatch):
     import json
     from types import SimpleNamespace
 
-    from trajectory_data_process.harvest import observed
+    from observed_evaluation import observed
     from trajectory_data_process.harvest.arrivals import SCHEMA_VERSION, arrival_manifest_path
     from trajectory_data_process.harvest.store import HarvestPaths
 

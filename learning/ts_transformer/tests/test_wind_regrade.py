@@ -11,7 +11,8 @@ from datetime import timedelta
 import pytest
 import torch
 
-from judge.wind import WindObservation, WindTable, parse_landing_time
+from judge.wind import WindObservation, WindTable
+from traffic_scene.grid import parse_utc
 from ts_transformer.campaign.wind_regrade import regrade, row0_utc_s, tally
 from labeller.artefact import load_signals
 from ts_transformer.tests.test_prior_free_generation import generate
@@ -38,7 +39,7 @@ def _again(tmp_path, monkeypatch, table_of):
 
 
 def _calm(row0, geometry):
-    when = parse_landing_time("1970-01-01T00:00:00Z") + timedelta(seconds=row0)
+    when = parse_utc("1970-01-01T00:00:00Z") + timedelta(seconds=row0)
     return WindTable("XXX", [WindObservation(when, None, 0.0, None)])
 
 
@@ -74,7 +75,7 @@ def test_row_0_is_the_first_predicted_step_on_the_flights_utc_clock():
         time_s = [2.0 * k for k in range(40)]
 
     # the 2 s row 3 + 4 · 2 = 11 of the flight: 22 s after its entry
-    assert row0_utc_s(Signals(), Sentence(), 2) == parse_landing_time("2026-08-12T00:00:22Z").timestamp()
+    assert row0_utc_s(Signals(), Sentence(), 2) == parse_utc("2026-08-12T00:00:22Z").timestamp()
 
 
 def test_the_tally_counts_each_side_airport_and_stratum_and_the_turns_each_way():

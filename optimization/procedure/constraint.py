@@ -60,27 +60,6 @@ class AltitudeWindow:
             return self.min_ft_msl if self.min_ft_msl is not None else self.max_ft_msl
         return self.min_ft_msl if self.min_ft_msl is not None else self.max_ft_msl
 
-    @classmethod
-    def from_payload(cls, value: Any) -> "AltitudeWindow | None":
-        if not isinstance(value, dict):
-            return None
-        return cls(
-            kind=str(value.get("kind", UNKNOWN)),
-            min_ft_msl=_as_float(value.get("minFtMsl")),
-            max_ft_msl=_as_float(value.get("maxFtMsl")),
-            source_text=value.get("sourceText"),
-        )
-
-    def to_payload(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {"kind": self.kind}
-        if self.min_ft_msl is not None:
-            payload["minFtMsl"] = self.min_ft_msl
-        if self.max_ft_msl is not None:
-            payload["maxFtMsl"] = self.max_ft_msl
-        if self.source_text is not None:
-            payload["sourceText"] = self.source_text
-        return payload
-
 
 def altitude_window_from_cifp(altitude: Any) -> AltitudeWindow | None:
     """Canonical conversion from a coded CIFP leg altitude to an AltitudeWindow.
@@ -144,22 +123,6 @@ class ProcedureConstraintWaypoint:
     speed_max_kt: float | None
     distance_from_start_m: float
 
-    @classmethod
-    def from_payload(cls, value: dict[str, Any]) -> "ProcedureConstraintWaypoint":
-        return cls(
-            fix_id=str(value.get("fixId", "")),
-            ident=str(value.get("ident", "")),
-            role=str(value.get("role", "")),
-            leg_type=str(value.get("legType", "")),
-            lon_deg=float(value["lonDeg"]),
-            lat_deg=float(value["latDeg"]),
-            altitude=AltitudeWindow.from_payload(value.get("altitude")),
-            altitude_ref_ft=_as_float(value.get("altitudeRefFt")),
-            geometry_alt_ft=_as_float(value.get("geometryAltFt")),
-            speed_max_kt=_as_float(value.get("speedMaxKt")),
-            distance_from_start_m=float(value.get("distanceFromStartM", 0.0)),
-        )
-
 
 @dataclass(frozen=True)
 class Glidepath:
@@ -179,33 +142,6 @@ class ProcedureConstraint:
     waypoints: tuple[ProcedureConstraintWaypoint, ...]
 
     # ── parsing ────────────────────────────────────────────────────────────
-    @classmethod
-    def from_payload(cls, payload: Any) -> "ProcedureConstraint | None":
-        """Parse the JSON the frontend ships (the request ``procedureConstraint``)."""
-        if not isinstance(payload, dict):
-            return None
-        raw_waypoints = payload.get("waypoints")
-        if not isinstance(raw_waypoints, list) or not raw_waypoints:
-            return None
-        glidepath_payload = payload.get("glidepath")
-        glidepath = None
-        if isinstance(glidepath_payload, dict):
-            angle = _as_float(glidepath_payload.get("angleDeg"))
-            if angle is not None:
-                glidepath = Glidepath(angle, _as_float(glidepath_payload.get("tchFt")))
-        return cls(
-            procedure_uid=str(payload.get("procedureUid", "")),
-            airport_icao=str(payload.get("airportIcao", "")),
-            runway_ident=payload.get("runwayIdent"),
-            branch_id=str(payload.get("branchId", "")),
-            approach_course_deg=_as_float(payload.get("approachCourseDeg")),
-            glidepath=glidepath,
-            nominal_speed_kt=float(payload.get("nominalSpeedKt", 0.0)),
-            waypoints=tuple(
-                ProcedureConstraintWaypoint.from_payload(item) for item in raw_waypoints
-            ),
-        )
-
     @classmethod
     def from_detail_document(
         cls,

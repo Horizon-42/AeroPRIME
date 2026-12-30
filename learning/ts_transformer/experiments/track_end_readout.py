@@ -33,9 +33,9 @@ from typing import Any, Iterator, Sequence
 
 import numpy as np
 
-from judge.landing import LANDED
-from ts_transformer.campaign.baseline_judge import OPTIMIZER_READOUT_SCHEMA
-from ts_transformer.campaign.baseline_judge import READOUT_SCHEMA as BASELINE_SCHEMA
+from landing_judge import LANDED
+from ts_transformer.campaign.baseline_records import OPTIMIZER_READOUT_SCHEMA
+from ts_transformer.campaign.baseline_records import READOUT_SCHEMA as BASELINE_SCHEMA
 from ts_transformer.campaign.free_generation import FREE_GENERATION_SCHEMA, read_sentences
 from ts_transformer.campaign.track_end import (
     HORIZON_FIELDS, arc_errors, at_threshold, gate_offsets, gate_runway, horizon_errors, runway_in_force,
@@ -47,7 +47,8 @@ from io_utils import utc_now, write_json_atomic
 from ts_transformer.prior import training_files as files
 from ts_transformer.prior.checkpoint import holds_written_claim, written_claim
 from ts_transformer.prior.selection import side
-from ts_transformer.repo_layout import REPO_ROOT, git_state, repo_relative, this_checkout
+from ts_transformer.repo_layout import git_state, repo_relative, this_checkout
+from data_roots import repo_path
 
 #: v5 (2026-11-08): no common plane: the errors against the observed track from geodetic positions (3D in
 #: earth-centred coordinates, horizontal on the ellipsoid, east/north at the observed point), the gate's components on
@@ -146,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True, help="a new directory")
     parser.add_argument("--smoke", action="store_true", help="SMOKE: allowed from a tree with changes; recorded")
     args = parser.parse_args(argv)
-    readout_dir, out = (p if p.is_absolute() else REPO_ROOT / p for p in (args.readout, args.out))
+    readout_dir, out = (repo_path(p) for p in (args.readout, args.out))
     if out.exists():
         parser.error(f"{out} exists; a readout is written once, into a new directory")
     git = git_state()

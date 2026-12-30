@@ -20,16 +20,21 @@ Everything below is a contract this seam owns; getting one wrong is silent, not 
   above were taken with EGM96. Nothing in the live code models the geoid any more:
   `datum.geoid_undulation_m` (EGM96 via pyproj) was deleted with its last caller, the backend's
   live executor.
+- **The recorded kinds convert here too** (`datum.recorded_to_msl`, design
+  `docs/data_pipe/traffic_windows/recorded_traffic_kinds.md` S3): a departure by its runway's offset (as an arrival),
+  an `other` track by the airport's (`harvest.airports.airport_hae_minus_msl_m`, N of the CIFP Path Point nearest the
+  reference point; within 0.1 m of the runways' on the six airports); once, keyed on `altitude_source`.
 - **Do NOT move this into the harvest**: CZML positions are consumed by Cesium as metres above
   the ellipsoid (`apps/frontend/src/types/czml.d.ts`) and are CORRECT as recorded — converting at
   the source fixes modeling and breaks the viewer by the same 33 m.
 - The conversion is keyed on `altitude_source` (hence idempotent) and reaches FOUR ingest paths
-  — `load_model_arrivals`, `build_scenario`, `ts_transformer/data/series.py` (which reads bare
+  — `datum.flights_to_msl`, `build_scenario`, `data_pipe/flight_series/series.py` (which reads bare
   waypoints and so cannot self-protect) and the harvest's observed records
-  (`harvest/observed.observed_record`, since 2026-09-25); unknown/missing sources RAISE rather than
-  defaulting, and `"synthetic"` is already-MSL. `HAE_ALTITUDE_SOURCE` is a MIRROR of
-  `harvest.store.ALTITUDE_SOURCE` (the harvest imports `datum`, so importing back would cycle),
-  pinned by `tests/test_datum.py`.
+  (`observed_evaluation.observed.observed_record`, since 2026-09-25); unknown/missing sources RAISE rather than
+  defaulting, and `"synthetic"` is already-MSL. `HAE_ALTITUDE_SOURCE` IS
+  `harvest.store.ALTITUDE_SOURCE`, imported (no mirror since architecture review 2.5: the harvest imports nothing of
+  this package; the flight identity is `trajectory_data_process.identity`, the observed evaluation
+  `data_pipe/observed_evaluation/`, a step above both).
 - **The seam is symmetric on the way OUT**: modeling records (`*_states.json`, predictions) are
   MSL, and `build_scenario_comparison_czml._states_to_waypoints` — the single point every
   record-derived entity flows through — adds the record's own `source.hae_minus_msl_m` back (the
@@ -47,12 +52,16 @@ Everything below is a contract this seam owns; getting one wrong is silent, not 
 ## Flight identity
 
 - **A flight's identity is `flight_key` = `id_runway_icao24_landingTime`
-  (`flight_scenarios.identity`), NEVER `id` alone — and this has bitten four separate layers.**
+  (`trajectory_data_process.identity`), NEVER `id` alone — and this has bitten four separate layers.**
   The raw harvest carries **no unique flight id at all**: `id` is a copy of the callsign, and
   OpenSky stores state vectors by icao24 + time, so an "arrival" is a segment this project
   derives — identity is (which aircraft, when). Measured on the 996 KRDU arrivals: `id` → 552
   distinct, `icao24` → 717, `id_runway` → 778, `id_runway_icao24` → 874, **`icao24`+landing time
   → 996**. The extra fields in `flight_key` are for filename readability, not uniqueness.
+- **The recorded kinds share the namespace, never a key** (`identity.departure_key` `id_D<runway>_icao24_liftoff`,
+  `other_key` `id_X_icao24_entry`, to the second; `key_kind` reads the kind back): a runway ident begins with a digit,
+  so the marks `D`/`X` cannot collide with an arrival's `flight_key`. `track_id` is the harvest's `id` (callsign, else
+  icao24), one definition.
 - Casualties: the ts train/val/test split (leaked; `predict --split test` returned every
   namesake, 48 flights for an 18-flight split), the comparison-CZML group key (`id_runway`
   silently dropped 22% of a full batch), the FlightTable optimizer join (callsign-keyed;
@@ -62,9 +71,8 @@ Everything below is a contract this seam owns; getting one wrong is silent, not 
 - The same function produces the ts record stems, the optimizer's record filenames
   (`scenario_batch.scenario_filename` wraps it), the CZML group key (via the record filename stem), the
   observed-layer entity ids (`generate_czml`, which RAISES on a duplicate identity), and the
-  comparison reference lookup — so they cannot drift. `apps/frontend/python/flight_identity.py` is
-  a deliberate MIRROR (frontend tooling must not import the modeling tree); both copies are
-  pinned to the vector `EJA969_05R_ad7f04_20260618T213736Z`, **change them together**.
+  comparison reference lookup — so they cannot drift. `apps/publishing` imports
+  `trajectory_data_process.identity` (its old mirror was deleted, architecture review 2.8).
 - Corollaries: entity `name` (the callsign) is the ONLY display text (FlightTable/approach view
   render names, never ids); **positional `_N` id re-uniquing is deleted from the landing path**
   (`czml_export.classify_landing_flights`, `build_arrivals.merge_landing_flights`) because each
@@ -91,14 +99,10 @@ Everything below is a contract this seam owns; getting one wrong is silent, not 
 Full text: `docs/data_pipe/flight_scenarios/population_reference.md` (FS1–FS4, moved there verbatim 2026-09-16; FS5–FS6 added 2026-09-24;
 FS7–FS9 2026-09-25).
 
-- **`build_scenarios_from_arrivals` is strict; `dataset.build_scenario_dataset` is the batch
-  layer**: a flight with no usable fitted final approach (~0.08 % of the roster) raises
-  `UnusableFittedApproach` — its own type, so a broad `except ValueError` cannot swallow a real
-  contract violation — and the batch layer drops and NAMES it (FS1).
-- **`--max-per-runway` caps the population, and the cap is written down**: default 2000, evenly
-  spaced over landing time, derived from the arrival roster alone, so both prepared datasets
-  select the SAME flights (the `fitted_adsb` vs `runway` comparison stays paired); every decision
-  lands in `<scenarios>.selection.json` — a bounded population not stated reads as a full one (FS2).
+- **`build_scenario` is strict**: a flight with no usable fitted final approach (~0.08 % of the roster) raises
+  `UnusableFittedApproach` — its own type, so a broad `except ValueError` cannot swallow a real contract violation
+  (FS1). The scenario-set CLI, its batch layer and its per-runway cap (FS2) were deleted 2026-11-20 (architecture review
+  §5, the user: no consumer left; `data/flight_scenarios/` holds the sets they wrote).
 - **`source["dynamics_typecode"]` is what `evaluation`'s v9 threshold speed gate keys on** (the
   type the model FLEW); both record producers copy `scenario.source`, so this one write covers
   both; `source["landing_aero"]` is provenance only, no longer read (FS3).
@@ -113,15 +117,8 @@ FS7–FS9 2026-09-25).
   the arrivals loader requires the TCH and glidepath, and no roster, live or frozen, has a flight
   without them (FS7).
 - **The ts and optimizer populations are different flights and nothing joins them**: ts keeps what
-  `UnusableFittedApproach` drops, applies its own aircraft filter and the lateral-pass roster; the
-  optimizer applies the per-runway cap. Per-airport rates across the two are over different flights
-  (FS8).
-
-## Scene context
-
-- **`scene_context` (no live consumer)**: a track that landed by t₀ is a landing, never a neighbour; a
-  neighbour not closing on the threshold has no ETA; two samples at one time are refused; the
-  membership constants are mirrors pinned to ts `final_approach_geometry`; `hour_utc` is UTC (FS9).
+  `UnusableFittedApproach` drops, applies its own aircraft filter and the lateral-pass roster. Per-airport rates
+  across the two are over different flights (FS8).
 
 ## Crossing span (observed records say where their crossing lives)
 
@@ -134,7 +131,7 @@ FS7–FS9 2026-09-25).
   crossing ground speed (fallback: last measured V, recorded as `v_source`),
   ψ/γ/m carried from the last established sample, t = trapezoidal
   `extrapolation / mean(V_last, V_cross)`. Consumed by
-  `data_pipe/trajectory_data_process/harvest/observed.py` (the only span-producing record
+  `data_pipe/observed_evaluation/observed.py` (the only span-producing record
   writer today — optimizer/ts references carry no event and stay markerless).
 
 ## Runway target
@@ -144,7 +141,7 @@ FS7–FS9 2026-09-25).
   (the Path Point LTP on an LPV runway, the Runway record's otherwise); until then it read the
   OurAirports threshold of `runway_thresholds.json`, 6.69 m from the CIFP at KRDU 05L. The real
   pipeline copies the same `Runway` (`arrivals.runway_target(runway)`), and the synthetic fixtures
-  (`ts_transformer/data/synthetic.py`, `tests/support.terminal_contexts`) build on it too.
+  (`ts_transformer/tests/support_synthetic.py`, `tests/support.terminal_contexts`) build on it too.
   `judge.arrival._require_target_agrees_with_runway_data` catches any mix at 1 cm.
 - **The threshold target's speed is the airframe's PUBLISHED approach speed at the target mass**
   (since 2026-09-24): `approach.reference_speed_ms(m)` = the `simulation/aircraft/reference_speeds.json` row

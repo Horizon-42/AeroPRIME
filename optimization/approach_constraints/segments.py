@@ -71,6 +71,9 @@ class LpvFinalSpec:
     course_width_m: float
     tdze_m: float
     tch_m: float
+    #: the earth's radius of curvature along the course at the threshold (`final_approach.glidepath`): the
+    #: glidepath is a straight line in space, d²/(2R) above the flat formula
+    radius_m: float
     gpa_deg: float = 3.0
     below_m: float = DEFAULT_GLIDEPATH_BELOW_M
     above_m: float = DEFAULT_GLIDEPATH_ABOVE_M

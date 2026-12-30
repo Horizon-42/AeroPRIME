@@ -10,6 +10,7 @@ import {
   bracketBy,
   clampedBracket,
   drawnBracket,
+  farthestFromLine,
   lerpAngleAt,
   lerpAt,
 } from "../trackSampling";
@@ -78,5 +79,22 @@ describe("a drawn aircraft's pose", () => {
 
   it("has no bank when its source has none", () => {
     expect(poseAt({ ...track, attitude: { ...track.attitude, bankRightDeg: null } }, 101)!.bankRightDeg).toBeNull();
+  });
+});
+
+describe("farthestFromLine", () => {
+  const line = { eM: [0, 100, 200], nM: [0, 0, 0], altitudeMslM: [300, 290, 280] };
+
+  it("measures in place, not in time, and lets the track's end lie one step past the line", () => {
+    expect(farthestFromLine({ eM: [30, 170, 270], nM: [0, 0, 0], altitudeMslM: [297, 283, 273] }, line).horizontalM).toBeCloseTo(0, 9);
+    const off = farthestFromLine({ eM: [50], nM: [40], altitudeMslM: [305] }, line);
+    expect(off.horizontalM).toBeCloseTo(40, 9);
+    expect(off.verticalM).toBeCloseTo(10, 9);
+    expect(farthestFromLine({ eM: [400], nM: [0], altitudeMslM: [270] }, line).horizontalM).toBeCloseTo(100, 9);
+  });
+
+  it("is the distance to the point for a line of one point", () => {
+    expect(farthestFromLine({ eM: [3], nM: [4], altitudeMslM: [12] }, { eM: [0], nM: [0], altitudeMslM: [10] }))
+      .toEqual({ horizontalM: 5, verticalM: 2 });
   });
 });

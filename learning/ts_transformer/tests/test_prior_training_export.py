@@ -19,13 +19,13 @@ from ts_transformer.experiments import prior_training_export as export
 from ts_transformer.campaign.free_generation import Stored
 from ts_transformer.campaign.training_sets import SplitFlights
 from vocabulary.grammar import column_words
-from vocabulary.words import ALTITUDE, ANGLE, HEADING, UNCHANGED, Words
+from vocabulary.words import ALTITUDE, HEADING, SPEED, UNCHANGED, Words
 from labeller import training_files as stage_a_files
 from labeller.artefact import load_signals
 from ts_transformer.prior import training_files as files
 from vocabulary.masks.procedure import Final
 from ts_transformer.campaign import training_procedure
-from ts_transformer.tests.support import MISSED_M, instruction_spec
+from ts_transformer.tests.support import MISSED_M, WAITS_FOR_FRONTEND, instruction_spec
 from ts_transformer.tests.test_prior_free_generation import generate
 from ts_transformer.tests.test_window_training_export import FIXTURE_RUN_CONFIG
 
@@ -34,7 +34,8 @@ CPU = torch.device("cpu")
 
 def stored_of(generated, flight, sample=0):
     """A free sentence as the readout's reader gives it back (`free_generation.read_sentences`)."""
-    return Stored(generated.index, sample, generated.words, generated.word_probability, generated.states,
+    return Stored(generated.index, sample, generated.words, generated.positions, generated.word_probability,
+                  generated.truncated_mass, generated.states,
                   generated.go_around_probability,
                   generated.go_around_permitted, generated.on_final, generated.blocked,
                   {"index": generated.index, "dataset_id": flight["dataset_id"], "airport": flight["airport"],
@@ -61,7 +62,7 @@ def test_a_sentence_flown_again_gives_its_readout_s_states_and_outcome(tmp_path,
     assert track["rows"] == len(track["eM"]) == len(track["heightMslM"]) == len(payload["attitude"]["headingDeg"])
     shared = min(track["rows"], len(flown))
     assert np.allclose(track["heightMslM"][:shared], flown[:shared, 2], atol=0.051)
-    assert set(payload["blocked"]) == {"heading", "altitude", "angle"}
+    assert set(payload["blocked"]) == {"heading", "altitude"}
     assert all(len(rows) == len(generated.words) for rows in payload["blocked"].values())
     assert len(payload["goAroundProbability"]) == len(payload["onFinal"]) == len(generated.words)
     # each word's probability, the readout's, at its written digits
@@ -72,7 +73,8 @@ def test_a_sentence_flown_again_gives_its_readout_s_states_and_outcome(tmp_path,
     assert bands and all(band["stopRow"] <= track["rows"] for band in bands if band["stopRow"] > band["firstRow"])
     # each word judged from the flown row where the executor heard it: its said row × Δ / 2 s
     every = int(round(interval_s / words.spec.step_s))
-    said_rows = [t for t, row in enumerate(generated.words) if row[HEADING] != UNCHANGED]
+    said_rows = [t for t, row in enumerate(generated.words)                # a class said, or a position alone
+                 if row[HEADING] != UNCHANGED or not np.isnan(generated.positions[t, HEADING])]
     assert [band["row"] for band in bands] == [t * every for t in said_rows][: len(bands)]
 
 
@@ -105,13 +107,13 @@ def test_a_sentence_flown_again_is_refused_unless_it_gives_the_readout_back(tmp_
 def test_the_blocked_words_are_written_as_the_vocabulary_s_values():
     words = Words(instruction_spec())
     altitude = list(column_words(ALTITUDE, words, 2))
-    angle = list(column_words(ANGLE, words, 2))
+    speed = list(column_words(SPEED, words, 2))
     mask_altitude = np.zeros((2, len(altitude)), dtype=bool)
     mask_altitude[1, [2, 3]] = True
-    mask_angle = np.zeros((2, len(angle)), dtype=bool)
-    mask_angle[0, -1] = True
-    out = prior_sets.blocked_payload({ALTITUDE: mask_altitude, ANGLE: mask_angle}, 2, words)
-    assert out == {"altitude": [[], [int(altitude[2]), int(altitude[3])]], "angle": [[int(angle[-1])], []]}
+    mask_speed = np.zeros((2, len(speed)), dtype=bool)
+    mask_speed[0, -1] = True
+    out = prior_sets.blocked_payload({ALTITUDE: mask_altitude, SPEED: mask_speed}, 2, words)
+    assert out == {"altitude": [[], [int(altitude[2]), int(altitude[3])]], "speed": [[int(speed[-1])], []]}
 
 
 # ---- a set written and read again; the frontend's fixtures
@@ -131,7 +133,7 @@ def stage_b_fixture(tmp_path, monkeypatch, *, texts=False):
     with ``texts`` their files' texts too."""
     from types import SimpleNamespace
 
-    from labeller import closed_loop
+    from ts_transformer.autopilot import closed_loop
     from ts_transformer.autopilot import replay
     from ts_transformer.campaign import training_sets as stage_a
     from labeller.artefact import load_candidates, load_signals
@@ -229,15 +231,16 @@ FIXTURE_IDENTITY = {"fixture": True, "selection": {"rule": "landed", "counts": {
 
 def fixture_readout(airport, **more):
     """A free-generation readout's config as the export reads it (`prior_free_generation.main` writes it)."""
-    from vocabulary.masks.procedure import PROCEDURE_MASKS
+    from vocabulary.masks.contracts import DEFAULT_CONTRACT
 
     return {"smoke": True, "instructions": "fixture/instruction_language", "executor": "fixture/executor",
             "split": "train", "row_interval_s": 4.0, "selection": "landed", "identity": FIXTURE_IDENTITY,
             "prior": "fixture/prior", "prior_run": {"airports": [airport], "held_out": None, "sample": None},
-            "checkpoint_sha256": "fixture", "procedure_masks": PROCEDURE_MASKS, "temperature": 1.0,
+            "checkpoint_sha256": "fixture", "mask_contract": DEFAULT_CONTRACT.name, "temperature": 1.0,
             "most_go_arounds": 2, "git": {"head": "fixture", "dirty": False}, "samples": 2, "seed": 1337, **more}
 
 
+@WAITS_FOR_FRONTEND
 def test_a_set_is_written_beside_the_other_indexes_and_read_again(tmp_path, monkeypatch):
     _, sample = stage_b_fixture(tmp_path / "fixture", monkeypatch)
     airport = sample["airport"]
@@ -258,16 +261,14 @@ def test_a_set_is_written_beside_the_other_indexes_and_read_again(tmp_path, monk
     with pytest.raises(ValueError, match="already named 'Fixture set'"):         # one name, one set of the index
         files.FILES.write_set(training, airport, two, stage_a_files.serialise({**sample, "setId": "two"}), [entry])
     assert not (training / "two").exists()
-    # a set written before the procedure file (sample v6, its own procedure block) is still read (the user, 2026-11-14)
-    (training / "one" / files.SAMPLE_FILE).write_text(json.dumps({**read, "schema": "aeroviz-training-prior-sample-v6",
-                                                                  "procedure": []}))
-    assert files.FILES.listed_set(training, airport, "one")[1]["schema"] == "aeroviz-training-prior-sample-v6"
-    for other in ("aeroviz-training-sample-v9", "aeroviz-training-prior-sample-v5"):
+    # a set of instruction-v8 (sample v7 or v6, with the speed word "unspecified") is refused by name
+    for other in ("aeroviz-training-sample-v9", "aeroviz-training-prior-sample-v7", "aeroviz-training-prior-sample-v6"):
         (training / "one" / files.SAMPLE_FILE).write_text(json.dumps({**read, "schema": other}))
         with pytest.raises(ValueError, match=files.SAMPLE_SCHEMA):                    # another format, by name
             files.FILES.listed_set(training, airport, "one")
 
 
+@WAITS_FOR_FRONTEND
 def test_the_frontend_fixtures_are_what_the_export_writes(tmp_path, monkeypatch):
     """The fixture the frontend's readers are tested on is the export's own output today, the files its writers write
     (the sample by the export, the index by `TrainingFiles.write_set`); a change of the export moves it, and this test
@@ -293,14 +294,17 @@ def test_the_flights_of_a_loop_are_told_their_own_words_and_halted_when_done():
     from ts_transformer.tests.test_prior_free_generation import FakeLoop
 
     start = np.array([0.0, 0.0, 500.0, 90.0, 70.0, -3.0])
-    words = [np.zeros((3, 5), dtype=np.int64), np.zeros((6, 5), dtype=np.int64)]
+    words = [np.zeros((3, 4), dtype=np.int64), np.zeros((6, 4), dtype=np.int64)]
     loop = FakeLoop([start, start], [3, 6], 2, 2)
-    flown = prior_sets.step_words(loop, words)
+    unsaid = [np.full(w.shape, np.nan) for w in words]
+    flown = prior_sets.step_words(loop, words, unsaid)
     assert [len(f) for f in flown] == [1 + 3 * 2, 1 + 6 * 2] and loop.halted.all()
     with pytest.raises(ValueError, match="done at another row than their last word"):
-        prior_sets.step_words(FakeLoop([start, start], [3, 6], 2, 2), [words[0][:2], words[1]])
+        prior_sets.step_words(FakeLoop([start, start], [3, 6], 2, 2), [words[0][:2], words[1]],
+                              [unsaid[0][:2], unsaid[1]])
     with pytest.raises(ValueError, match="done at another row than their last word"):
-        prior_sets.step_words(FakeLoop([start, start], [3, 6], 2, 2), [np.zeros((4, 5), dtype=np.int64), words[1]])
+        prior_sets.step_words(FakeLoop([start, start], [3, 6], 2, 2), [np.zeros((4, 4), dtype=np.int64), words[1]],
+                              [np.full((4, 4), np.nan), unsaid[1]])
 
 
 def test_the_state_bound_mirrors_the_executor_conformance_and_the_track_is_compared_wrapped():
@@ -318,7 +322,7 @@ def test_the_state_bound_mirrors_the_executor_conformance_and_the_track_is_compa
 
 
 def test_the_flights_of_an_airport_are_a_seeded_draw_of_the_readout_s():
-    rows = [Stored(i, s, None, None, None, None, None, None, {}, {"airport": "KXXX" if i < 40 else "KYYY"})
+    rows = [Stored(i, s, None, None, None, None, None, None, None, None, {}, {"airport": "KXXX" if i < 40 else "KYYY"})
             for i in range(60) for s in (0, 1)]
     chosen = prior_sets.chosen_flights(rows, "KXXX", 5, 1337)
     assert chosen == sorted(chosen) and len(set(chosen)) == 5 and set(chosen) <= set(range(40))
@@ -327,6 +331,7 @@ def test_the_flights_of_an_airport_are_a_seeded_draw_of_the_readout_s():
     assert prior_sets.chosen_flights(rows, "KYYY", 50, 1337) == list(range(40, 60))
 
 
+@WAITS_FOR_FRONTEND
 def test_the_runner_writes_a_set_and_refuses_what_it_cannot_trust(tmp_path, monkeypatch):
     """`main` on the synthetic artefact: every live root replaced (the closed-loop check, the identity, the landings, the
     CIFP finals and digests, A23's part — a head with no closed-loop sentence — and the datum); a readout of two samples;
@@ -439,8 +444,8 @@ def test_the_set_names_the_artefact_and_the_executor_relative_to_the_repository(
 
     readout = fixture_readout("KXXX", instructions=str(REPO_ROOT / "outputs/learning/POOLED/instruction_language/v"),
                               executor=str(REPO_ROOT / "outputs/learning/POOLED/executor/v"))
-    source = prior_sets.source_block("r", readout, Words(instruction_spec()), {"sha256": "s"}, {}, smoke=True,
-                                 device="cpu", claim=None)
+    source = prior_sets.source_block("r", readout, Words(instruction_spec()), {"sha256": "s"}, {},
+                                     smoke=True, device="cpu", claim=None)
     assert (source["instructions"], source["executor"]) == ("outputs/learning/POOLED/instruction_language/v",
                                                             "outputs/learning/POOLED/executor/v")
 
@@ -471,3 +476,12 @@ def test_a_drawn_flight_today_s_executor_flies_otherwise_is_left_out_of_the_airp
     assert named == [changed] and flown == [([5], [5]), ([5], [5])]
     cohort = prior_sets.cohort_block({"split": "select", "samples": 2, "seed": 1337}, 1, 2, 1, 2, named)
     assert cohort["changedByExecutor"] == [changed.to_json()]
+
+
+def test_a_training_set_of_the_four_column_vocabulary_is_refused_until_the_frontend_step():
+    """The export refuses the vocabulary block by name until the frontend's step (stage B handover §4 step 4)."""
+    from ts_transformer.campaign.training_sets import vocabulary_block
+
+    words = Words(instruction_spec())
+    with pytest.raises(ValueError, match="wait for the frontend step"):
+        vocabulary_block(words.spec, words)

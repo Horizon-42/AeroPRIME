@@ -11,9 +11,9 @@ import pytest
 
 ca = pytest.importorskip("casadi")
 
-from approach_constraints import geometry as geo  # noqa: E402
-from approach_constraints import mathx, vertical   # noqa: E402
-from approach_constraints.segments import StepDown  # noqa: E402
+from optimization.approach_constraints import geometry as geo  # noqa: E402
+from optimization.approach_constraints import mathx, vertical   # noqa: E402
+from optimization.approach_constraints.segments import StepDown  # noqa: E402
 
 A = np.array([0.0, 0.0])
 B = np.array([10.0, 0.0])
@@ -58,8 +58,8 @@ def test_moc_floor_casadi_matches_numpy():
 def test_gated_final_segment_casadi_matches_numpy():
     # The flexible-join vertical gate (if_else on d vs d_faf) and the join primitives must lower
     # identically to both backends — they run inside the CasADi NLP.
-    from approach_constraints import examples, lateral
-    from approach_constraints.segments import segment_violations_from_components
+    from optimization.approach_constraints import examples, lateral
+    from optimization.approach_constraints.segments import segment_violations_from_components
 
     final = examples.build_example_segments()[-1]       # gated: d_faf_m + prefaf_floor_m set
     n_sym, e_sym, h_sym = ca.SX.sym("n"), ca.SX.sym("e"), ca.SX.sym("h")

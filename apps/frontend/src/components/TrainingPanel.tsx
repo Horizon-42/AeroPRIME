@@ -42,7 +42,7 @@ import TrainingFlightSession, { flownSummary } from "./training/TrainingFlightSe
 import LearningGlossary, { type LearningSetKind } from "./training/LearningGlossary";
 import { STATISTICS_SECTION, useDetailsPage } from "./training/PanelParts";
 import { SetChooser, type SetChoice } from "./training/SetParts";
-import { labelledSetName, setNames } from "../data/trainingSetNames";
+import { labelledSetName, newestFirst, setNames } from "../data/trainingSetNames";
 import useTrainingSet from "../hooks/useTrainingSet";
 import { isMissingJsonAsset } from "../utils/fetchJson";
 import {
@@ -122,7 +122,7 @@ export default function TrainingPanel({ hidden }: { hidden: boolean }) {
           return;
         }
         setIndexState({ status: "ready", index: parsed.value });
-        setSetId(parsed.value.sets[0]?.id ?? null);
+        setSetId(newestFirst(parsed.value.sets)[0]?.id ?? null);
       })
       .catch((error: unknown) => {
         if (!live) return;
@@ -143,8 +143,9 @@ export default function TrainingPanel({ hidden }: { hidden: boolean }) {
 
   const choices: SetChoice[] = useMemo(() => {
     if (indexState.status !== "ready") return [];
-    const names = setNames(indexState.index.sets, labelledSetName);
-    return indexState.index.sets.map((item) => ({ id: item.id, name: names.get(item.id)!, count: `${item.flights} flights`, smoke: false }));
+    const listed = newestFirst(indexState.index.sets);
+    const names = setNames(listed, labelledSetName);
+    return listed.map((item) => ({ id: item.id, name: names.get(item.id)!, count: `${item.flights} flights`, smoke: false }));
   }, [indexState]);
 
   // ── the chosen set (the one loader of every stage, outline §6.2 item 5) ─────

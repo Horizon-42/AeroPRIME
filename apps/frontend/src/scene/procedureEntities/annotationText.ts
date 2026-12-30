@@ -198,8 +198,3 @@ export function surfaceSegmentParams(
     ? segmentParams(segmentBundle.segment, segmentBundle.legs)
     : [];
 }
-
-export function precisionSurfaceLabel(surface: ProcedureProtectionSurface): string {
-  const suffix = surface.surfaceId.slice(surface.segmentId.length + 1);
-  return suffix.replace(/-/g, " ").toUpperCase();
-}

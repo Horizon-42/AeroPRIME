@@ -3,7 +3,8 @@
  * the lateral distance of the Δ row it is in; past the observed path's end it has none.
  */
 import { describe, expect, it } from "vitest";
-import { flownDeviationSteps, TRAINING_DEVIATION_EDGES_M } from "../trainingDeviation";
+import { flownDeviationSteps } from "../trainingDeviation";
+import { TRAINING_DEVIATION_EDGES_M } from "../../utils/trainingWordColors";
 import type { TrainingClosedLoop, TrainingFlight } from "../trainingSample";
 import { trainingWindowFlightView } from "../trainingWindowSample";
 import { stageCSample } from "./stageC";

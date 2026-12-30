@@ -4,7 +4,7 @@ Who (`replay.draw`): every labelled flight of ``--split`` (or ``--per-airport`` 
 identified type publishes an approach speed. Flights on the dynamics of their own type and flights on those of a
 stand-in are flown and reported apart; the rest are counted. Each instruction sequence (sentence) is put on the row
 interval ``--row-interval-s`` (2 s, or 4 or 8 s) and flown from its first row on that grid. Each airport is flown in
-chunks of ``--chunk`` flights, judged by the landing judge (`judge.landing`), and written as control-path prediction
+chunks of ``--chunk`` flights, judged by the landing judge (`landing_judge`), and written as control-path prediction
 records (`campaign.executor_records`: the dense flown states from the first row, the thrust-fraction schedule resolved
 to newtons by the contract's own law) that the evaluation package grades. Their verdict is joined by ``flight_key`` to
 the observed flight's own verdict, graded HERE by this evaluation code over the observed records of the drawn flights
@@ -25,9 +25,17 @@ Every flight must fly its stored states again (within the bound of the executor 
 adds the flights that left the observed path by more than `LEFT_THE_PATH_M` and the correction instructions for each
 sentence. The labelled flights without a closed-loop sentence are counted.
 
-Open or closed loop, each row also counts the speed instructions of its sentence (other than "unspecified") and the
-largest distance along the observed path between the flown aircraft and the observed aircraft of the same time before
-"unspecified" (`along_columns`); each cell gives their mean, percentiles and the flights farther than `FAR_ALONG_M`.
+With ``--another-executor`` too (a portability read, the user 2026-11-19: the labels of one executor flown by
+another), the closed-loop sentences may have been flown by another executor spec than ``--executor``: they are not
+refused for it, and no flight must fly its stored states again. Each row instead adds its largest horizontal distance
+from the stored states on the 2 s rows both flew (``apart_from_stored_m``), the stored outcome, and its largest |e_y|
+and |e_h| against the observed path (`ObservedPath`, on the 2 s rows before the path's end; the observed MSL heights
+unsmoothed; the final's centreline and glidepath not used: a coarser reading than the closed loop's own, the same for
+every executor flown); each cell adds the flights that left the observed path and the outcomes kept. Run with the
+executor that flew the sentences too, for the same reading of it.
+
+Open or closed loop, each row also counts the speed instructions of its sentence and the largest distance along the
+observed path between the flown aircraft and the observed aircraft of the same time (`along_columns`); each cell gives their mean, percentiles and the flights farther than `FAR_ALONG_M`.
 
 The VAL replay waits for the user's go-ahead and runs from a clean tree. Development runs use train.
 
@@ -42,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import time
 from collections import Counter, defaultdict
 from dataclasses import asdict
@@ -51,41 +60,41 @@ from typing import Any, Callable
 import numpy as np
 import torch
 
-from labeller import closed_loop
+from ts_transformer.autopilot import closed_loop
 from ts_transformer.autopilot import replay
 from ts_transformer.autopilot.conformance import STATE_BOUND_M
 from executor.corrector import ObservedPath, largest_m, uncorrected_m
 from executor.executor import Flown
-from judge.landing import flown_track
-from judge.landing import Verdict
+from landing_judge import flown_track
+from landing_judge import Verdict
 from executor.spec import params_sha256
 from ts_transformer.campaign.executor_records import (
     build_record, evaluate_records, executor_track, observed_series_metrics, write_batch,
 )
-from ts_transformer.data.lateral_eligibility import default_evaluation_report_path
+from flight_series.lateral_eligibility import default_evaluation_report_path
 from labeller.artefact import READ_SPLITS, ClosedLoopSentence, closed_loop_path, closed_loop_sentences
-from vocabulary.interval import in_force
 from labeller.readout import KINDS, STRATA, stratum
 from vocabulary.words import COLUMNS, SPEED, UNCHANGED, Words
 from io_utils import utc_now, write_json_atomic
 from ts_transformer.published_records import PREDICTION_CONTROL
-from ts_transformer.repo_layout import REPO_ROOT, arrival_manifest_path, git_state
+from ts_transformer.repo_layout import arrival_manifest_path, git_state
+from data_roots import repo_path
 
 #: The name the records carry as their predictor, and the horizon they were flown over.
 PREDICTOR = "executor"
 HORIZON = "sentence"
-#: The format of the readout. It holds: the outcomes of the landing judge (`unstable_at_minimums`, the decision-altitude
+#: The format of the readout (v11: the speed words and `largest_along_m` cover the whole sentence; no "unspecified").
+#: It holds: the outcomes of the landing judge (`unstable_at_minimums`, the decision-altitude
 #: check on a crossing), the row interval, and the sentences with a go-around apart, with no gate; the parameters of the first-principles executor. A record's controls
 #: are the actuators flown at the start of each cycle (the commands that produced the states are the record's
 #: ``commands``; the controls, held per cycle, do not re-roll the track under the point-mass model). A landing is the
-#: evaluation's verdict on the approach crossing (`judge.landing_verdict`; outcomes ``landed`` / ``landing_failed``),
+#: evaluation's verdict on the approach crossing (`landing_judge.landing_verdict`; outcomes ``landed`` / ``landing_failed``),
 #: with ``landing_evaluations`` beside the decision-altitude checks (a record, on every approach crossing).
-REPLAY_SCHEMA = "ts-executor-replay-v10"
+REPLAY_SCHEMA = "ts-executor-replay-v11"
 #: A closed-loop flight that goes farther than this from its observed path, laterally, LEFT the path. The value is a
 #: reading of the smoke build of the closed loop, used for comparison; it is not a criterion.
 LEFT_THE_PATH_M = 300.0
-#: A flight farther than this along the path from the observed aircraft of the same time, before "unspecified". The
-#: value is a reading of the speed instructions, used for comparison; it is not a criterion.
+#: A flight farther than this along the path from the observed aircraft of the same time. The value is a reading of the speed instructions, used for comparison; it is not a criterion.
 FAR_ALONG_M = 1000.0
 
 
@@ -93,7 +102,8 @@ def _share(passed: int, total: int) -> float | None:
     return passed / total if total else None
 
 
-def readout_table(rows: list[dict[str, Any]], *, closed_loop_rows: bool) -> dict[str, Any]:
+def readout_table(rows: list[dict[str, Any]], *, closed_loop_rows: bool, portability_rows: bool = False
+                  ) -> dict[str, Any]:
     """Per group, airport (and "all"), stratum (and "all") and kind of sentence (and "all"): the outcomes, the words inside
     their envelopes per column, the decision-altitude checks, the evaluation's verdicts on the approach crossings and the evaluation pairing (module docstring); of
     closed-loop sentences (``closed_loop_rows``: the rows carry `closed_loop_columns`) also the flights that left the
@@ -130,7 +140,17 @@ def readout_table(rows: list[dict[str, Any]], *, closed_loop_rows: bool) -> dict
             "speed_words_per_sentence": sum(r["speed_words"] for r in members) / len(members),
             "flights": len(along), "largest_along_m": _percentiles(along),
             "farther_than_1_km": sum(1 for a in along if a > FAR_ALONG_M)}
-        if closed_loop_rows:
+        if portability_rows:
+            apart = [r["apart_from_stored_m"] for r in members if r["apart_from_stored_m"] is not None]
+            lateral = [r["largest_lateral_m"] for r in members if r["largest_lateral_m"] is not None]
+            vertical = [r["largest_vertical_m"] for r in members if r["largest_vertical_m"] is not None]
+            table[group][airport][part][kind]["portability"] = {
+                "stored_landed": _share(sum(r["stored_outcome"] == "landed" for r in members), len(members)),
+                "same_outcome": _share(sum(r["stored_outcome"] == r["outcome"] for r in members), len(members)),
+                "apart_from_stored_m": _percentiles(apart) | ({"max": max(apart)} if apart else {}),
+                "largest_lateral_m": _percentiles(lateral), "largest_vertical_m": _percentiles(vertical),
+                "left_the_path": sum(1 for a in lateral if a > LEFT_THE_PATH_M)}
+        elif closed_loop_rows:
             table[group][airport][part][kind]["closed_loop"] = {
                 "left_the_path": sum(1 for r in members if r["largest_lateral_m"] > LEFT_THE_PATH_M),
                 "correction_words_per_sentence": {column: sum(r["correction_words"][column] for r in members)
@@ -141,7 +161,7 @@ def readout_table(rows: list[dict[str, Any]], *, closed_loop_rows: bool) -> dict
 def envelope_widths(words: Any) -> dict[str, Any]:
     """The widths of the envelopes that the instructions are judged in (a containment rate is given with them)."""
     spec = words.spec
-    return {"heading_tolerance_deg": spec.heading_tolerance_deg, "heading_lead_s": spec.heading_lead_s,
+    return {"heading_tolerance_deg": spec.heading_tolerance_deg,
             "level_band_m": {f"{level:g}": float(band) for level, band in zip(words.altitude_levels, words.altitude_tolerances)},
             "speed_tolerance_mps": spec.speed_tolerance_mps}
 
@@ -226,8 +246,8 @@ def _percentiles(values: list[float]) -> dict[str, float] | None:
 
 
 def along_columns(words: Words) -> Callable[[replay.Batch, Flown, list[Verdict]], list[dict[str, Any]]]:
-    """The speed columns of the rows, on the Δ rows of the flown sentence before "unspecified" is first in force (a
-    closed-loop sentence's from its first generated step): its speed words, and the largest distance
+    """The speed columns of the rows, on the Δ rows of the flown sentence (a closed-loop sentence's from its first
+    generated step): its speed words, and the largest distance
     along the observed path between the flown aircraft (its matched point, the closed loop's forward search,
     `ObservedPath`) and the observed aircraft of the same time while both fly — the failed state of a
     dynamics failure left out, as the records leave it (None: no such row)."""
@@ -237,12 +257,10 @@ def along_columns(words: Words) -> Callable[[replay.Batch, Flown, list[Verdict]]
         cycles = int(round(part.row_interval_s / flown.cycle_s))
         for j, verdict in enumerate(verdicts):
             grid, signals = part.sentences[j].grid, part.signals[j]
-            held = in_force(grid)[:, SPEED] == words.speed_unspecified
-            before = int(np.argmax(held)) if held.any() else len(grid)
-            said = int((grid[:before, SPEED] != UNCHANGED).sum())
+            said = int((grid[:, SPEED] != UNCHANGED).sum())
             span = len(part.readings[j].words) - part.sentences[j].first_row
             end = verdict.end_row - 1 if verdict.outcome == "dynamics_failure" else verdict.end_row
-            rows = [k for k in range(before) if k * every < span and k * cycles <= end]
+            rows = [k for k in range(len(grid)) if k * every < span and k * cycles <= end]
             largest = None
             if rows:
                 track = flown_track(flown.states[j, : rows[-1] * cycles + 1].cpu().numpy(), part.geometries[j])
@@ -286,6 +304,41 @@ def closed_loop_columns(stored: dict[int, ClosedLoopSentence], step_s: float
     return columns
 
 
+def portability_columns(stored: dict[int, ClosedLoopSentence], step_s: float
+                        ) -> Callable[[replay.Batch, Flown, list[Verdict]], list[dict[str, Any]]]:
+    """The rows' portability columns (module docstring, ``--another-executor``)."""
+    def columns(part: replay.Batch, flown: Flown, verdicts: list[Verdict]) -> list[dict[str, Any]]:
+        out = []
+        every = int(round(step_s / flown.cycle_s))
+        for j, index in enumerate(part.indices):
+            stored_states = stored[index].rows.flown_states
+            end = verdicts[j].end_row - 1 if verdicts[j].outcome == "dynamics_failure" else verdicts[j].end_row
+            flown_rows = max(end, 0) // every + 1                   # the 2 s rows this flight flew
+            count = min(len(stored_states), flown_rows)             # those the stored flight flew too
+            track = flown_track(flown.states[j, : (flown_rows - 1) * every + 1].cpu().numpy(), part.geometries[j])
+            rows = np.arange(flown_rows) * every
+            apart = float(np.hypot(track["e"][rows[:count]] - stored_states[:count, 0],
+                                   track["n"][rows[:count]] - stored_states[:count, 1]).max())
+            signals = part.signals[j]
+            span = len(part.readings[j].words) - part.sentences[j].first_row
+            path = ObservedPath(signals.e_m[:span], signals.n_m[:span], signals.altitude_m[:span], 0)
+            lateral, vertical = [], []
+            for k in range(flown_rows):
+                match = path.match(float(track["e"][rows[k]]), float(track["n"][rows[k]]),
+                                   float(track["height"][rows[k]]))
+                if match.past_end:
+                    break
+                lateral.append(abs(match.lateral_m))
+                if not math.isnan(match.vertical_m):
+                    vertical.append(abs(match.vertical_m))
+            out.append({"apart_from_stored_m": apart, "stored_outcome": stored[index].withheld.outcome,
+                        "largest_lateral_m": max(lateral) if lateral else None,
+                        "largest_vertical_m": max(vertical) if vertical else None})
+        return out
+
+    return columns
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     parser.add_argument("--instructions", type=Path, required=True)
@@ -298,15 +351,20 @@ def main(argv: list[str] | None = None) -> int:
                         help="the sentences' row interval: 2, 4 or 8 s (vocabulary §4.8, D25)")
     parser.add_argument("--closed-loop", action="store_true",
                         help="fly the artefact's closed-loop sentences from the first predicted step (module docstring)")
+    parser.add_argument("--another-executor", action="store_true",
+                        help="with --closed-loop: a portability read, the sentences flown by another executor spec "
+                             "(module docstring)")
     parser.add_argument("--chunk", type=int, default=500)
     parser.add_argument("--out", type=Path, required=True, help="a new directory")
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args(argv)
-    instructions = args.instructions if args.instructions.is_absolute() else REPO_ROOT / args.instructions
-    executor = args.executor if args.executor.is_absolute() else REPO_ROOT / args.executor
-    out = args.out if args.out.is_absolute() else REPO_ROOT / args.out
+    instructions = repo_path(args.instructions)
+    executor = repo_path(args.executor)
+    out = repo_path(args.out)
     if out.exists():
         parser.error(f"{out} exists; a readout is never overwritten")
+    if args.another_executor and not args.closed_loop:
+        parser.error("--another-executor reads closed-loop sentences: it needs --closed-loop")
     if args.split != "train" and git_state()["dirty"]:
         parser.error(f"the {args.split} replay (stage 4) runs from a clean tree")
     params, record, words = replay.open_spec(executor, instructions)
@@ -325,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
                          f"({path.parent / 'summary.json'} says why)")
         with np.load(path) as data:                           # the parameters only: the reader loads the file
             flown_by = str(data["executor_params_sha256"])
-        if flown_by != params_sha256(params):
+        if flown_by != params_sha256(params) and not args.another_executor:
             parser.error(f"the closed-loop sentences were flown by executor parameters {flown_by[:12]}, {executor} holds "
                          f"{params_sha256(params)[:12]}")
         stored = closed_loop_sentences(instructions, args.split, args.row_interval_s, spec)
@@ -333,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
         batch.drawn["without_a_closed_loop_sentence"] = missing
         print(f"{len(batch.sentences)} closed-loop sentences flown from the first predicted step, {missing} flights "
               f"without one", flush=True)
-        closed = closed_loop_columns(stored, words.spec.step_s)
+        closed = (portability_columns if args.another_executor else closed_loop_columns)(stored, words.spec.step_s)
 
         def per_flight(part: replay.Batch, flown: Flown, verdicts: list[Verdict]) -> list[dict[str, Any]]:
             return [{**a, **c} for a, c in zip(along(part, flown, verdicts), closed(part, flown, verdicts))]
@@ -353,7 +411,8 @@ def main(argv: list[str] | None = None) -> int:
                                          split=args.split, checkpoint=str(executor),
                                          extra_summary={"executor_spec_sha256": record["sha256"],
                                                         "row_interval_s": args.row_interval_s,
-                                                        "closed_loop": args.closed_loop},
+                                                        "closed_loop": args.closed_loop,
+                                                        "another_executor": args.another_executor},
                                          per_flight=per_flight)
         require_same_grading(graded, observed_reports[airport], airport)
         for row in flown_rows:
@@ -362,10 +421,10 @@ def main(argv: list[str] | None = None) -> int:
         landed = sum(r["outcome"] == "landed" for r in flown_rows)
         print(f"  {airport}: {len(flown_rows)} flown, {landed} landed, {time.perf_counter() - started:.0f}s", flush=True)
 
-    table = readout_table(rows, closed_loop_rows=args.closed_loop)
+    table = readout_table(rows, closed_loop_rows=args.closed_loop, portability_rows=args.another_executor)
     write_json_atomic(out / "replay.json", {
         "schema": REPLAY_SCHEMA, "written_utc": utc_now(), "split": args.split, "row_interval_s": args.row_interval_s,
-        "closed_loop": args.closed_loop,
+        "closed_loop": args.closed_loop, "another_executor": args.another_executor,
         "executor_spec_sha256": record["sha256"], "vocabulary_spec_sha256": spec.sha256, "params": asdict(params),
         "envelope_widths": envelope_widths(words), "drawn": batch.drawn, "strata": list(STRATA), "kinds": list(KINDS),
         "readout": table, "flights": rows, "git": git_state(), "elapsed_s": time.perf_counter() - started})
@@ -376,9 +435,15 @@ def main(argv: list[str] | None = None) -> int:
                     shares = "  ".join(f"{name} {cell[key] if cell[key] is None else round(cell[key], 3)}"
                                        for name, key in (("landed", "landed"), ("words", "words_inside"),
                                                          ("eval", "replay_passes_where_observed_passes")))
-                    loop_text = (f"  left the path {cell['closed_loop']['left_the_path']}, heading corrections a "
-                                 f"sentence {cell['closed_loop']['correction_words_per_sentence']['heading']:.1f}"
-                                 if args.closed_loop else "")
+                    loop_text = ""
+                    if args.another_executor:
+                        moved = cell["portability"]
+                        loop_text = (f"  stored landed {moved['stored_landed']:.3f}, same outcome "
+                                     f"{moved['same_outcome']:.3f}, apart {moved['apart_from_stored_m']}, left the "
+                                     f"path {moved['left_the_path']}")
+                    elif args.closed_loop:
+                        loop_text = (f"  left the path {cell['closed_loop']['left_the_path']}, heading corrections a "
+                                     f"sentence {cell['closed_loop']['correction_words_per_sentence']['heading']:.1f}")
                     speeds = cell["along_the_path"]
                     along_text = (f"  speed words a sentence {speeds['speed_words_per_sentence']:.1f}, along the path "
                                   f"{speeds['largest_along_m']}, farther than 1 km {speeds['farther_than_1_km']}")

@@ -1,18 +1,19 @@
 """The heading primitive's values (heading words) and the capture of the final, read from one flight's track.
 
-Every row of the instruction sequence (the sentence) is labelled with the grid heading — RELATIVE to the course of the
-runway in force R at that row — nearest the smoothed track `heading_lead_s` later (the last row's track once that lies
-past the end), and consecutive rows labelled alike are ONE word: a new word is said wherever the track a lead later
-leaves the word in force by more than half a step (`per_step_words`). A word therefore says where the track will be a
-lead later, a continuous turn is a run of words at the pace it was flown, and nothing is inserted: no hold, no split, no
-intercept word. The words run from row 0 to the sentence's last row — they describe the turn onto the final and the
-final itself; there is no clearance. A word in force keeps the track it said when R changes (the executor keeps it):
-only a new word reads the new course — and it is said also when its class is the class in force, its track being
-another.
+The heading is read step by step (`labeller.steps`; step targets, notes/two_tier4_offset_stage_b_handover.zh.md §2.1):
+each row's value is the smoothed track one step later — RELATIVE to the course of the runway in force R at that row
+(`Instruction.measured`) — written as the class whose band holds it and its position there; a row says a word where
+that class or position differs from the one in force, or the course changes. A word whose class is the class in force
+is of kind `POSITION` (its position alone). A word therefore says where the track will be one step later, and a
+continuous turn is a run of words at the pace it was flown. The words run from row 0 to the sentence's last row. A word
+in force keeps the track it said when R changes (the executor keeps it): only a new word reads the new course.
+
+`per_step_words` is the measurement of the heading step (`measure`): words of a grid without positions, a new word
+wherever the track leaves the word in force by more than a share of a step.
 
 The CAPTURE ROW (`capture_row`) of an approach is the first row from which the track stays in the
 capture corridor of its runway to the end of the approach. It uses later rows, so it is never an input; only the
-labeller reads it: "unspecified" speed starts there, and the readout's stratum counts the turns before the landing
+labeller reads it: the readout's stratum counts the turns before the landing
 approach's. An approach that ends at a go-around row outside the corridor has none; the landing approach must end in it.
 
 Design: vocabulary.md §2, §3.3, §4.3, §5.4 (D2, D4, D8, D26, D48).
@@ -26,9 +27,10 @@ import numpy as np
 
 from vocabulary import envelope
 from vocabulary.airport import RunwayRelative
-from vocabulary.records import Instruction, Refused
+from vocabulary.records import POSITION, Instruction, Refused
 from vocabulary.spec import VocabularySpec
-from vocabulary.words import HEADING, Words
+from vocabulary.words import HEADING, Words, wrap180
+from labeller.steps import step_words
 
 
 @dataclass(frozen=True)
@@ -71,21 +73,32 @@ def _snap(value: float, step: float) -> float:
     return round(value / step) * step
 
 
-def per_step_words(track: np.ndarray, course: np.ndarray, step_deg: float, lead_rows: int) -> list[tuple[int, float]]:
-    """``(row, target)`` of every word over the rows of ``track`` (unwrapped degrees): each row's word is the grid value
-    relative to ``course`` (each row's, degrees) nearest the track ``lead_rows`` later (the last row's once that lies
-    past the end), a new word wherever that track leaves the target in force by more than half a step. ``target`` is
-    the word's track relative to its row's course, on the branch of the unwrapped ``track``."""
-    rows = len(track)
-    led = track[np.minimum(np.arange(rows) + lead_rows, rows - 1)]
+def per_step_words(track: np.ndarray, course: np.ndarray, step_deg: float, lead_rows: int, *,
+                   threshold_steps: float = 0.5) -> list[tuple[int, float, float]]:
+    """``(row, target, measured)`` of every word over the rows of ``track`` (unwrapped degrees) on a grid of
+    ``step_deg`` without positions (the heading step's measurement, `measure`): each
+    row's word is the grid value relative to ``course`` (each row's, degrees) nearest the track ``lead_rows`` later (the
+    last row's once that lies past the end), a new word wherever that track leaves the target in force by more than
+    ``threshold_steps`` of a step (half a step by default; more is a hysteresis, a measurement's setting). ``target`` is
+    the word's track relative to its row's course, ``measured`` the relative track itself."""
+    if threshold_steps < 0.5:
+        raise ValueError(f"threshold_steps {threshold_steps} below half a step: a word just said, up to half a step "
+                         f"from the track, would be left at once and said again every row")
+    led = led_track(track, lead_rows)
     relative = _snap(float(led[0] - course[0]), step_deg)
-    said, current = [(0, relative)], float(course[0]) + relative
-    for row in range(1, rows):
-        if abs(float(led[row]) - current) > step_deg / 2:
+    said, current = [(0, relative, float(led[0] - course[0]))], float(course[0]) + relative
+    for row in range(1, len(track)):
+        if abs(float(led[row]) - current) > step_deg * threshold_steps:
             relative = _snap(float(led[row] - course[row]), step_deg)
-            said.append((row, relative))
+            said.append((row, relative, float(led[row] - course[row])))
             current = float(course[row]) + relative
     return said
+
+
+def led_track(track: np.ndarray, lead_rows: int) -> np.ndarray:
+    """Each row's track ``lead_rows`` later (the last row's once that lies past the end)."""
+    rows = len(track)
+    return track[np.minimum(np.arange(rows) + lead_rows, rows - 1)]
 
 
 def turn_runs(rate: np.ndarray, onset_deg_s: float) -> list[tuple[int, int]]:
@@ -112,11 +125,16 @@ def read_lateral(track: np.ndarray, relatives: list[RunwayRelative], courses_deg
     (the last of ``approaches``); ``relatives`` / ``courses_deg`` every candidate's frame and course, ``runway_rows`` the
     runway in force at each row. Each word's ``info`` carries its relative target and the compass track it says."""
     courses = np.asarray(courses_deg, dtype=np.float64)[runway_rows]
-    said = per_step_words(track, courses, spec.heading_step_deg, spec.rows_exact(spec.heading_lead_s))
-    instructions = [Instruction(HEADING, words.heading_index(target), row, "initial" if row == 0 else "per-step",
-                                {"relative_deg": words.heading_relative_deg(words.heading_index(target)),
-                                 "target_deg": float((courses[row] + target) % 360.0)})
-                    for row, target in said]
+    instructions, before = [], None
+    for row, index, value in step_words(wrap180(led_track(track, 1) - courses), HEADING, words,
+                                        "heading out of range", courses):
+        alone = before is not None and index == before[1] and courses[row] == courses[before[0]]
+        # the compass track it says (its class at its position: the value itself) under the course in force
+        instructions.append(Instruction(HEADING, index, row, "initial" if row == 0 else POSITION if alone else "per-step",
+                                        {"relative_deg": words.heading_relative_deg(index),
+                                         "target_deg": float((courses[row] + value) % 360.0)},
+                                        measured=float(value)))
+        before = (row, index)
     # under one course a new word is always another class; after R changes course it can be the class in force, said
     # again because its track differs (`sentence.assemble` keeps a heading word whose track is new)
     captures = [capture_row(relatives[a.runway_index], a.first, a.end, spec) for a in approaches]

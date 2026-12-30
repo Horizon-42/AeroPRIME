@@ -49,7 +49,7 @@ export const TRAJECTORY_THICK_PATH_WIDTH = 3;
  * colour for an off-target group (the builder bakes the simulator/result path bright yellow —
  * `OFF_TARGET_COLOR` — because the marking belongs on the trajectory that missed the
  * target). Keep these RGB values in sync with
- * `python/build_scenario_comparison_czml.py` for the optimizer and lookback base colours.
+ * `apps/publishing/comparison_sources.py` for the optimizer and lookback base colours.
  */
 export const COMPARISON_KIND_COLORS: Record<ComparisonKind, string> = {
   reference: "rgb(235, 235, 235)",
@@ -103,7 +103,7 @@ export function comparisonKindSwatch(kind: ComparisonKind, lossScene = false): s
  * pass/fail/undecided palette as Ground Truth; optimizer replay keeps its established yellow
  * off-target result colour.
  *
- * Keep the optimizer result entry in sync with build_scenario_comparison_czml.py's
+ * Keep the optimizer result entry in sync with apps/publishing/comparison_sources.py's
  * OFF_TARGET_COLOR.
  */
 export const COMPARISON_STATUS_STYLES: Record<

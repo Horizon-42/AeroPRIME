@@ -36,6 +36,8 @@ curl -sSL -A "$UA" -o papers/7110.65BB_chap7_section_2_Visual_Separation.html   
 curl -sSL -A "$UA" -o papers/7110.65BB_chap7_section_9_Class_B_Service_Area.html          "$ATC/chap7_section_9.html"
 # added 2026-10-05 for README section 8 (D92 and the speed-word mask: 5-7-1 b4)
 curl -sSL -A "$UA" -o papers/7110.65BB_chap5_section_7_Speed_Adjustment.html            "$ATC/chap5_section_7.html"
+# added 2026-11-20 for departure_rules.md (S9: radar departures 5-8-3...5-8-5; 3-9 and 3-10 are above)
+curl -sSL -A "$UA" -o papers/7110.65BB_chap5_section_8_Radar_Departures.html           "$ATC/chap5_section_8.html"
 
 # --- JO 7210.3EE (Change 3), Pilot/Controller Glossary (Change 3), US AIP GEN 1.7 ----------
 curl -sSL -A "$UA" -o papers/7210.3EE_index.html                     "$FOA/"
@@ -69,6 +71,7 @@ curl -sSL -A "$UA" -o papers/FAA_N_JO_7110.803_Separation_eff2026-10-28.pdf     
 curl -sSL -A "$UA" -o papers/FAA_N_JO_7110.804_Visual_Separation_eff2026-10-28.pdf            "$NOT/2026-04-24_Notice_7110.804_7-2-1_Visual_Separation.pdf"
 curl -sSL -A "$UA" -o papers/FAA_N_JO_7110.805_Approaches_to_Multiple_Runways_eff2026-06-19.pdf "$NOT/2026-02-24_Notice_7110.805_Apchs_to_Multiple_Runways_FINAL_Updated.pdf"
 curl -sSL -A "$UA" -o papers/FAA_N_JO_7110.806_MEARTS_3NM_eff2026-09-14.pdf                   "$NOT/2026-08-11_Notice_7110.806_MEARTS_3_NM_Separation_Utilizing_FDM_v2.pdf"
+curl -sSL -A "$UA" -o papers/FAA_N_JO_7110.807_ASDE_eff2026-10-18.pdf                         "$NOT/2026-09-17_Notice_JO_7110.807_Airport_Surface_Detection_Equipment_ASDE_System_Operating_Procedures_FINAL_SIGNED.pdf"
 curl -sSL -A "$UA" -o papers/FAA_N_JO_7360.7_Change_to_7360.1_eff2025-10-14.pdf               "$NOT/GENOT_N_JO_7360.7_Change_to_FAA_Order_JO_7360.1_Aircraft_Type_Designators.pdf"
 
 # --- supplementary FAA orders ------------------------------------------------------------------

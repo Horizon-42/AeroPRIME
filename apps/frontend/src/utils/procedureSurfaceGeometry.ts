@@ -1,5 +1,6 @@
 import type { BuildDiagnostic, ProcedureSegment, SourceRef } from "../data/procedurePackage";
 import type { PolylineGeometry3D } from "./procedureSegmentGeometry";
+import { floorRows, type AirportWOcs } from "../data/trainingProcedure";
 import {
   FEET_TO_METERS,
   METERS_PER_NM,
@@ -68,28 +69,25 @@ export interface LnavVnavOcsGeometry {
   notes: string[];
 }
 
-export type PrecisionFinalSurfaceGeometryType =
-  | "LPV_W"
-  | "LPV_X"
-  | "LPV_Y"
-  | "GLS_W"
-  | "GLS_X"
-  | "GLS_Y";
+/** The W OCS's name on screen. */
+export const PRECISION_SURFACE_LABEL = "LPV W OCS";
 
+/**
+ * The LPV final's W OCS as the procedure masks read it (FAA Order 8260.58D 3-4-4), from the airport's procedure file
+ * (`buildWOcsSurface`): its floor along the course and the region the masks rule (inside the FAF and the LPV cone), at
+ * the floor's height. The X and Y surfaces are not built (the masks do not use them).
+ */
 export interface PrecisionFinalSurfaceGeometry {
   geometryId: string;
   segmentId: string;
-  surfaceType: PrecisionFinalSurfaceGeometryType;
-  constructionStatus: "GPA_TCH_DEBUG_ESTIMATE";
+  surfaceType: "LPV_W";
+  constructionStatus: "PROCEDURE_MASK_EXPORT";
+  /** The floor along the course, from the FAF to the threshold (heights MSL). */
   centerline: PolylineGeometry3D;
   ribbon: VariableWidthRibbonGeometry;
-  widthScale: number;
-  verticalProfile: {
-    gpaDeg: number;
-    tchFt: number;
-    thresholdElevationFtMsl: number;
-    thresholdStationNm: number;
-  };
+  /** Where the floor starts to rise (m before the threshold) and its angle. */
+  originBeforeThresholdM: number;
+  angleDeg: number;
   notes: string[];
 }
 
@@ -129,10 +127,6 @@ export interface LnavFinalOeaOptions {
 }
 
 export interface LnavVnavOcsOptions {
-  samplingStepNm?: number;
-}
-
-export interface PrecisionFinalSurfaceOptions {
   samplingStepNm?: number;
 }
 
@@ -500,19 +494,11 @@ function isLnavVnavModeRequested(segment: ProcedureSegment): boolean {
   });
 }
 
-function requestedPrecisionFinalSurfaceTypes(
-  segment: ProcedureSegment,
-): PrecisionFinalSurfaceGeometryType[] {
+function requestsLpv(segment: ProcedureSegment): boolean {
   const modes = segment.constructionFlags.collapsedApproachModes?.length
     ? segment.constructionFlags.collapsedApproachModes
     : [segment.segmentType.replace(/^FINAL_/, "").replace(/_/g, "/")];
-  const requestedTypes: PrecisionFinalSurfaceGeometryType[] = [];
-  modes.forEach((mode) => {
-    const normalized = mode.toUpperCase();
-    if (normalized === "LPV") requestedTypes.push("LPV_W", "LPV_X", "LPV_Y");
-    if (normalized === "GLS") requestedTypes.push("GLS_W", "GLS_X", "GLS_Y");
-  });
-  return uniqueSurfaceTypes(requestedTypes) as PrecisionFinalSurfaceGeometryType[];
+  return modes.some((mode) => mode.toUpperCase() === "LPV");
 }
 
 export function buildLnavVnavOcs(
@@ -632,139 +618,72 @@ export function buildLnavVnavOcs(
   };
 }
 
-function buildSlopingReferenceCenterline(
-  sourceCenterline: PolylineGeometry3D,
-  gpaDeg: number,
-  tchFt: number,
-  samplingStepNm: number,
-): {
-  centerline: PolylineGeometry3D;
-  stations: number[];
-  thresholdElevationFtMsl: number;
-  thresholdStationNm: number;
-} {
-  const thresholdStationNm = sourceCenterline.geodesicLengthNm;
-  const thresholdElevationFtMsl =
-    sourceCenterline.geoPositions[sourceCenterline.geoPositions.length - 1].altM / FEET_TO_METERS;
-  const stations = sampleStationValues(0, thresholdStationNm, samplingStepNm);
-  const sampledCenterline = buildSampledCenterline(
-    sourceCenterline,
-    0,
-    thresholdStationNm,
-    samplingStepNm,
-  );
-  const gpaRad = (gpaDeg * Math.PI) / 180;
-  const geoPositions = sampledCenterline.geoPositions.map((point, index) => {
-    const distanceBeforeThresholdNm = Math.max(0, thresholdStationNm - stations[index]);
-    const altitudeFtMsl =
-      thresholdElevationFtMsl +
-      tchFt +
-      (Math.tan(gpaRad) * distanceBeforeThresholdNm * METERS_PER_NM) / FEET_TO_METERS;
-    return { ...point, altM: altitudeFtMsl * FEET_TO_METERS };
-  });
-
-  return {
-    centerline: {
-      ...sampledCenterline,
-      geoPositions,
-      worldPositions: geoPositions.map(toCartesian),
-    },
-    stations,
-    thresholdElevationFtMsl,
-    thresholdStationNm,
-  };
-}
-
-export function buildPrecisionFinalSurfaces(
+/**
+ * An LPV final's W OCS from the airport's procedure file (``wOcs``: its runway's, or undefined when the file holds none):
+ * every point is the exporter's (`training_procedure.procedure_block`). The floor is the centerline; the region's two
+ * sides, each point at the floor's height at its distance before the threshold, are the ribbon (`floorRows`).
+ */
+export function buildWOcsSurface(
   segment: ProcedureSegment,
-  centerline: PolylineGeometry3D,
-  finalOea: LnavFinalOeaGeometry | null,
-  options: PrecisionFinalSurfaceOptions = {},
+  runwayIdent: string | null,
+  wOcs: AirportWOcs | undefined,
 ): { geometries: PrecisionFinalSurfaceGeometry[]; diagnostics: BuildDiagnostic[] } {
-  const surfaceTypes = requestedPrecisionFinalSurfaceTypes(segment);
-  if (surfaceTypes.length === 0) return { geometries: [], diagnostics: [] };
-
-  const diagnostics: BuildDiagnostic[] = [];
-  const gpaDeg = segment.verticalRule?.gpaDeg;
-  const tchFt = segment.verticalRule?.tchFt;
-  if (
-    typeof gpaDeg !== "number" ||
-    !Number.isFinite(gpaDeg) ||
-    gpaDeg <= 0 ||
-    typeof tchFt !== "number" ||
-    !Number.isFinite(tchFt)
-  ) {
-    diagnostics.push(
-      diagnostic(
-        "SOURCE_INCOMPLETE",
-        `${segment.segmentId}: LPV/GLS W/X/Y surfaces require explicit GPA and TCH source data.`,
-        "WARN",
-        segment.segmentId,
-        segment.sourceRefs,
-      ),
-    );
-    return { geometries: [], diagnostics };
+  if (!segment.segmentType.startsWith("FINAL") || !requestsLpv(segment)) return { geometries: [], diagnostics: [] };
+  if (!wOcs) {
+    return { geometries: [], diagnostics: [diagnostic(
+      "SOURCE_INCOMPLETE",
+      `${segment.segmentId}: the LPV W OCS comes from the airport's procedure file, which holds no runway ${runwayIdent ?? "(none)"}.`,
+      "INFO", segment.segmentId, segment.sourceRefs)] };
   }
-
-  if (!finalOea || centerline.geoPositions.length < 2 || centerline.geodesicLengthNm <= 0) {
-    diagnostics.push(
-      diagnostic(
-        "SOURCE_INCOMPLETE",
-        `${segment.segmentId}: LPV/GLS W/X/Y surfaces require a positioned final centerline and LNAV lateral OEA.`,
-        "WARN",
-        segment.segmentId,
-        segment.sourceRefs,
-      ),
-    );
-    return { geometries: [], diagnostics };
+  const floor = wOcs.ocsFloor;
+  const ring = wOcs.region;
+  const rows = floorRows(ring, floor);
+  if (rows === null) {
+    return { geometries: [], diagnostics: [diagnostic(
+      "SOURCE_INCOMPLETE",
+      `${segment.segmentId}: runway ${wOcs.ident}'s procedure block pairs ${floor.beforeThresholdM.length} floor points with an outline of ${ring.lat.length}; not the exporter's layout.`,
+      "ERROR", segment.segmentId, segment.sourceRefs)] };
   }
-
-  const samplingStepNm = Math.max(options.samplingStepNm ?? 0.25, 0.01);
-  const reference = buildSlopingReferenceCenterline(
-    centerline,
-    gpaDeg,
-    tchFt,
-    samplingStepNm,
-  );
-  const widthScaleBySuffix: Record<"W" | "X" | "Y", number> = {
-    W: 1,
-    X: 1.25,
-    Y: 1.5,
-  };
-
+  const at = (lat: number, lon: number, altM: number): GeoPoint => ({ latDeg: lat, lonDeg: lon, altM });
+  // from the FAF to the threshold, as every other surface runs
+  const order = [...rows].reverse();
+  const center = order.map((row) => at(floor.lat[row.floor], floor.lon[row.floor], floor.heightMslM[row.floor]));
+  const right = order.map((row) => at(ring.lat[row.right], ring.lon[row.right], floor.heightMslM[row.floor]));
+  const left = order.map((row) => at(ring.lat[row.left], ring.lon[row.left], floor.heightMslM[row.floor]));
+  const fullFloor = floor.beforeThresholdM
+    .map((_beforeM, index) => at(floor.lat[index], floor.lon[index], floor.heightMslM[index]))
+    .reverse();
+  const farthestM = floor.beforeThresholdM[order[0].floor];
+  const geometryId = `${segment.segmentId}:lpv-w`;
   return {
-    geometries: surfaceTypes.map((surfaceType) => {
-      const suffix = surfaceType.slice(-1) as "W" | "X" | "Y";
-      const widthScale = widthScaleBySuffix[suffix];
-      return {
-        geometryId: `${segment.segmentId}:${surfaceType.toLowerCase().replace(/_/g, "-")}`,
-        segmentId: segment.segmentId,
-        surfaceType,
-        constructionStatus: "GPA_TCH_DEBUG_ESTIMATE",
-        centerline: reference.centerline,
-        ribbon: buildVariableWidthRibbon(
-          `${segment.segmentId}:${surfaceType.toLowerCase().replace(/_/g, "-")}:ribbon`,
-          reference.centerline,
-          reference.stations,
-          (stationNm) =>
-            nearestHalfWidth(
-              finalOea.secondaryOuter.halfWidthNmSamples,
-              stationNm,
-              segment.xttNm * 3,
-            ) * widthScale,
-        ),
-        widthScale,
-        verticalProfile: {
-          gpaDeg,
-          tchFt,
-          thresholdElevationFtMsl: reference.thresholdElevationFtMsl,
-          thresholdStationNm: reference.thresholdStationNm,
-        },
-        notes: [
-          `${surfaceType} is a debug-estimate surface using GPA/TCH and scaled LNAV lateral widths; certified W/X/Y construction remains future work.`,
-        ],
-      };
-    }),
-    diagnostics,
+    geometries: [{
+      geometryId,
+      segmentId: segment.segmentId,
+      surfaceType: "LPV_W",
+      constructionStatus: "PROCEDURE_MASK_EXPORT",
+      centerline: {
+        geoPositions: fullFloor,
+        worldPositions: fullFloor.map(toCartesian),
+        geodesicLengthNm: fullFloor.slice(1).reduce((sum, point, i) => sum + distanceNm(fullFloor[i], point), 0),
+        isArc: false,
+      },
+      ribbon: {
+        geometryId: `${geometryId}:ribbon`,
+        leftBoundary: left.map(toCartesian),
+        rightBoundary: right.map(toCartesian),
+        leftGeoBoundary: left,
+        rightGeoBoundary: right,
+        halfWidthNmSamples: order.map((row, k) => ({
+          stationNm: (farthestM - floor.beforeThresholdM[row.floor]) / METERS_PER_NM,
+          halfWidthNm: distanceNm(center[k], right[k]),
+        })),
+      },
+      originBeforeThresholdM: floor.originBeforeThresholdM,
+      angleDeg: floor.angleDeg,
+      notes: [
+        `The W OCS of runway ${wOcs.ident} as the procedure masks read it (FAA Order 8260.58D): flat to ${floor.originBeforeThresholdM.toFixed(0)} m before the threshold, then rising at ${floor.angleDeg.toFixed(2)}°; laterally the LPV cone up to the FAF.`,
+      ],
+    }],
+    diagnostics: [],
   };
 }

@@ -21,12 +21,11 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from data_roots import PUBLISHED_AIRPORTS_ROOT
+from data_roots import PUBLISHED_AIRPORTS_ROOT, repo_path
 from flight_scenarios.procedure_final import DEFAULT_PROCEDURE_ROOT
 from labeller.artefact import load_candidates
 from labeller.procedure import airport_finals
 from ts_transformer.campaign.training_procedure import procedure_text, require_procedure, write_procedure
-from ts_transformer.repo_layout import REPO_ROOT
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -36,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--procedure-root", type=Path, default=DEFAULT_PROCEDURE_ROOT)
     parser.add_argument("--airports", nargs="+", default=None, help="default: every airport of the artefact")
     args = parser.parse_args(argv)
-    instructions = args.instructions if args.instructions.is_absolute() else REPO_ROOT / args.instructions
+    instructions = repo_path(args.instructions)
     geometries = load_candidates(instructions)
     airports = sorted(geometries) if args.airports is None else args.airports
     unknown = sorted(set(airports) - set(geometries))

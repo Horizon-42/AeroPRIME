@@ -5,6 +5,7 @@
  * its annotation and, when asked, its width measurements.
  */
 
+import { PRECISION_SURFACE_LABEL } from "../../utils/procedureSurfaceGeometry";
 import * as Cesium from "cesium";
 import type { ProcedureDisplayLevel } from "../../data/procedureAnnotations";
 import type { BranchGeometryBundle, ProcedureRenderBundle } from "../../data/procedureRenderBundle";
@@ -12,7 +13,6 @@ import {
   annotationBase,
   diagnosticsForProtectionSurface,
   param,
-  precisionSurfaceLabel,
   protectionSurfaceAnnotationStatus,
   protectionSurfaceParams,
   segmentBaseEntityId,
@@ -243,13 +243,13 @@ export function addBranchProtectionSurfaceEntities(
       return;
     }
 
-    if (surface.kind === "FINAL_PRECISION_DEBUG") {
-      const label = precisionSurfaceLabel(surface);
+    if (surface.kind === "FINAL_W_OCS") {
+      const label = PRECISION_SURFACE_LABEL;
       const surfaceId = `${baseId}-precision-${surface.surfaceId.slice(surface.segmentId.length + 1)}`;
       const annotation = annotationBase({
         entityId: surfaceId,
-        label: `${label} estimate`,
-        title: `${segmentName} ${label} debug estimate`,
+        label,
+        title: `${segmentName} ${label}`,
         kind: "PRECISION_SURFACE",
         status,
         bundle,
@@ -262,7 +262,7 @@ export function addBranchProtectionSurfaceEntities(
       addRibbonPolygon(
         viewer,
         surfaceId,
-        `${segmentName} ${label} debug estimate`,
+        `${segmentName} ${label}`,
         surface.lateral.primary,
         procedureEntityShow(visible, annotation, displayLevel),
         PRECISION_FINAL_SURFACE_COLOR,

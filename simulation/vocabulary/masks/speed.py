@@ -1,53 +1,38 @@
-"""The speed-word mask: a feasibility mask of a caller on the speed primitive (the speed column) of the commanded
-aircraft, from the aircraft next ahead of it on the approach clock. A campaign chooses one of three rules
-(`SPEED_MASKS`): `CROSSING` (`speed_check`, the default), `LEAST_GAP` (`least_gap_check`) and `IFR_SEPARATION`, which
-puts the separation mask in its place (`vocabulary.masks.separation`) and adds the speed floor.
+"""The speed floor and the speed ceiling: feasibility masks on the speed primitive (the speed column), the rules
+``SPEED_FLOOR`` (101) and ``SPEED_CEILING`` (106) of a mask contract (`vocabulary.masks.contracts`), applied by the
+speaking loop (`campaign.speaking_loop`) to every aircraft that says its row.
 
-THE SPEED FLOOR (under `IFR_SEPARATION`). A commanded aircraft is never given a speed word below the lower edge of
-its type's approach-speed window: the lower flap configuration's published approach speed, indicated, at the maximum
-landing weight, scaled by the square root of its mass over that weight (the executor's own lower edge at a load
-factor of 1, `executor.speed.approach_floor_ias_mps`), flown as the true airspeed at its present height
-(`speed_floor_check`). A speed word is a ground speed, flown as the airspeed ``V_g / cos γ`` (no wind), so a word at
-or above the floor is never flown below it. "Unchanged" and "unspecified" (the pilot's own speed, the middle of the
-window) are never masked. A type that publishes no approach speed has no floor (nothing masked). Why: below the
-window, the executor flies down to the stall speed itself (it asks no speed below it, with no margin), and a climb
-then stalls.
+Both read the aircraft's approach-speed window (`executor.speed.ApproachWindow`: the evaluation's speed window at the
+threshold at a load factor of 1, at its mass), flown as the true airspeed at its present height. A speed word of a
+ground-referenced vocabulary is a ground speed, flown as the airspeed ``V_g / cos γ`` (no wind); one of an
+air-referenced vocabulary is an indicated airspeed, compared with the window as published (design
+`docs/wind_air_referenced_words.md` W6; the caller gives the edge in the words' own speed). The floor never masks
+"unchanged"; the ceiling masks it only where the word in force is above the edge. A type that publishes no approach
+speed has no window (nothing masked).
 
-THE RULE `CROSSING`. It applies only when the commanded aircraft and the aircraft next ahead of it on the approach
-clock (on the same runway, or a pair separated as one: `Separation.one_runway`) are both established on their finals,
-and while the commanded aircraft is more than `ATC_NO_SPEED_ASSIGNMENT_DISTANCE_M` (9,260 m, 5 NM: 7110.65BB 5-7-1
-b.4) from its threshold. Both aircraft are predicted to the time when the aircraft ahead crosses its threshold, each
-along its course from its present speed along the course toward its speed target at the executor's rate
-(`VocabularySpec.speed_accel_max_mps2`), holding the target once reached. A speed word whose
-predicted gap on the approach clock is then less than the distance the rules require there (`Separation.distance_nm`)
-is masked. When every word falls short, nothing is masked. When the aircraft ahead does not move toward its threshold
-(its speed along its course is not positive: a recorded aircraft whose 2 s displacement is 0 or backward), its crossing
-is not predicted, and nothing is masked.
+- **The floor** (rule 101), everywhere: no speed word below the window's lower edge plus `SPEED_FLOOR_MARGIN_MPS`.
+  Why: below the window the executor flies down to its own speed floor (the stall speed itself under a spec without a
+  floor ratio, `ExecutorParams.speed_floor_stall_ratio`), and a climb then stalls. The margin (the user, 2026-12-01):
+  a word just above the edge is flown up to 0.7 m/s under it at the threshold (the executor's tracking, the judge's
+  load factor above 1), and the judge's speed gate fails it — 26 of the 76 landing failures of v29's closed loop on
+  select at 2 s without the margin.
+- **The ceiling** (rule 106, the user 2026-12-01), on the final: inside the region of the runway in force (inside its
+  FAF and its LPV cone, `masks.procedure.Final.inside`) and out of a go-around, no speed word above the window's upper
+  edge, and no "unchanged" while the word in force is above it (the user, 2026-12-01: the ceiling acts on the speed in
+  force too, so a word said before the final above the edge is replaced on it; a row its caller holds to "unchanged",
+  a silent aircraft's, keeps it). Why: the prior has no type input, and
+  every row now has a speed word (v9, no "unspecified"): the judge's speed gate at the threshold is the window, so on
+  the final a word above it is a landing failure. Before the final (the arrival, the descent) and in a go-around
+  nothing is masked.
+- **The target** (rule 107, the user 2026-12-07): rules 101 and 106 test a class's speed, the middle of its band; the
+  speed flown is the class's speed moved by its position in the band, up to half a step (2.5 m/s). Rule 107 keeps that
+  target within the same floor (plus its margin) and, where the ceiling binds, the same ceiling: `speed_target_part`
+  gives the part of the band the speaker draws a new position in, and a position held outside it is said again. Why:
+  on the select days under approach-v9, 68 of the 73 landing failures over the window's upper edge said a class at
+  or below the ceiling and a position that took the target over it (the angle-words prior, 2026-12-07).
 
-**The prediction is an approximation, stated**: a constant rate, no turn, descent or wind acting on the speed. The
-speeds are ground speeds along the course (the ground speed of the 2 s displacement × cos(track − course)), as the
-speed words are ground-speed targets. A recorded aircraft has no speed word: its target is its present
-speed along its course. "Unchanged" and "unspecified" (the pilot's own speed, which the mask cannot predict) are never
-masked.
-
-THE RULE `LEAST_GAP`. It applies when the commanded aircraft and the aircraft next ahead of it
-are both established and the one ahead moves toward its threshold, at every distance from the threshold. The two are
-predicted as above, each toward a target that the caller gives (``targets_mps``: the target of each aircraft of the
-scene, NaN where its present speed is held), and a word is masked when the LEAST gap on the approach clock from now to
-the crossing is less than the distance required: the gap moves as a quadratic in each piece between the times when one
-of the two reaches its target, so the least gap is found exactly at the ends of the pieces and where the two speeds are
-equal. Every word is predicted: a speed value is its own target, "unspecified" the caller's ``unspecified_mps`` (the
-executor's target of it for this aircraft), "unchanged" the aircraft's own target in force (``targets_mps[0]``); a word
-whose target is NaN (in a go-around, or a type without a published approach speed) is not
-predicted and never masked. A leader whose target is NaN holds its present speed, and `SpeedCheck.held_leader` says so.
-The caller's targets are the present's: no future position or speed of a recorded aircraft is read.
-
-Part of the shared simulation beside the grammar and the procedure masks: it reads only the
-separation rules (`traffic_scene`) and the vocabulary. Stage D's window loop (`campaign/window_loop.py`) applies it.
-
-Both rules are computed in C++ (`vocabulary._masks_cpp.speed_word_mask`, `cpp/src/separation/speed.cpp`): this module
-finds the aircraft ahead (`next_ahead`), reads the separation rules (the distance required, the thresholds on the
-approach clock) and each speed word's target, and hands them over.
+The speed masks on the aircraft ahead (the rules ``crossing`` and ``least-gap``) were deleted on 2026-11-20 (the user:
+the separation mask is the one mask of the traffic).
 
 Design: training.md §5; prior.md §4; vocabulary.md §6.
 """
@@ -55,120 +40,126 @@ Design: training.md §5; prior.md §4; vocabulary.md §6.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from typing import Sequence
 
 import numpy as np
-from geokit import NM_M
 
-from traffic_scene.runway_schedule import Separation
-from traffic_scene.separation import Traffic, next_ahead
-from vocabulary import _masks_cpp as cpp
-from vocabulary.grammar import column_words
-from vocabulary.masks.procedure import MISSED_PROCEDURE_RULES
-from vocabulary.spec import ATC_NO_SPEED_ASSIGNMENT_DISTANCE_M
+from vocabulary.grammar import InForce, column_words
+from vocabulary.masks.procedure import Final
 from vocabulary.words import SPEED, UNCHANGED, Words
 
-#: The rules of the speed mask (module docstring), a campaign's setting ``masks.speed``: the first is the default.
-#: `IFR_SEPARATION` replaces the speed mask by the separation mask (`vocabulary.masks.separation`; one
-#: setting, so that a campaign flies under one of them only) and lays the speed floor on the speed column (module
-#: docstring, THE SPEED FLOOR).
-CROSSING, LEAST_GAP, IFR_SEPARATION = "crossing", "least-gap", "ifr-separation"
-SPEED_MASKS = (CROSSING, LEAST_GAP, IFR_SEPARATION)
+
+#: How far above the window's lower edge the lowest permitted speed word is, m/s (the floor, module docstring).
+SPEED_FLOOR_MARGIN_MPS = 1.0
 
 
-def require_speed_mask(speed_mask: str, procedure_rules: str) -> None:
-    """Refuse ``speed_mask`` if it is not one of `SPEED_MASKS`, or if it is `IFR_SEPARATION` under procedure rules
-    ``procedure_rules`` other than `MISSED_PROCEDURE_RULES` (rule 14 holds its go-around under the missed approach
-    altitude straight). Every setting that names the two calls it, and so does each window loop."""
-    if speed_mask not in SPEED_MASKS:
-        raise ValueError(f"speed_mask {speed_mask!r} is none of {SPEED_MASKS}")
-    if speed_mask == IFR_SEPARATION and procedure_rules != MISSED_PROCEDURE_RULES:
-        raise ValueError(f"speed_mask {IFR_SEPARATION!r} is flown with the procedure rules {MISSED_PROCEDURE_RULES!r} "
-                         f"only (rule 14 holds its go-around under the missed approach altitude straight), not "
-                         f"{procedure_rules!r}")
+def speed_floor_checks(floors_mps: np.ndarray, words: Words, n_candidates: int) -> np.ndarray:
+    """``[K, words]`` the speed words (`grammar.column_words` order) the floor permits to K aircraft whose floors, in
+    the words' own speed, are ``floors_mps`` ``[K]`` (the window's lower edge): "unchanged" and each word at or above
+    the floor plus `SPEED_FLOOR_MARGIN_MPS`; every word where the floor is NaN (module docstring)."""
+    targets = _word_mps(words, n_candidates)[None, :]
+    return np.isnan(targets) | ~(targets < np.asarray(floors_mps, dtype=np.float64)[:, None] + SPEED_FLOOR_MARGIN_MPS)
 
 
-@dataclass(frozen=True)
-class SpeedCheck:
-    """The mask on the commanded aircraft (module docstring): the words of the speed column it permits
-    (`grammar.column_words` order) and, where it applies (or where the aircraft ahead does not move toward its
-    threshold), the aircraft ahead, each word's predicted gap (`LEAST_GAP`: its least gap; NaN for the
-    words it does not predict), the distance required, whether every word fell short (then nothing is masked) and,
-    under `LEAST_GAP`, whether the leader held its present speed."""
-
-    permitted: np.ndarray
-    applies: bool
-    leader: int | None = None
-    gaps_m: np.ndarray | None = None
-    required_m: float = math.nan
-    fallback: bool = False
-    #: `LEAST_GAP` only: the leader's target was NaN, so it was predicted at its present speed
-    held_leader: bool = False
+def speed_ceiling_checks(ceilings_mps: np.ndarray, in_force_mps: np.ndarray, words: Words,
+                         n_candidates: int) -> np.ndarray:
+    """``[K, words]`` the speed words the ceiling permits to K aircraft whose ceilings, in the words' own speed, are
+    ``ceilings_mps`` ``[K]`` and whose speed words in force are ``in_force_mps`` ``[K]`` (the same speed): each word at
+    or below the ceiling, and "unchanged" while the word in force is at or below it; every word where the ceiling is NaN
+    (no window, or not on the final: module docstring)."""
+    ceilings = np.asarray(ceilings_mps, dtype=np.float64)[:, None]
+    word_mps = _word_mps(words, n_candidates)
+    targets = np.where(np.isnan(word_mps), np.asarray(in_force_mps, dtype=np.float64)[:, None], word_mps[None, :])
+    return np.isnan(ceilings) | ~(targets > ceilings)
 
 
-def along_course_speeds(ground_speed_mps: np.ndarray, scene: Traffic) -> np.ndarray:
-    """``[N]``: each aircraft's ground speed along the course of its R (module docstring), NaN without R in force, from
-    its ground speed (`traffic_windows.motion.motion`'s) and the `Traffic` of the same aircraft (`traffic_windows.judge.traffic`); each
-    value its aircraft's alone, computed once for a window's aircraft."""
-    return ground_speed_mps * np.cos(np.radians(scene.track_minus_course_deg))
+def ceiling_binds(before: InForce | None, finals: Sequence[Final], e_m: float, n_m: float) -> bool:
+    """Whether the ceiling binds an aircraft at ``(e_m, n_m)`` whose words in force before its row are ``before``
+    (None: its first step) under its airport's ``finals`` (module docstring): out of a go-around and inside the region
+    of the final of its runway in force."""
+    return (before is not None and not before.go_around
+            and bool(finals[before.runway].inside(np.array(e_m), np.array(n_m))))
 
 
-def speed_check(scene: Traffic, along_speed_mps: np.ndarray, separation: Separation, words: Words,
-                n_candidates: int) -> SpeedCheck:
-    """The speed-word mask on the commanded aircraft (aircraft 0 of ``scene``, module docstring, `CROSSING`);
-    ``along_speed_mps`` each aircraft's ground speed along the course of its R (`_masks_cpp.speed_word_mask`)."""
-    nothing = np.full(len(scene.e_m), np.nan)
-    return _check(cpp.SPEED_CROSSING, scene, along_speed_mps, nothing, math.nan, separation, words, n_candidates)
+def with_silent_rows(ceiling: np.ndarray, caller: np.ndarray) -> np.ndarray:
+    """The ceiling's mask ``ceiling`` joined to the caller's speed mask ``caller`` (both ``[K, words]``): a row the
+    caller holds to "unchanged" alone (a silent aircraft's) keeps "unchanged" (module docstring)."""
+    ceiling = ceiling.copy()
+    ceiling[~caller[:, 1:].any(axis=1), 0] = True
+    return ceiling & caller
 
 
-def least_gap_check(scene: Traffic, along_speed_mps: np.ndarray, targets_mps: np.ndarray, unspecified_mps: float,
-                    separation: Separation, words: Words, n_candidates: int) -> SpeedCheck:
-    """The speed-word mask on the commanded aircraft (aircraft 0 of ``scene``) under `LEAST_GAP` (module docstring):
-    ``along_speed_mps`` each aircraft's ground speed along the course of its R, ``targets_mps`` each one's target (NaN:
-    its present speed held), ``unspecified_mps`` aircraft 0's target of "unspecified" (NaN: its type publishes none)
-    (`_masks_cpp.speed_word_mask`)."""
-    return _check(cpp.SPEED_LEAST_GAP, scene, along_speed_mps, targets_mps, unspecified_mps, separation, words,
-                  n_candidates)
+def target_bounds(floors_mps: np.ndarray, ceilings_mps: np.ndarray, caller: np.ndarray | None) -> np.ndarray:
+    """``[K, 2]`` the speed bounds rule 107 gives the speaker: each aircraft's floor and ceiling (``[K]`` each, NaN where
+    one does not bind), both NaN on a row the caller's speed mask ``caller`` (``[K, words]``, None: none) holds to
+    "unchanged" alone — a silent aircraft keeps its speed target, as `with_silent_rows` keeps its word under rule 106."""
+    bounds = np.column_stack((floors_mps, ceilings_mps))
+    if caller is None:
+        return bounds
+    return np.where(~caller[:, 1:].any(axis=1)[:, None], np.nan, bounds)
 
 
-def _check(rule: int, scene: Traffic, along_speed_mps: np.ndarray, targets_mps: np.ndarray, unspecified_mps: float,
-           separation: Separation, words: Words, n_candidates: int) -> SpeedCheck:
-    """The inputs of `_masks_cpp.speed_word_mask` from the scene and the separation rules: aircraft 0 and the aircraft
-    next ahead of it (`next_ahead`; a runway's threshold on the approach clock is read only for an established
-    aircraft or the leader, which has a runway in force), the distance the rules require between them, and each speed
-    word's target."""
-    def aircraft(k: int, threshold_m: float) -> tuple[bool, float, float, float, float]:
-        return (bool(scene.established[k]), float(scene.along_m[k]), float(along_speed_mps[k]), float(targets_mps[k]),
-                threshold_m)
-
-    own = aircraft(0, separation.threshold_clock_m(scene.runway[0]) if scene.established[0] else math.nan)
-    leader = next_ahead(scene, 0, separation)
-    ahead, required = None, math.nan
-    if leader is not None:
-        ahead = aircraft(leader, separation.threshold_clock_m(scene.runway[leader]))
-        required = separation.distance_nm(scene.runway[leader], scene.category[leader], scene.runway[0],
-                                          scene.category[0]) * NM_M
-    permitted, gaps, state, fallback, held = cpp.speed_word_mask(
-        rule, own, ahead, required, _word_mps(words, n_candidates), unspecified_mps, words.spec.speed_accel_max_mps2,
-        ATC_NO_SPEED_ASSIGNMENT_DISTANCE_M)
-    if state == cpp.SPEED_NOT_APPLIED:
-        return SpeedCheck(permitted, applies=False)
-    if state == cpp.SPEED_LEADER_STILL:
-        return SpeedCheck(permitted, applies=False, leader=leader)
-    return SpeedCheck(permitted, applies=True, leader=leader, gaps_m=gaps, required_m=required, fallback=fallback,
-                      held_leader=held)
+def bounded_speed_word(word: int, floor_mps: float, ceiling_mps: float, words: Words) -> int:
+    """The speed word ``word`` held within the floor (the window's lower edge ``floor_mps``, the margin added as
+    `speed_floor_checks` adds it) and the ceiling ``ceiling_mps`` (both in the words' own speed; NaN: no bound): ``word``
+    itself where both permit it, else the permitted word nearest it — the masks' own tests, so the labels keep
+    exactly what generation permits (the closed-loop labelling, `autopilot.closed_loop`, THE SPEED BOUNDS). Refused
+    when no word is permitted."""
+    permitted = (speed_floor_checks(np.array([floor_mps]), words, 1)[0]
+                 & speed_ceiling_checks(np.array([ceiling_mps]), np.array([math.nan]), words, 1)[0])
+    places = column_words(SPEED, words, 1)
+    speeds = [k for k in places[permitted] if k != UNCHANGED]
+    if not speeds:
+        raise ValueError(f"no speed word between the floor {floor_mps:.1f} m/s and the ceiling {ceiling_mps:.1f} m/s")
+    if word in speeds:
+        return word
+    return int(min(speeds, key=lambda k: abs(words.speed_mps(int(k)) - words.speed_mps(word))))
 
 
-def speed_floor_check(floor_mps: float, words: Words, n_candidates: int) -> np.ndarray:
-    """The speed floor (module docstring) of a commanded aircraft whose floor, as the true airspeed at its present
-    height, is ``floor_mps``: the speed words it permits (`grammar.column_words` order) — "unchanged", "unspecified"
-    and each value at or above the floor; every word where the floor is NaN (a type with no published approach
-    speed)."""
-    targets = _word_mps(words, n_candidates)
-    return np.isnan(targets) | ~(targets < floor_mps)
+def bounded_speed_value(value_mps: float, floor_mps: float, ceiling_mps: float, words: Words) -> tuple[int, float]:
+    """The speed word, class and position, that says the speed ``value_mps`` within the floor (``floor_mps`` plus
+    `SPEED_FLOOR_MARGIN_MPS`) and the ceiling (``ceiling_mps``; NaN where none binds: off the final) — the closed-loop
+    labelling's (THE SPEED BOUNDS). The class is `bounded_speed_word` of the class holding the value (the user,
+    2026-12-04):
+    - off the final the position is the value's in the class's band (at its nearer edge where the class was moved),
+      as the data has it, kept at or above the floor plus its margin (rule 107's part, `speed_target_part`: the user,
+      2026-12-07 — the data's position left 655 of 179,553 select rows at 8 s off the final below it, by 0.45 m/s
+      median, 2.29 m/s at most, which the speaker could not say);
+    - on the final (the ceiling binds) the speed said is the middle of the window [floor, ceiling], whatever the data
+      (the speed at the threshold is the evaluation's window, and a label as steady as possible is best — not the data
+      held at an edge: the data held at the floor's margin left the 2 s closed loop's airspeed 0.1–1.5 m/s under the
+      window at the threshold in 325 of 461 select flights), its position kept inside the bounds.
+    So a label's speed lies where rule 107 lets the speaker say it. Refused when the bounds leave no class."""
+    if math.isnan(ceiling_mps):
+        index = bounded_speed_word(words.word_of_value(SPEED, value_mps)[0], floor_mps, ceiling_mps, words)
+        low, high = speed_target_part(np.array([index]), np.array([floor_mps]), np.array([math.nan]), words)
+        return index, min(max(words.band_position(SPEED, index, value_mps), float(low[0])), float(high[0]))
+    if math.isnan(floor_mps):
+        raise ValueError("on the final the speed window has a floor: its middle is said")
+    low = floor_mps + SPEED_FLOOR_MARGIN_MPS
+    if low > ceiling_mps:
+        raise ValueError(f"no speed between the floor {floor_mps:.1f} m/s and the ceiling {ceiling_mps:.1f} m/s")
+    held = (floor_mps + ceiling_mps) / 2
+    index = bounded_speed_word(words.word_of_value(SPEED, held)[0], floor_mps, ceiling_mps, words)
+    lower, width = float(words.lower[SPEED][index]), float(words.width[SPEED][index])
+    inside = (min(max((low - lower) / width, 0.0), 1.0), min(max((ceiling_mps - lower) / width, 0.0), 1.0))
+    return index, min(max(words.band_position(SPEED, index, held), inside[0]), inside[1])
+
+
+def speed_target_part(classes: np.ndarray, floors_mps: np.ndarray, ceilings_mps: np.ndarray,
+                      words: Words) -> tuple[np.ndarray, np.ndarray]:
+    """``([K] low, [K] high)``: the part of the band of each speed class ``classes`` ``[K]`` whose target lies at or
+    above the floor plus `SPEED_FLOOR_MARGIN_MPS` and at or below the ceiling (``floors_mps``, ``ceilings_mps`` ``[K]``,
+    in the words' own speed; NaN: that bound does not bind), in positions [0, 1] (rule 107, module docstring). A part
+    the bounds leave empty is the band's point nearest them (the floor's edge where both bind: the classes rule 101
+    permits lie at or above it)."""
+    lower, width = words.lower[SPEED][classes], words.width[SPEED][classes]
+    low = np.clip(np.nan_to_num((np.asarray(floors_mps) + SPEED_FLOOR_MARGIN_MPS - lower) / width, nan=0.0), 0.0, 1.0)
+    high = np.clip(np.nan_to_num((np.asarray(ceilings_mps) - lower) / width, nan=1.0), 0.0, 1.0)
+    return low, np.maximum(high, low)
 
 
 def _word_mps(words: Words, n_candidates: int) -> np.ndarray:
-    """Each speed word's target in `grammar.column_words` order: NaN for "unchanged" (place 0) and "unspecified"."""
-    return np.array([math.nan if w == UNCHANGED or words.speed_mps(int(w)) is None else words.speed_mps(int(w))
+    """Each speed word's target in `grammar.column_words` order: NaN for "unchanged" (place 0)."""
+    return np.array([math.nan if w == UNCHANGED else words.speed_mps(int(w))
                      for w in column_words(SPEED, words, n_candidates)])

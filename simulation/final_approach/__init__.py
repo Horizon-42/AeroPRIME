@@ -41,6 +41,14 @@ from final_approach.assign import (
     assign_runway,
     landing_screen_reason,
 )
+from final_approach.depart import (
+    DEPARTURE_WINDOW_M,
+    DepartureAssignment,
+    DepartureOutcome,
+    DepartureScreen,
+    assign_departure_runway,
+    departure_screen_reason,
+)
 from final_approach.crossing import (
     CROSSING_SPAN_KEY,
     FITTED_TAIL_KIND,
@@ -105,4 +113,10 @@ __all__ = [
     "assign_runway",
     "landing_screen_reason",
     "AMBIGUITY_MARGIN_M",
+    "DepartureScreen",
+    "DepartureAssignment",
+    "DepartureOutcome",
+    "assign_departure_runway",
+    "departure_screen_reason",
+    "DEPARTURE_WINDOW_M",
 ]

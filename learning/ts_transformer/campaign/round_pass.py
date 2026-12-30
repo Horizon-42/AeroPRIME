@@ -16,8 +16,8 @@ from typing import Any, Iterable, Iterator, Mapping, Sequence
 import numpy as np
 import torch
 
-from ts_transformer.campaign.round_settings import Context, Settings
-from ts_transformer.post.branches import Group, samples
+from ts_transformer.campaign.round_settings import SHUFFLED, Context, Settings
+from ts_transformer.post.branches import EQUAL, SPREAD, EasyWindows, Group, samples, samples_apart
 from ts_transformer.post.loss import (
     DATA_WEIGHT, KL_WEIGHT, LossParts, PieceMemory, Samples, passes, stacked, update_row, update_step,
 )
@@ -29,19 +29,26 @@ from ts_transformer.prior.model import Prior
 # ---- the training pass
 def update_pairs(directory: Path, data: Sequence[Any] | None, settings: Settings, rng: np.random.Generator,
                  device: torch.device, *, reversal_weight: float = 0.0, waste_weight: float = 0.0,
-                 late_weight: float = 0.0, shortfall_weight: float = 0.0,
+                 shortfall_weight: float = 0.0, shortfall_rows: bool = False,
                  windows_per_piece: int = 1, packing: tuple[PieceMemory, int] | None = None,
-                 carry_groups: bool = False) -> Iterator[tuple[list[Samples], RowTensors | None]]:
-    """The updates of a round's pass: its written groups, file by file in the order they were drawn, each file's groups
-    in an order shuffled by ``rng`` (the round's numbers, so that an update mixes windows), `Settings.update_groups` at
+                 carry_groups: bool = False, whole_windows: bool = False, start_recorded: bool = False,
+                 distil_share: float | None = None, easy: EasyWindows | None = None
+                 ) -> Iterator[tuple[list[Samples], RowTensors | None]]:
+    """The updates of a round's pass: its written groups, file by file in the order `Settings.update_order` gives
+    (`DRAWN`: the order they were drawn; `SHUFFLED`: an order drawn by ``rng``, the pass's numbers, so that the kinds of
+    window alternate), each file's groups in an order shuffled by ``rng`` (so that an update mixes windows),
+    `Settings.update_groups` at
     a time (a file's last update may hold fewer; in memory pieces, `post.loss.update_step`: by ``packing`` or
     ``windows_per_piece``, below), each paired with
     `Settings.data_sentences` labelled instruction sequences of ``data`` drawn by ``rng`` (``data`` None: none, no
     data term, stage D since 2026-11-17: the user). A file is read when its first
-    update is drawn. Each group's advantages are divided by its rewards' standard deviation (`group_scale`).
-    ``reversal_weight``, ``waste_weight``, ``late_weight``, ``shortfall_weight``: a group whose rewards are all the same
-    gives its reversals', its spacing waste's, its time to a loss's and its margin shortfall's advantage
+    update is drawn. Each group's advantages are weighed by `group_scale` under `Settings.group_weight` (`SPREAD`: divided
+    by its rewards' standard deviation; `EQUAL`: as they are).
+    ``reversal_weight``, ``waste_weight``, ``shortfall_weight``: a group whose rewards are all the same
+    gives its reversals', its spacing waste's and its margin shortfall's advantage
     (`post.branches.Group.tied_advantages`), weight 1 (`group_scale`); all 0: such a group gives no sample.
+    ``shortfall_rows``: the margin shortfall row by row in every group (stage C's `Settings.shortfall_credit` `ROWS`,
+    D325; `post.branches.samples`).
     ``windows_per_piece``: the windows of a group's piece (`Samples.pieces`; stage D's
     `MultiSettings.windows_per_piece`); 1: a piece a window. ``packing``: the pieces' memory estimate and the budget
     of a piece in bytes (`Samples.packed`; stage D's `MultiSettings.piece_gib` with the profile's fit,
@@ -52,23 +59,53 @@ def update_pairs(directory: Path, data: Sequence[Any] | None, settings: Settings
     `MultiSettings.carry_groups`), so that only the round's last update may hold fewer; False: each file's last update
     may hold fewer. By ``windows_per_piece``, each piece carries its key (`Samples.key`: its group's file and place
     there before the shuffle, and its number in the group), the same in every pass, so the frozen models score it once
-    a round (`PassStart.scores`); packed, a piece's groups change with each pass's order: no key, scored at each use."""
+    a round (`PassStart.scores`); a group with runs drawn at two temperatures gives its pieces of each
+    (`post.branches.samples_apart`); packed, a piece's groups change with each pass's order: no key, scored at each use.
+    ``whole_windows`` (stage D's `MultiSettings.window_samples` `PER_WINDOW`; with ``packing`` only): a file's groups
+    are shuffled window by window (`Group.window`), an update takes whole windows until it holds
+    `Settings.update_groups` groups or more (so it may hold up to a window's aircraft less one more), and its samples
+    give one window sample for each window and run (`post.branches.samples`' ``merge_windows``): the model reads each
+    window once for all of its aircraft (`_window_updates`). ``start_recorded`` (`Settings.start_scores`
+    `START_RECORDED`): the samples carry the words' drawn log-probabilities (`post.branches.samples`'
+    ``recorded_start``). ``distil_share``: the samples mark the success term's rows (`post.branches.samples`'
+    ``distil_share``; None: none marked). ``easy``: the samples mark the easy windows' rows
+    (`post.branches.samples_apart`'s ``easy``; not with ``packing``; None: none marked)."""
+    if easy is not None and packing:
+        raise ValueError("easy: not with packing (stage D's pieces mark no easy windows)")
+    if whole_windows and not packing:
+        raise ValueError("whole_windows: with packing only (a piece of a group alone splits a window's sample)")
     def cut(chosen: Sequence[tuple[tuple[int, int], Group]]) -> list[Samples]:
-        """An update's pieces (``chosen``: its groups, each with its place)."""
+        """An update's pieces (``chosen``: its groups, each with its place); with ``start_recorded`` its first piece
+        checks its first group's file (`Samples.check`)."""
         if packing:
-            every = samples([group for _, group in chosen], device, [group_scale(group) for _, group in chosen],
-                            reversal_weight, waste_weight, late_weight, shortfall_weight)
-            return every.packed(*packing)
-        return [replace(piece, key=(*origin, p)) for origin, group in chosen
-                for p, piece in enumerate(samples([group], device, group_scale(group), reversal_weight, waste_weight,
-                                                  late_weight, shortfall_weight).pieces(windows_per_piece))]
+            every = samples([group for _, group in chosen], device,
+                            [group_scale(group, settings.group_weight) for _, group in chosen],
+                            reversal_weight, waste_weight, shortfall_weight, shortfall_rows,
+                            merge_windows=whole_windows, recorded_start=start_recorded, distil_share=distil_share)
+            pieces = every.packed(*packing)
+        else:
+            pieces = [replace(piece, key=(*origin, p)) for origin, group in chosen
+                      for p, piece in enumerate(
+                          piece for part in samples_apart([group], device, group_scale(group, settings.group_weight),
+                                                          reversal_weight, waste_weight, shortfall_weight,
+                                                          shortfall_rows, recorded_start=start_recorded,
+                                                          distil_share=distil_share, easy=easy)
+                          for piece in part.pieces(windows_per_piece))]
+        if start_recorded:
+            pieces[0] = replace(pieces[0], check=chosen[0][0][0])
+        return pieces
 
-    read = sorted(directory.glob("groups_*.pt"), key=lambda p: int(p.stem.split("_")[1]))
+    read = sorted(directory.glob("groups_*.pt"), key=file_number)
+    if settings.update_order == SHUFFLED:
+        read = [read[int(i)] for i in rng.permutation(len(read))]
+    if whole_windows:
+        yield from _window_updates(read, data, settings, rng, cut, carry_groups)
+        return
     carried: list[tuple[tuple[int, int], Group]] = []
     for place, path in enumerate(read):
         loaded: list[Group] = torch.load(path, weights_only=False)
-        # each group with its place (the file, the group in it): its pieces' key in every pass (`Samples.key`)
-        groups = carried + [((place, int(i)), loaded[int(i)]) for i in rng.permutation(len(loaded))]
+        # each group with its place (the file's number, the group in it): its pieces' key in every pass (`Samples.key`)
+        groups = carried + [((file_number(path), int(i)), loaded[int(i)]) for i in rng.permutation(len(loaded))]
         full = len(groups)
         if carry_groups and place < len(read) - 1:
             full -= full % settings.update_groups
@@ -80,6 +117,39 @@ def update_pairs(directory: Path, data: Sequence[Any] | None, settings: Settings
                 continue
             chosen = rng.choice(len(data), size=min(settings.data_sentences, len(data)), replace=False)
             yield pieces, collate([data[int(i)] for i in chosen], device)
+
+
+def _window_updates(read: Sequence[Path], data: Sequence[Any] | None, settings: Settings, rng: np.random.Generator,
+                    cut: Any, carry_groups: bool) -> Iterator[tuple[list[Samples], RowTensors | None]]:
+    """`update_pairs`' updates with ``whole_windows`` (in the files' order ``read``): each file's groups by window
+    (`Group.window`, in the file's order), the windows in an order drawn by ``rng``, each update whole windows until it
+    holds `Settings.update_groups` groups or more, cut in pieces by ``cut``; with ``carry_groups`` a file's last update
+    short of that goes first into the next file's (only the round's last may hold fewer). No data term (stage D's
+    pass: ``data`` None)."""
+    if data is not None:
+        raise ValueError("whole_windows: stage D's pass, without the data term")
+    carried: list[tuple[tuple[int, int], Group]] = []
+    for place, path in enumerate(read):
+        loaded: list[Group] = torch.load(path, weights_only=False)
+        by_window: dict[int, list[tuple[tuple[int, int], Group]]] = {}
+        for i, group in enumerate(loaded):
+            by_window.setdefault(group.window, []).append(((file_number(path), i), group))
+        units = list(by_window.values())
+        current = carried
+        for k in rng.permutation(len(units)):
+            current = current + units[int(k)]
+            if len(current) >= settings.update_groups:
+                yield cut(current), None
+                current = []
+        carried = current
+        if carried and not (carry_groups and place < len(read) - 1):
+            yield cut(carried), None
+            carried = []
+
+
+def file_number(path: Path) -> int:
+    """A groups file's number (``groups_<n>.pt``): its batch's place in the round's draw."""
+    return int(path.stem.split("_")[1])
 
 
 #: The updates `prefetched` prepares ahead of the one the device runs.
@@ -140,12 +210,15 @@ def piece_packing(fit: Mapping[str, Any], gib: float) -> tuple[PieceMemory, int]
     return PieceMemory(*(fit[k] for k in ("fixed", "per_row", "per_square"))), int(gib * (1 << 30))
 
 
-def group_scale(group: Group) -> float:
-    """A written group's weight in the pass (`update_pairs`): 1 over its rewards' spread (the group weight
-    `post.branches.SPREAD`, GRPO's); 1 for a group whose rewards are all the same (its spread is 0): such a group gives
-    only its tied advantage, of its heading and angle reversals, its spacing waste and its time to a loss
-    (`post.branches.Group.tied_advantages`)."""
-    return 1.0 / group.spread if group.informative else 1.0
+def group_scale(group: Group, weight: str = SPREAD) -> float:
+    """A written group's weight in the pass (`update_pairs`) under the group weight ``weight``: `SPREAD` (GRPO's; stage
+    D's one value), 1 over its rewards' spread; `EQUAL`, 1. 1 for a group whose rewards are all the same (its spread is
+    0): such a group gives only its tied advantage, of its heading and angle reversals, its spacing waste and its time
+    to a loss (`post.branches.Group.tied_advantages`), or as an easy window's its sentences at advantage 0
+    (`post.branches.EasyWindows`)."""
+    if weight not in (SPREAD, EQUAL):
+        raise ValueError(f"group weight {weight!r} is neither {SPREAD!r} nor {EQUAL!r}")
+    return 1.0 / group.spread if weight == SPREAD and group.informative else 1.0
 
 
 def pass_seed(seed: int, round_: int) -> int:
@@ -184,36 +257,51 @@ def pass_record(each: Sequence[Sequence[LossParts]]) -> dict[str, Any]:
 def pass_parts(model: Prior, context: Context, optimizer: torch.optim.Optimizer, directory: Path, settings: Settings,
                rng: np.random.Generator, *, clip_norm: float | None = None, epochs: int = 1,
                data_term: bool = True, data_weight: float = DATA_WEIGHT, dual_clip: float | None = None,
-               reversal_weight: float = 0.0, waste_weight: float = 0.0, late_weight: float = 0.0,
-               shortfall_weight: float = 0.0, windows_per_piece: int = 1,
+               reversal_weight: float = 0.0, waste_weight: float = 0.0,
+               shortfall_weight: float = 0.0, shortfall_rows: bool = False, windows_per_piece: int = 1,
                packing: tuple[PieceMemory, int] | None = None,
-               carry_groups: bool = False, kl_weight: float = KL_WEIGHT) -> list[list[LossParts]]:
+               carry_groups: bool = False, kl_weight: float = KL_WEIGHT, whole_windows: bool = False,
+               start_recorded: bool = False, distil_weight: float = 0.0,
+               distil_share: float | None = None, kl_reference: Prior | None = None,
+               kl_easy_weight: float | None = None, easy: EasyWindows | None = None) -> list[list[LossParts]]:
     """``epochs`` passes (`post.loss.passes`: the model at the first pass's start is the one that drew the groups, and
     every pass's ratio is against it) over `update_pairs`, each in its own order (`pass_orders`), each update's gradient
     clipped to ``clip_norm``. Stage C's `Settings.clip_norm` and `Settings.epochs` (`STAGE_C`), stage D's
     `MultiSettings.clip_norm` and `MultiSettings.epochs`; None and 1 (not clipped, one pass) for a stage whose settings
     do not name them. ``dual_clip``: the surrogate's dual clip (`post.loss.update_step`; stage D's
     `MultiSettings.dual_clip`; None: none). ``data_term``: each update with the data term (stage C's); False: none
-    (stage D's, the user 2026-11-17). ``data_weight``: the data term's weight (`post.loss.update_step`). ``kl_weight``: the weight of the pull to the base (`post.loss.update_step`; stage D's
-    `MultiSettings.kl_weight`, D297).
+    (stage D's, the user 2026-11-17). ``data_weight``: the data term's weight (`post.loss.update_step`). ``kl_weight``: the weight of the pull to the base (`post.loss.update_step`; stage C's
+    `Settings.kl_weight`, stage D's `MultiSettings.kl_weight`, D297).
     ``reversal_weight``: the reversals' weight of a group whose rewards are all the same (`update_pairs`; stage D's
     `MultiSettings.reversal_weight`; 0: none). ``waste_weight``: the spacing waste's weight of such a group
-    (`update_pairs`; stage D's `MultiSettings.waste_weight`; 0: none). ``late_weight``: the weight of the time to a loss
-    of separation of a group at 0 (`update_pairs`; stage D's `MultiSettings.late_weight`; 0: none).
+    (`update_pairs`; stage D's `MultiSettings.waste_weight`; 0: none).
     ``shortfall_weight``: the margin shortfall's weight of a group whose rewards are all the same (`update_pairs`; stage
-    D's `MultiSettings.shortfall_weight`, D301; 0: none).
+    D's `MultiSettings.shortfall_weight`, D301; 0: none). ``shortfall_rows``: it is given row by row in every group
+    (`update_pairs`; stage C's `Settings.shortfall_credit` `ROWS`, D325).
     ``windows_per_piece``, ``packing``: the windows of a piece, or their packing by memory (`update_pairs`).
-    ``carry_groups``: a file's groups past its last full update go into the next file's (`update_pairs`). Each pass's
-    updates (`post.loss.LossParts`, none where no group was written)."""
+    ``carry_groups``: a file's groups past its last full update go into the next file's (`update_pairs`).
+    ``distil_weight``, ``distil_share``: the success term's weight (`post.loss.update_step`) and the share that marks
+    its rows (`update_pairs`; stage C's `Settings.distil_weight` and `Settings.distil_share`, None at weight 0).
+    ``kl_reference``: the model the KL term pulls toward (`post.loss.base_log_probability`; stage C's
+    `Settings.kl_reference` `START`: the campaign's start model); None: the base. ``kl_easy_weight``, ``easy``: the KL
+    term's weight on the easy windows' rows (`post.loss.update_step`) and which windows are easy (`update_pairs`; stage
+    C's `Settings.kl_easy_weight` and `Settings.easy`, both or neither).
+    Each pass's updates (`post.loss.LossParts`, none where no group was written)."""
+    if (distil_weight > 0) != (distil_share is not None):
+        raise ValueError(f"the success term's weight {distil_weight:g} with a share exactly when above 0")
+    if (kl_easy_weight is None) != (easy is None):
+        raise ValueError("the easy windows' pull: its weight and which windows are easy go together")
     # drawn ahead on the CPU (the device holds the piece it runs: `prefetched`, `update_step`) or on the device
     drawn_on = {"cpu": torch.device("cpu"), "device": context.device}[context.pass_draws_on]
-    return passes(model, context.base, optimizer,
+    return passes(model, context.base if kl_reference is None else kl_reference, optimizer,
                   [prefetched(update_pairs(directory, context.data if data_term else None, settings, numbers,
                                            drawn_on, reversal_weight=reversal_weight, waste_weight=waste_weight,
-                                           late_weight=late_weight, shortfall_weight=shortfall_weight,
+                                           shortfall_weight=shortfall_weight, shortfall_rows=shortfall_rows,
                                            windows_per_piece=windows_per_piece, packing=packing,
-                                           carry_groups=carry_groups))
+                                           carry_groups=carry_groups, whole_windows=whole_windows,
+                                           start_recorded=start_recorded, distil_share=distil_share, easy=easy))
                    for numbers in pass_orders(rng, epochs)],
                   step=lambda *args: update_step(*args, data_weight=data_weight, dual_clip=dual_clip,
-                                                 kl_weight=kl_weight),
+                                                 kl_weight=kl_weight, distil_weight=distil_weight,
+                                                 kl_easy_weight=kl_easy_weight),
                   clip_norm=clip_norm)

@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from flight_scenarios.identity import flight_key
+from trajectory_data_process.identity import flight_key
 from trajectory_data_process.harvest.approach_minima import no_vertical_minima
 from trajectory_data_process.harvest.airports import (
     PATH_POINT_TCH_SOURCE,

@@ -13,11 +13,12 @@ import pytest
 import torch
 import torch.nn as nn
 
+from traffic_scene.judge_rules import IFR_ARRIVALS
 from evaluation.windows.flights import Flyer, Landing, WindowFlight
 from evaluation.windows.judge import LOST_SEPARATION, judged_line, landing_judged, recorded_judged, summed, window_losses
 from evaluation.windows.rollout import Ends, outcome, roll_windows
 from evaluation.windows.tracks import METAR, NO_WIND, AircraftTrack, TrackWindow, read_tracks, write_tracks
-from judge.landing import CrossingWind
+from landing_judge import CrossingWind
 from judge.wind import WindObservation, WindTable
 from traffic_scene.separation import IN_TRAIL
 from traffic_windows.recorded import Recorded
@@ -25,8 +26,8 @@ from traffic_windows.runways import airport_separation
 from traffic_windows.scene import Joined, Scene, Window
 from ts_transformer.baselines.config import BaselineConfig
 from ts_transformer.baselines.frame import POSITION_SCALE_M
-from ts_transformer.campaign.baseline_judge import judge_track
-from ts_transformer.multi.separation import Answering
+from track_judge import judge_track
+from traffic_windows.answering import Answering
 from ts_transformer.tests.post_support import airport, finals
 from ts_transformer.tests.support import TEST_TCH_M, instruction_spec
 from ts_transformer.tests.test_autopilot import HAND_MASS_KG, HAND_TYPE, _parallels
@@ -86,7 +87,7 @@ def _recorded(key: str, *, start_s: float, rows: int, e0: float, n: float = 0.0,
 
 
 def _window(anchor: Recorded, joined: Recorded, others: list[Recorded]) -> Window:
-    scene = Scene(airport(), "select", [anchor, joined, *others], INTERVAL_S)
+    scene = Scene(airport(), "select", [anchor, joined, *others], INTERVAL_S, IFR_ARRIVALS)
     return Window(kind="real", commanded=anchor, signal_index=0, scene=scene, joined=(Joined(joined, 1),),
                   span_s=600.0)
 
@@ -249,7 +250,7 @@ def test_a_silent_aircraft_answers_nothing_but_stays_in_its_window():
 # ── the window tracks and their judge ───────────────────────────────────────
 
 def _states_of(positions: np.ndarray, geometry) -> tuple[np.ndarray, np.ndarray]:
-    from ts_transformer.campaign.baseline_judge import track_states
+    from track_judge import track_states
 
     before = positions[:1] - (positions[1] - positions[0]) * np.arange(2, 0, -1)[:, None]
     return track_states(before, positions, geometry, HAND_MASS_KG, ROW_S)
@@ -289,7 +290,7 @@ def test_a_flown_track_is_judged_as_the_position_only_judge_judges_it():
     spec, (before, track) = instruction_spec(), _glide_in()
     landing = Landing(_parallels(), 0, HAND_MASS_KG, HAND_TYPE, before, CrossingWind(CALM, T0_S))
     whole = judge_track(before, track, landing.geometry, 0, HAND_MASS_KG, HAND_TYPE, spec, landing.wind)
-    from ts_transformer.campaign.baseline_judge import track_states
+    from track_judge import track_states
 
     states, load = track_states(before, track, landing.geometry, HAND_MASS_KG, spec.step_s)
     record = _recorded("one", start_s=T0_S - 16.0, rows=60, e0=-30_000.0)

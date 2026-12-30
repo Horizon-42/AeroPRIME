@@ -97,7 +97,7 @@ def two_tier_windows(directory, split: str, spec, interval_s: float, scenes, sig
     from traffic_windows.scene import commandable_windows
     from ts_transformer.campaign.flyable import flyable_anchors
 
-    windows = commandable_windows(scenes, signals, split_not_commandable(directory, split, signals))
+    windows = commandable_windows(scenes, dict(enumerate(signals)), split_not_commandable(directory, split, signals))
     return flyable_anchors(windows, closed_loop_indices(directory, split, interval_s, spec))
 
 

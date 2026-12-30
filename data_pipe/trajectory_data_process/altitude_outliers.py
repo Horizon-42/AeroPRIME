@@ -51,7 +51,7 @@ from trajectory_data_process.harvest.altitude_filter import (
     filter_altitude_outliers,
 )
 from trajectory_data_process.harvest.arrivals import ARRIVALS_DIR, MANIFEST_NAME
-from data_roots import HARVEST_ROOT, STATIC_AIRPORTS_ROOT
+from data_roots import HARVEST_ROOT, STATIC_AIRPORTS_ROOT, harvested_airports
 from trajectory_data_process.harvest.czml import render_observed_czml
 from trajectory_data_process.harvest.store import HarvestPaths, read_manifest
 from trajectory_data_process.harvest.utc import now_iso_utc
@@ -215,9 +215,9 @@ def _select_airports(harvest_root: Path, codes: list[str] | None) -> list[str]:
                 raise SystemExit(f"no harvest for {upper} under {harvest_root}")
             selected.append(upper)
         return selected
-    detected = sorted(p.name for p in harvest_root.iterdir() if p.is_dir())
+    detected = harvested_airports(harvest_root, "tracks")
     if not detected:
-        raise SystemExit(f"no airport directories under {harvest_root}")
+        raise SystemExit(f"no airport with a tracks manifest under {harvest_root}")
     return detected
 
 

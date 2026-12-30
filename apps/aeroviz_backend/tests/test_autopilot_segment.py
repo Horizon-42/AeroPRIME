@@ -17,7 +17,7 @@ import torch
 import aeroviz_backend.autopilot_segment  # noqa: F401 — puts `ts_transformer` (under learning/) on the path
 from ts_transformer.autopilot import replay
 from ts_transformer.autopilot.conformance import STATE_BOUND_M
-from judge.landing import LANDING_GATES, OUTCOMES, flown_track
+from landing_judge import LANDING_GATES, OUTCOMES, flown_track
 from ts_transformer.campaign import training_sets as export
 from labeller import artefact, training_files
 from vocabulary.spec import READING_RULE
@@ -99,7 +99,7 @@ class LiveEqualsExportTest(unittest.TestCase):
             for row, column in words_said(one.sentence):
                 with self.subTest(interval=interval, row=row, column=COLUMNS[column]):
                     result = fly_segment(one.batch, one.inputs, 0, one.sentence, column, row, one.params, one.words,
-                                         NEVER)
+                                         NEVER, wind_on=True)
                     end = int(result.flown.done_cycle[0]) + 2
                     live = flown_track(result.flown.states[0, :end].numpy(), one.geometry)
                     for name in ("e", "n", "height"):
@@ -111,7 +111,8 @@ class LiveEqualsExportTest(unittest.TestCase):
                     self.assertEqual(result.stopped, stop is not None and stop <= int(batch.done_cycle[0]))
                     self.assertTrue(stop is None or last[column] != row)
                     if last[column] == row:
-                        answer = segment_payload(result, one.geometry, -33.0, one.inputs.aero_params[0].numpy(), apart)
+                        answer = segment_payload(result, one.geometry, -33.0, one.inputs.aero_params[0].numpy(), apart, None,
+                                                wind_on=True, compared=True)
                         self.assertEqual(answer["segment"]["end"], block["outcome"])
                         self.assertEqual(answer["crossing"], block["crossing"])
 
@@ -119,9 +120,10 @@ class LiveEqualsExportTest(unittest.TestCase):
 class PayloadTest(unittest.TestCase):
     def answer(self, column: int, row: int):
         one = flight(2.0)
-        result = fly_segment(one.batch, one.inputs, 0, one.sentence, column, row, one.params, one.words, NEVER)
+        result = fly_segment(one.batch, one.inputs, 0, one.sentence, column, row, one.params, one.words, NEVER, wind_on=True)
         apart = apart_from_exported(result, exported(2.0), one.batch, 0, one.words.spec.step_s)
-        return result, segment_payload(result, one.geometry, -33.0, one.inputs.aero_params[0].numpy(), apart)
+        return result, segment_payload(result, one.geometry, -33.0, one.inputs.aero_params[0].numpy(), apart, None,
+                                                wind_on=True, compared=True)
 
     def test_a_stopped_segment_is_drawn_from_its_word_to_its_stop_with_one_command_fewer_than_states(self):
         one = flight(2.0)
@@ -211,7 +213,7 @@ class BackendTest(unittest.TestCase):
     def request(self, **changes):
         events = self.sample["flights"][0]["closedLoop"]["2"]["events"]
         word = [e for e in events if e["column"] == HEADING and e["row"] > 0][0]
-        return {"clientId": "page", "seq": 1, "airport": self.airport, "setId": FIXTURE_SET, "flightKey": self.key,
+        return {"clientId": "page", "seq": 1, "windOn": True, "airport": self.airport, "setId": FIXTURE_SET, "flightKey": self.key,
                 "rowIntervalS": 2.0, "column": COLUMNS[word["column"]], "row": word["row"], **changes}
 
     def test_a_request_flies_its_word_and_names_what_it_flew(self):
@@ -376,7 +378,7 @@ class SetUpTest(unittest.TestCase):
             self.assertEqual(drawn, [("train", (key,))])                 # none of a split it holds no flight of
             self.assertEqual(loads, [(Path("i"), "train")])              # its signals read one time for every Δ
             self.assertEqual(built, [("flights of train", 2.0), ("flights of train", 4.0), ("flights of train", 8.0)])
-            answer = backend.fly({"clientId": "p", "seq": 1, "airport": self.sample["airport"], "setId": FIXTURE_SET,
+            answer = backend.fly({"clientId": "p", "seq": 1, "windOn": True, "airport": self.sample["airport"], "setId": FIXTURE_SET,
                                   "flightKey": self.sample["flights"][0]["flightKey"], "rowIntervalS": 4,
                                   "column": "heading", "row": 0})
             self.assertEqual((len(drawn), len(built), answer["rowIntervalS"]), (1, 3, 4.0))   # kept, not drawn again
@@ -431,7 +433,7 @@ class RefusalTest(unittest.TestCase):
             ran = AssertionError("a conformance check ran")
             spec = {"sha256": "fixture", "vocabulary_spec_sha256": one.words.spec.sha256}
             loaded = mock.Mock(return_value=(one.params, spec))
-            with mock.patch("labeller.closed_loop.require_conforming_closed_loop", side_effect=ran), \
+            with mock.patch("ts_transformer.autopilot.closed_loop.require_conforming_closed_loop", side_effect=ran), \
                     mock.patch("ts_transformer.autopilot.conformance.require_conforming_executor", side_effect=ran), \
                     mock.patch("ts_transformer.autopilot.replay.require_conforming_labeller", side_effect=ran), \
                     mock.patch.object(replay, "open_executor", side_effect=ran), \
@@ -454,7 +456,7 @@ class RefusalTest(unittest.TestCase):
             sample = set_up_set(Path(name), split="val")
             backend = AutopilotSegmentBackend(splits=training_files.SPLITS, airports_root=Path(name))
             checks = mock.Mock(side_effect=AssertionError("the spec was opened"))
-            request = {"clientId": "page", "seq": 1, "airport": sample["airport"], "setId": FIXTURE_SET,
+            request = {"clientId": "page", "seq": 1, "windOn": True, "airport": sample["airport"], "setId": FIXTURE_SET,
                        "flightKey": sample["flights"][0]["flightKey"], "rowIntervalS": 2.0, "column": "heading",
                        "row": 0}
             with mock.patch.object(replay, "open_spec", checks):
@@ -521,7 +523,7 @@ class CallersSplitsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             sample = set_up_set(Path(name), split="val")
             key = sample["flights"][0]["flightKey"]
-            request = {"clientId": "page", "seq": 1, "airport": sample["airport"], "setId": FIXTURE_SET,
+            request = {"clientId": "page", "seq": 1, "windOn": True, "airport": sample["airport"], "setId": FIXTURE_SET,
                        "flightKey": key, "rowIntervalS": 2.0, "column": "heading", "row": 0}
             # the service's own setup of a val flight: drawn from the artefact's val split and kept
             drawn = []
@@ -557,7 +559,7 @@ class ExecutorDifferenceTest(unittest.TestCase):
         """The request of the last heading word: flown to the outcome, so the whole flight is compared."""
         events = sample["flights"][0]["closedLoop"]["2"]["events"]
         word = [e for e in events if e["column"] == HEADING][-1]
-        return {"clientId": "page", "seq": 1, "airport": sample["airport"], "setId": FIXTURE_SET,
+        return {"clientId": "page", "seq": 1, "windOn": True, "airport": sample["airport"], "setId": FIXTURE_SET,
                 "flightKey": sample["flights"][0]["flightKey"], "rowIntervalS": 2.0,
                 "column": COLUMNS[word["column"]], "row": word["row"]}
 
@@ -597,7 +599,7 @@ class ExecutorDifferenceTest(unittest.TestCase):
         refused; within: answered."""
         one = flight(2.0)
         row, column = [(r, c) for r, c in words_said(one.sentence) if c == HEADING and r > 0][0]
-        result = fly_segment(one.batch, one.inputs, 0, one.sentence, column, row, one.params, one.words, NEVER)
+        result = fly_segment(one.batch, one.inputs, 0, one.sentence, column, row, one.params, one.words, NEVER, wind_on=True)
         step, block = one.words.spec.step_s, exported(2.0)
 
         def shifted(metres: dict[str, float]):
@@ -619,7 +621,7 @@ class ExecutorDifferenceTest(unittest.TestCase):
     def test_a_flight_flown_to_its_outcome_that_ends_otherwise_than_the_export_is_refused(self):
         one = flight(2.0)
         row = max(r for r, c in words_said(one.sentence) if c == HEADING)
-        result = fly_segment(one.batch, one.inputs, 0, one.sentence, HEADING, row, one.params, one.words, NEVER)
+        result = fly_segment(one.batch, one.inputs, 0, one.sentence, HEADING, row, one.params, one.words, NEVER, wind_on=True)
         self.assertIsNotNone(result.verdict)
         step, block = one.words.spec.step_s, exported(2.0)
         apart_from_exported(result, block, one.batch, 0, step)                           # as exported: answered
@@ -629,7 +631,7 @@ class ExecutorDifferenceTest(unittest.TestCase):
                 apart_from_exported(result, {**block, **changed}, one.batch, 0, step)
         stopped = fly_segment(one.batch, one.inputs, 0, one.sentence, HEADING,
                               min(r for r, c in words_said(one.sentence) if c == HEADING and r > 0), one.params,
-                              one.words, NEVER)
+                              one.words, NEVER, wind_on=True)
         self.assertIsNone(stopped.verdict)
         apart_from_exported(stopped, {**block, "outcome": other}, one.batch, 0, step)  # a stopped segment: no outcome
 
@@ -730,7 +732,7 @@ class CheckLiveRunTest(unittest.TestCase):
             ran = AssertionError("a conformance check ran")
             with mock.patch.object(check_live, "stage_a_service",
                                    lambda root: Refusing(splits=training_files.SPLITS, airports_root=root)), \
-                    mock.patch("labeller.closed_loop.require_conforming_closed_loop", side_effect=ran), \
+                    mock.patch("ts_transformer.autopilot.closed_loop.require_conforming_closed_loop", side_effect=ran), \
                     mock.patch("ts_transformer.autopilot.replay.open_executor", side_effect=ran):
                 status = check_live.main(["--set-id", FIXTURE_SET, "--out", str(Path(name) / "out"),
                                           "--airport", sample["airport"], "--root", name])
@@ -776,7 +778,7 @@ def autopilot_fixture() -> list[dict]:
         heading = [e["row"] for e in events if e["column"] == HEADING]
         answers = []
         for seq, row in enumerate((heading[1], heading[-1]), start=1):
-            answer = backend.fly({"clientId": "fixture", "seq": seq, "airport": sample["airport"], "setId": FIXTURE_SET,
+            answer = backend.fly({"clientId": "fixture", "seq": seq, "windOn": True, "airport": sample["airport"], "setId": FIXTURE_SET,
                                   "flightKey": sample["flights"][0]["flightKey"], "rowIntervalS": 2.0,
                                   "column": COLUMNS[HEADING], "row": row})
             answer["computedUtc"] = "fixture"
@@ -836,6 +838,107 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(ts_strings(sample, "TRAINING_STRATA"), list(export.STRATA))
         self.assertEqual(ts_number(sample, "TRAINING_UNCHANGED"), UNCHANGED)
         self.assertEqual(ts_number(sample, "TRAINING_RUNWAY_GO_AROUND"), RUNWAY_GO_AROUND)
+
+
+_AIR: dict[str, object] = {}
+
+
+def air_flight():
+    """`flight` at Δ 2 s flown by an air-referenced executor in a uniform wind (3 m/s east, 8 m/s south): the batch, its
+    exported block (`training_sets.replay_payload`, as an air set's export writes it), the params and the words."""
+    import dataclasses
+    from types import SimpleNamespace
+
+    from vocabulary.words import Words
+    from ts_transformer.tests.support import uniform_wind
+
+    if not _AIR:
+        one = flight(2.0)
+        batch = dataclasses.replace(one.batch, wind_fields=[uniform_wind(3.0, -8.0, one.signals.entry_time_utc)])
+        params = dataclasses.replace(one.params, words_frame="air")
+        words = Words(dataclasses.replace(one.words.spec, words_frame="air"))
+        flown, (verdict,) = replay.fly_batch(batch, params, words, device=CPU)
+        block = export.replay_payload(flown, 0, verdict, batch, one.inputs.aero_params[0].numpy(), words)
+        _AIR.update(one=SimpleNamespace(batch=batch, block=block, params=params, words=words, inputs=one.inputs,
+                                        sentence=one.sentence, geometry=one.geometry))
+    return _AIR["one"]
+
+
+class WindTest(unittest.TestCase):
+    """An air-referenced set flown live (the user 2026-11-21): in its wind, live == exported within the executor's
+    bound; with the page's wind switch off, in no wind from the word on: the flight to the word is held to the export, the rest
+    is measured."""
+
+    def test_an_air_set_flies_live_in_its_wind_as_it_was_exported(self):
+        from aeroviz_backend.autopilot_segment.fly import compared_with_export, wind_switched
+        from landing_judge import FlownWind
+
+        air = air_flight()
+        self.assertIn("air", air.block["track"])
+        self.assertIn("cycle0UtcS", air.block["track"])
+        batch = wind_switched(air.batch, True)
+        self.assertIs(batch, air.batch)
+        self.assertTrue(compared_with_export(air.batch, True))
+        for row, column in [(r, c) for r, c in words_said(air.sentence)][:6]:
+            with self.subTest(row=row, column=column):
+                result = fly_segment(batch, air.inputs, 0, air.sentence, column, row, air.params, air.words, NEVER, wind_on=True)
+                apart = apart_from_exported(result, air.block, batch, 0, air.words.spec.step_s)
+                self.assertLessEqual(max(apart["horizontalM"], apart["verticalM"]), STATE_BOUND_M)
+                answer = segment_payload(result, air.geometry, -33.0, air.inputs.aero_params[0].numpy(), apart,
+                                         FlownWind.of(batch.flight_winds(), 0), wind_on=True, compared=True)
+                self.assertEqual(answer["wind"], {"on": True, "comparedWithExport": True})
+                self.assertEqual(len(answer["track"]["air"]["headingDeg"]), len(answer["track"]["cycle"]))
+                self.assertEqual(answer["track"]["air"]["windNorthMps"][0], -8.0)
+
+    def test_with_the_wind_off_an_air_set_flies_in_no_wind_and_is_measured_not_refused(self):
+        from aeroviz_backend.autopilot_segment.fly import compared_with_export, wind_switched
+
+        air = air_flight()
+        calm = wind_switched(air.batch, False)
+        winds = calm.flight_winds()
+        self.assertFalse(winds.fields[0].east_mps.any() or winds.fields[0].north_mps.any())
+        self.assertEqual(winds.start_utc_s[0], air.batch.flight_winds().start_utc_s[0])      # the same clock
+        self.assertFalse(compared_with_export(air.batch, False))
+        step = air.words.spec.step_s
+        said = [(r, c) for r, c in words_said(air.sentence) if r > 0]
+        for row, column in (said[0], said[len(said) // 2], said[-1]):
+            with self.subTest(row=row, column=column):
+                result = fly_segment(air.batch, air.inputs, 0, air.sentence, column, row, air.params, air.words, NEVER,
+                                     wind_on=False)
+                in_wind = fly_segment(air.batch, air.inputs, 0, air.sentence, column, row, air.params, air.words, NEVER,
+                                      wind_on=True)
+                start = result.segment.start_cycle
+                # to the word it is the export's flight, in its wind; from the word on it is another
+                np.testing.assert_array_equal(result.flown.states[0, : start + 1], in_wind.flown.states[0, : start + 1])
+                self.assertFalse(np.array_equal(result.flown.states[0, start + 2], in_wind.flown.states[0, start + 2]))
+                apart = apart_from_exported(result, air.block, air.batch, 0, step, compared=False)
+                self.assertGreater(apart["horizontalM"], 0.0)
+        # a flight that ends before its window's loss: judged in no wind, an error as exported
+        row, column = said[-1]
+        lost = dict(end_cycle=100_000)                       # past the flight's end
+        self.assertIsNotNone(fly_segment(air.batch, air.inputs, 0, air.sentence, column, row, air.params, air.words, NEVER,
+                                         wind_on=False, **lost).verdict)
+        with self.assertRaisesRegex(ValueError, "before its loss"):
+            fly_segment(air.batch, air.inputs, 0, air.sentence, column, row, air.params, air.words, NEVER, wind_on=True, **lost)
+        # a flight that leaves the export's before the word is refused, wind off too
+        track = dict(air.block["track"], eM=[e + 10.0 for e in air.block["track"]["eM"]])
+        with self.assertRaisesRegex(ExecutorDiffers, "to the word"):
+            apart_from_exported(result, {**air.block, "track": track}, air.batch, 0, step, compared=False)
+
+    def test_a_ground_set_flies_the_same_with_the_switch_either_way(self):
+        from aeroviz_backend.autopilot_segment.fly import compared_with_export, wind_switched
+
+        one = flight(2.0)
+        self.assertIs(wind_switched(one.batch, False), one.batch)
+        self.assertTrue(compared_with_export(one.batch, False))
+
+    def test_the_switch_is_a_required_true_or_false(self):
+        from aeroviz_backend.autopilot_segment.request import wind_on
+
+        self.assertIs(wind_on({"windOn": False}), False)
+        for request in ({}, {"windOn": 1}, {"windOn": "on"}, {"windOn": None}):
+            with self.subTest(request=request), self.assertRaises(RequestRefused):
+                wind_on(request)
 
 
 if __name__ == "__main__":

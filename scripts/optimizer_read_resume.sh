@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Resume an optimizer read of a fixed list, detached (it survives the terminal). A stopped read is resumed by the SAME
-# command (`optimization/traffic_optimization.py read`, with --test when the list is of the test days): the windows already flown are kept, the rest are flown. This
+# command (`./py -m optimization.traffic_optimization read`, with --test when the list is of the test days): the windows already flown are kept, the rest are flown. This
 # script reads that command from the read's own config.json, so a resume cannot drift from the start.
 #
 #   scripts/optimizer_read_resume.sh [<read dir>]      # default: the re-run's read of the real list (2026-11-16)
@@ -17,14 +17,14 @@ OUT="${1:-$ROOT/outputs/optimization/POOLED/test_windows_it1000_20261116/real}"
 OUT="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
 cd "$ROOT"
 
-if ps -eo args | grep "[t]raffic_optimization.py read" | grep -qF -- "$(realpath --relative-to="$ROOT" "$OUT")"; then
+if ps -eo args | grep -E "[t]raffic_optimization(\.py)? read" | grep -qF -- "$(realpath --relative-to="$ROOT" "$OUT")"; then
   echo "the read in $OUT is running; watch it: scripts/optimizer_read_status.sh $OUT" >&2; exit 1
 fi
 if [ -n "$(git status --porcelain)" ]; then
   echo "the tree has uncommitted changes; a read is run from a commit:" >&2; git status --short >&2; exit 1
 fi
 CONFIG="$OUT/config.json"
-[ -f "$CONFIG" ] || { echo "$CONFIG is missing: start a new read with traffic_optimization.py read" >&2; exit 1; }
+[ -f "$CONFIG" ] || { echo "$CONFIG is missing: start a new read with ./py -m optimization.traffic_optimization read" >&2; exit 1; }
 read -r WINDOWS LIST RECIPE JOBS STARTED TEST < <(python3 - "$CONFIG" <<'EOF'
 import json, os, sys
 c = json.load(open(sys.argv[1]))
@@ -41,7 +41,7 @@ fi
 source scripts/lib/activate_env.sh
 aeroviz_activate_env
 echo "== $(date -u +%FT%TZ) resume at $(git rev-parse --short HEAD) (started at ${STARTED:0:7})" >> "$OUT.log"
-setsid nohup ./py optimization/traffic_optimization.py read $TEST --windows "$WINDOWS" --list "$LIST" --recipe "$RECIPE" \
+setsid nohup ./py -m optimization.traffic_optimization read $TEST --windows "$WINDOWS" --list "$LIST" --recipe "$RECIPE" \
   --out "$OUT" --jobs "$JOBS" >> "$OUT.log" 2>&1 < /dev/null &
 disown
 sleep 5

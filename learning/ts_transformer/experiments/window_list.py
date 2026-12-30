@@ -41,7 +41,8 @@ from ts_transformer.campaign.multi_settings import multi_settings_of
 from ts_transformer.campaign.multi_training_export import STAGE_D
 from io_utils import file_sha256, seal
 from ts_transformer.post.window_lists import IDENTITY_FIELDS, SPLIT, ListedWindow, WindowList, write_window_list
-from ts_transformer.repo_layout import REPO_ROOT, repo_relative, this_checkout
+from ts_transformer.repo_layout import repo_relative, this_checkout
+from data_roots import repo_path
 
 #: The format of a diagnostic readout of stage C and its two reads (Traffic Attention on, off): a mirror of the archived
 #: writer's (the thesis repository; its readouts stay on disk).
@@ -191,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
 
     def here(path: str) -> Path:
         p = Path(path)
-        return p if p.is_absolute() else REPO_ROOT / p
+        return repo_path(p)
 
     if not args.diagnose and not args.ceiling:
         parser.error("give at least one read (--diagnose or --ceiling)")

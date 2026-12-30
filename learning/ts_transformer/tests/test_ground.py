@@ -7,10 +7,11 @@ from pyproj import Geod
 
 from aerodynamic_model.coordinates_convertor import CoordinateConverter, GeodeticCoordinate
 from geokit import METRES_PER_DEG_LAT, NM_M, metres_per_deg_lon
-import ts_transformer.data.channels as ch
+import flight_series.channels as ch
 from aerodynamic_model.coordinate_frames import AirportENUFrame, AirportReference, ENUFrame
+from geokit.ecef import ecef_m
 from ts_transformer.geometry.ground import (
-    chart_geodetic, chart_on_ground, distance_3d_m, east_north_m, ecef_m, ground_offsets_m, horizontal_distance_m,
+    chart_geodetic, chart_on_ground, distance_3d_m, east_north_m, ground_offsets_m, horizontal_distance_m,
 )
 from ts_transformer.geometry.metrics import common_physical_time_flight_metrics
 

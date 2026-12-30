@@ -122,12 +122,14 @@ def _profiled(profile: Path, settings: MultiSettings, inputs: dict[str, Any], de
     held = record["inputs"]
     other = [key for key in PROFILED_INPUTS if this_checkout(held[key]) != this_checkout(inputs[key])]
     # a setting added after the profile: its default; a setting that no profile measures (not in `PROFILED_SETTINGS`:
-    # the readout's devices, the credit, the group weight, the speed mask, ...) is not read from the profile but taken
+    # the readout's devices, the credit, the group weight, the mask contract, ...) is not read from the profile but taken
     # from this campaign, so a profile written before a value of it was archived or deleted opens (2026-11-06: every
-    # profile records the readout on the speak device; 2026-11-18: the separation mask's earlier values deleted)
+    # profile records the readout on the speak device; 2026-11-18: the separation mask's earlier values deleted;
+    # 2026-11-21: a profile before the mask contracts holds the mask groups ``masks``, dropped here)
     unmeasured = {key: value for key, value in asdict(settings).items() if key not in PROFILED_SETTINGS}
+    measured = {key: value for key, value in held["settings"].items() if key != "masks"}
     try:
-        profiled = asdict(MultiSettings(**{**held["settings"], **unmeasured}))
+        profiled = asdict(MultiSettings(**{**measured, **unmeasured}))
     except ValueError as refused:                    # a measured setting of an archived design: profile these
         raise SystemExit(f"{profile}: {refused}") from None
     other += [key for key in PROFILED_SETTINGS if profiled[key] != asdict(settings)[key]]

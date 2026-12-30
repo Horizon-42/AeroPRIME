@@ -3,7 +3,7 @@
 
 The script is an orchestration layer: it defines no trajectory or evaluation format. A publication takes record
 directories a runner already wrote and graded, and calls the comparison-CZML builder
-(`apps/frontend/python/build_scenario_comparison_czml.py`) on them. A category that exists is refused, never overwritten.
+(`apps/publishing/build_scenario_comparison_czml.py`) on them. A category that exists is refused, never overwritten.
 Four modes:
 
 **The executor's replay (``--executor-replay DIR --executor-campaign CAMPAIGN``).** The two-tier executor's formal
@@ -67,7 +67,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 import import_roots  # noqa: E402
 import_roots.install()
-from data_roots import POOLED, PUBLISHED_AIRPORTS_ROOT  # noqa: E402
+import published_categories  # noqa: E402
+from data_roots import POOLED, PUBLISHED_AIRPORTS_ROOT, repo_path  # noqa: E402
+from vocabulary.masks.contracts import readout_contract  # noqa: E402
 
 
 #: The split prefix of a category label. The viewer's tests assert this wording (`ControlPanel.test.tsx`); it was
@@ -89,7 +91,7 @@ def category_display_label(split: str, display_name: str, *, kind: str) -> str:
 
 RAW_OUTPUT_ROOT = POOLED / "experiment_predictions"
 FRONTEND_AIRPORTS_ROOT = PUBLISHED_AIRPORTS_ROOT
-CZML_SCRIPT = REPO_ROOT / "apps" / "frontend" / "python" / "build_scenario_comparison_czml.py"
+CZML_SCRIPT = REPO_ROOT / "apps" / "publishing" / "build_scenario_comparison_czml.py"
 
 PUBLICATION_MANIFEST = "publication.json"
 DEVELOPMENT_SPLITS = ("train", "val")
@@ -213,58 +215,8 @@ def require_intent(*, campaign: str) -> None:
         )
 
 
-def _apply_category_refresh(
-    manifest_path: Path,
-    category_key: str,
-    label: str,
-    result_source: str,
-    experiment_metadata: dict[str, Any] | None,
-) -> bool:
-    """Patch one category's derived label/metadata in a categories.json; True if found."""
-    if not manifest_path.is_file():
-        return False
-    document = _load_object(manifest_path)
-    categories = document.get("categories")
-    if not isinstance(categories, list):
-        raise ValueError(f"{manifest_path} must contain a categories array")
-    changed = False
-    found = False
-    updated_categories: list[Any] = []
-    for value in categories:
-        if not isinstance(value, dict) or value.get("key") != category_key:
-            updated_categories.append(value)
-            continue
-        found = True
-        updated = dict(value)
-        if updated.get("label") != label:
-            updated["label"] = label
-            changed = True
-        if updated.get("resultSource") != result_source:
-            updated["resultSource"] = result_source
-            changed = True
-        if experiment_metadata is not None:
-            if updated.get("experiment") != experiment_metadata:
-                updated["experiment"] = experiment_metadata
-                changed = True
-        elif "experiment" in updated:
-            del updated["experiment"]
-            changed = True
-        updated_categories.append(updated)
-    if found and changed:
-        document["categories"] = updated_categories
-        _write_json_atomic(manifest_path, document)
-    return found
-
-
 def _listed_category_keys(frontend_airports_root: Path, airport: str) -> set[str]:
-    manifest_path = frontend_airports_root / airport / "comparison" / "categories.json"
-    if not manifest_path.is_file():
-        return set()
-    return {
-        value.get("key")
-        for value in _load_object(manifest_path).get("categories") or ()
-        if isinstance(value, dict)
-    }
+    return published_categories.keys(frontend_airports_root / airport / "comparison" / published_categories.FILE_NAME)
 
 
 # ── the executor's replay (two-tier stage 4) ────────────────────────────────────
@@ -273,8 +225,8 @@ def _listed_category_keys(frontend_airports_root: Path, airport: str) -> set[str
 #: `PREDICTOR`, `HORIZON`; `executor.spec.EXECUTOR_SPEC_SCHEMA`) — not imported: those modules pull in torch and
 #: the executor, and this orchestrator stays importable without them. `test_the_executor_names_mirror_the_runners`
 #: pins them.
-EXECUTOR_REPLAY_SCHEMA = "ts-executor-replay-v10"
-EXECUTOR_SPEC_SCHEMA = "ts-executor-spec-v11"
+EXECUTOR_REPLAY_SCHEMA = "ts-executor-replay-v11"
+EXECUTOR_SPEC_SCHEMA = "ts-executor-spec-v14"
 EXECUTOR_PREDICTOR = "executor"
 EXECUTOR_HORIZON = "sentence"
 #: The executor's own publication record (`publication.json` in its raw-output directory).
@@ -304,7 +256,7 @@ class ExecutorReplay:
         """Refused unless the replay is of this spec and both files are the schemas this publisher knows. A relative
         ``directory`` is the repository's, kept LEXICAL (not resolved): in a worktree `outputs` is a
         symlink into the main tree, and a resolved path would leave the manifests' repository-relative spelling."""
-        directory = directory if directory.is_absolute() else REPO_ROOT / directory
+        directory = repo_path(directory)
         spec = _load_object(directory.parent / "spec.json")
         document = _load_object(directory / "replay.json")
         if spec["schema"] != EXECUTOR_SPEC_SCHEMA:
@@ -361,8 +313,26 @@ class ExecutorReplay:
         return Counter(row["group"] for row in self.document["flights"] if row["airport"] == airport and row["recorded"])
 
 
+class PublishedCategory:
+    """What every publication plan's category shares: its runner's ``summary.json`` beside the records, the comparison
+    directory it is drawn from and its publication record (each plan gives ``records_dir``, ``category``,
+    ``output_dir``, ``airport`` and ``frontend_airports_root``)."""
+
+    @property
+    def summary(self) -> Path:
+        return self.records_dir / "summary.json"
+
+    @property
+    def comparison_dir(self) -> Path:
+        return self.frontend_airports_root / self.airport / "comparison" / self.category
+
+    @property
+    def publication_manifest(self) -> Path:
+        return self.output_dir / PUBLICATION_MANIFEST
+
+
 @dataclass(frozen=True)
-class ExecutorPublicationPlan:
+class ExecutorPublicationPlan(PublishedCategory):
     """One airport's records of an executor replay, as one Experiments category."""
 
     replay: ExecutorReplay
@@ -376,10 +346,6 @@ class ExecutorPublicationPlan:
         return self.replay.directory / "records" / self.airport
 
     @property
-    def summary(self) -> Path:
-        return self.records_dir / "summary.json"
-
-    @property
     def evaluation_report(self) -> Path:
         """The replay runner's own grading of these records — read, never re-run."""
         return self.records_dir / "evaluation_report.json"
@@ -389,16 +355,8 @@ class ExecutorPublicationPlan:
         return f"experiment_executor_{_safe_stem(self.replay.run_id, limit=42).lower()}_{self.replay.token}_{self.replay.split}"
 
     @property
-    def comparison_dir(self) -> Path:
-        return self.frontend_airports_root / self.airport / "comparison" / self.category
-
-    @property
     def output_dir(self) -> Path:
         return self.raw_output_root / "executor" / self.replay.run_id / self.airport / self.replay.split
-
-    @property
-    def publication_manifest(self) -> Path:
-        return self.output_dir / PUBLICATION_MANIFEST
 
     @property
     def checkpoint(self) -> str:
@@ -497,11 +455,17 @@ class ExecutorPublicationPlan:
             "evaluation": {key: value for key, value in report.items() if key not in {"trajectories", "reference"}},
         }
 
+    @property
+    def context(self) -> str:
+        """How a line of the publication's log names it: the experiment, the airport, the split."""
+        return f"{self.replay.experiment_id} · {self.airport} · {self.replay.split}"
 
-def run_executor_publication(plan: ExecutorPublicationPlan, *, dry_run: bool) -> str:
+
+def run_publication(plan: ExecutorPublicationPlan | GenerationPublicationPlan | RolloutPublicationPlan | SetPublicationPlan,
+                    *, dry_run: bool) -> str:
     """Intent, preflight, the comparison CZML, the category's metadata, the manifest — in that order, and nothing
     written before the first two pass."""
-    context = f"{plan.replay.experiment_id} · {plan.airport} · {plan.replay.split}"
+    context = plan.context
     try:
         metadata = plan.experiment_metadata
     except MissingIntentError as error:
@@ -517,8 +481,8 @@ def run_executor_publication(plan: ExecutorPublicationPlan, *, dry_run: bool) ->
         return "planned"
     print(f"\n=== [{context} · publish-czml] ===\n{' '.join(command)}", flush=True)
     subprocess.run(command, cwd=REPO_ROOT, check=True, env=import_roots.child_env())
-    if not _apply_category_refresh(plan.comparison_dir.parent / "categories.json", plan.category, plan.label,
-                                   "experiment", metadata):
+    if not published_categories.refresh(plan.comparison_dir.parent / published_categories.FILE_NAME, plan.category,
+                                   label=plan.label, result_source="experiment", experiment=metadata):
         raise RuntimeError(f"the CZML builder did not register {plan.category} at {plan.airport}")
     _write_json_atomic(plan.publication_manifest, plan.manifest())
     print(f"  ✓ published {context} → {plan.category}")
@@ -564,7 +528,7 @@ class GenerationRecords:
     def open(cls, directory: Path) -> "GenerationRecords":
         """Refused unless it is this schema, not a smoke run, and of a split the viewer names (`SPLIT_DISPLAY`). A
         relative ``directory`` is the repository's, kept lexical (`ExecutorReplay.open`)."""
-        directory = directory if directory.is_absolute() else REPO_ROOT / directory
+        directory = repo_path(directory)
         document = _load_object(directory / "records.json")
         if document["schema"] != GENERATION_RECORDS_SCHEMA:
             raise ValueError(f"{directory / 'records.json'} is a {document['schema']} file, not {GENERATION_RECORDS_SCHEMA}")
@@ -636,8 +600,7 @@ class GenerationRecords:
                 {"section": "Readout", "name": "prior", "value": self.producer},
                 {"section": "Readout", "name": "split", "value": self.split},
                 {"section": "Readout", "name": "sentences a flight", "value": str(readout["samples"])},
-                {"section": "Readout", "name": "procedure masks",
-                 "value": f"{readout['procedure_masks']} ({readout['procedure_rules']})"},
+                {"section": "Readout", "name": "mask contract", "value": readout_contract(readout).name},
                 {"section": "Readout", "name": "executor spec", "value": self.token},
                 {"section": "Sentences", "name": "kind", "value": self.kind_label(kind)},
                 {"section": "Sentences", "name": "flights (the selection's)", "value": str(block["sentences"])},
@@ -660,7 +623,7 @@ class GenerationRecords:
 
 
 @dataclass(frozen=True)
-class GenerationPublicationPlan:
+class GenerationPublicationPlan(PublishedCategory):
     """One kind's records of one airport of a generation-records directory, as one Experiments category."""
 
     records: GenerationRecords
@@ -673,10 +636,6 @@ class GenerationPublicationPlan:
     @property
     def records_dir(self) -> Path:
         return self.records.directory / "records" / self.kind / self.airport
-
-    @property
-    def summary(self) -> Path:
-        return self.records_dir / "summary.json"
 
     @property
     def evaluation_report(self) -> Path:
@@ -693,17 +652,9 @@ class GenerationPublicationPlan:
         return f"experiment_generation_{_safe_stem(name, limit=len(name)).lower()}_{self.kind}_{self.records.split}"
 
     @property
-    def comparison_dir(self) -> Path:
-        return self.frontend_airports_root / self.airport / "comparison" / self.category
-
-    @property
     def output_dir(self) -> Path:
         return (self.raw_output_root / "generation" / self.records.readout_campaign / self.records.readout / self.kind
                 / self.airport / self.records.split)
-
-    @property
-    def publication_manifest(self) -> Path:
-        return self.output_dir / PUBLICATION_MANIFEST
 
     @cached_property
     def display_name(self) -> str:
@@ -809,31 +760,10 @@ class GenerationPublicationPlan:
             "evaluation": {key: value for key, value in report.items() if key not in {"trajectories", "reference"}},
         }
 
-
-def run_generation_publication(plan: GenerationPublicationPlan, *, dry_run: bool) -> str:
-    """As `run_executor_publication`: intent, preflight, the comparison CZML, the category's metadata, the manifest."""
-    context = f"{plan.experiment_id} · {plan.airport} · {plan.records.split}"
-    try:
-        metadata = plan.experiment_metadata
-    except MissingIntentError as error:
-        print(f"  ⚠ blocked {context}: {error}")
-        return "blocked"
-    error = plan.preflight_error()
-    if error:
-        print(f"  ⚠ blocked {context}: {error}")
-        return "blocked"
-    command = plan.publish_command()
-    if dry_run:
-        print(f"\n━━ {context}\n  [publish-czml] {' '.join(command)}")
-        return "planned"
-    print(f"\n=== [{context} · publish-czml] ===\n{' '.join(command)}", flush=True)
-    subprocess.run(command, cwd=REPO_ROOT, check=True, env=import_roots.child_env())
-    if not _apply_category_refresh(plan.comparison_dir.parent / "categories.json", plan.category, plan.label,
-                                   "experiment", metadata):
-        raise RuntimeError(f"the CZML builder did not register {plan.category} at {plan.airport}")
-    _write_json_atomic(plan.publication_manifest, plan.manifest())
-    print(f"  ✓ published {context} → {plan.category}")
-    return "completed"
+    @property
+    def context(self) -> str:
+        """How a line of the publication's log names it: the experiment, the airport, the split."""
+        return f"{self.experiment_id} · {self.airport} · {self.records.split}"
 
 
 # ── a rolled readout's records (a position-only baseline, or the optimizer), graded airport by airport ─────────────
@@ -859,7 +789,7 @@ class RolloutRecords:
     def open(cls, directory: Path) -> "RolloutRecords":
         """Refused unless it is this schema, not a smoke run, and of a split the viewer names (`SPLIT_DISPLAY`). A
         relative ``directory`` is the repository's, kept lexical (`ExecutorReplay.open`)."""
-        directory = directory if directory.is_absolute() else REPO_ROOT / directory
+        directory = repo_path(directory)
         document = _load_object(directory / "records.json")
         if document["schema"] != ROLLOUT_RECORDS_SCHEMA:
             raise ValueError(f"{directory / 'records.json'} is a {document['schema']} file, not {ROLLOUT_RECORDS_SCHEMA}")
@@ -917,7 +847,7 @@ class RolloutRecords:
 
 
 @dataclass(frozen=True)
-class RolloutPublicationPlan:
+class RolloutPublicationPlan(PublishedCategory):
     """One airport's records of a rollout-records directory, as one Experiments category."""
 
     records: RolloutRecords
@@ -929,10 +859,6 @@ class RolloutPublicationPlan:
     @property
     def records_dir(self) -> Path:
         return self.records.directory / "records" / self.airport
-
-    @property
-    def summary(self) -> Path:
-        return self.records_dir / "summary.json"
 
     @property
     def evaluation_report(self) -> Path:
@@ -949,17 +875,9 @@ class RolloutPublicationPlan:
         return f"experiment_rollout_{_safe_stem(name, limit=len(name)).lower()}_{self.records.split}"
 
     @property
-    def comparison_dir(self) -> Path:
-        return self.frontend_airports_root / self.airport / "comparison" / self.category
-
-    @property
     def output_dir(self) -> Path:
         return (self.raw_output_root / "rollout" / self.records.readout_campaign / self.records.readout / self.airport
                 / self.records.split)
-
-    @property
-    def publication_manifest(self) -> Path:
-        return self.output_dir / PUBLICATION_MANIFEST
 
     @cached_property
     def display_name(self) -> str:
@@ -1054,31 +972,10 @@ class RolloutPublicationPlan:
             "evaluation": {key: value for key, value in report.items() if key not in {"trajectories", "reference"}},
         }
 
-
-def run_rollout_publication(plan: RolloutPublicationPlan, *, dry_run: bool) -> str:
-    """As `run_executor_publication`: intent, preflight, the comparison CZML, the category's metadata, the manifest."""
-    context = f"{plan.experiment_id} · {plan.airport} · {plan.records.split}"
-    try:
-        metadata = plan.experiment_metadata
-    except MissingIntentError as error:
-        print(f"  ⚠ blocked {context}: {error}")
-        return "blocked"
-    error = plan.preflight_error()
-    if error:
-        print(f"  ⚠ blocked {context}: {error}")
-        return "blocked"
-    command = plan.publish_command()
-    if dry_run:
-        print(f"\n━━ {context}\n  [publish-czml] {' '.join(command)}")
-        return "planned"
-    print(f"\n=== [{context} · publish-czml] ===\n{' '.join(command)}", flush=True)
-    subprocess.run(command, cwd=REPO_ROOT, check=True, env=import_roots.child_env())
-    if not _apply_category_refresh(plan.comparison_dir.parent / "categories.json", plan.category, plan.label,
-                                   "experiment", metadata):
-        raise RuntimeError(f"the CZML builder did not register {plan.category} at {plan.airport}")
-    _write_json_atomic(plan.publication_manifest, plan.manifest())
-    print(f"  ✓ published {context} → {plan.category}")
-    return "completed"
+    @property
+    def context(self) -> str:
+        """How a line of the publication's log names it: the experiment, the airport, the split."""
+        return f"{self.experiment_id} · {self.airport} · {self.records.split}"
 
 
 # ── a published Training set's flights, flown again and graded (the Learning view's sets in Evaluate) ──────────────
@@ -1108,7 +1005,7 @@ class SetRecords:
     def open(cls, directory: Path) -> "SetRecords":
         """Refused unless it is this schema, not a smoke run, and every split one the viewer names (`SPLIT_DISPLAY`). A
         relative ``directory`` is the repository's, kept lexical (`ExecutorReplay.open`)."""
-        directory = directory if directory.is_absolute() else REPO_ROOT / directory
+        directory = repo_path(directory)
         document = _load_object(directory / "records.json")
         if document["schema"] != SET_RECORDS_SCHEMA:
             raise ValueError(f"{directory / 'records.json'} is a {document['schema']} file, not {SET_RECORDS_SCHEMA}")
@@ -1198,7 +1095,7 @@ class SetRecords:
 
 
 @dataclass(frozen=True)
-class SetPublicationPlan:
+class SetPublicationPlan(PublishedCategory):
     """One variant × split × airport of a set-records directory, as one Experiments category."""
 
     records: SetRecords
@@ -1212,10 +1109,6 @@ class SetPublicationPlan:
     @property
     def records_dir(self) -> Path:
         return self.records.directory / "records" / self.variant / self.split / self.airport
-
-    @property
-    def summary(self) -> Path:
-        return self.records_dir / "summary.json"
 
     @property
     def evaluation_report(self) -> Path:
@@ -1233,16 +1126,8 @@ class SetPublicationPlan:
         return f"experiment_learning_{_safe_stem(name, limit=len(name)).lower()}_{self.split}"
 
     @property
-    def comparison_dir(self) -> Path:
-        return self.frontend_airports_root / self.airport / "comparison" / self.category
-
-    @property
     def output_dir(self) -> Path:
         return (self.raw_output_root / "learning" / self.records.set_id / self.variant / self.airport / self.split)
-
-    @property
-    def publication_manifest(self) -> Path:
-        return self.output_dir / PUBLICATION_MANIFEST
 
     @cached_property
     def display_name(self) -> str:
@@ -1353,31 +1238,10 @@ class SetPublicationPlan:
             "evaluation": {key: value for key, value in report.items() if key not in {"trajectories", "reference"}},
         }
 
-
-def run_set_publication(plan: SetPublicationPlan, *, dry_run: bool) -> str:
-    """As `run_executor_publication`: intent, preflight, the comparison CZML, the category's metadata, the manifest."""
-    context = f"{plan.experiment_id} · {plan.airport} · {plan.split}"
-    try:
-        metadata = plan.experiment_metadata
-    except MissingIntentError as error:
-        print(f"  ⚠ blocked {context}: {error}")
-        return "blocked"
-    error = plan.preflight_error()
-    if error:
-        print(f"  ⚠ blocked {context}: {error}")
-        return "blocked"
-    command = plan.publish_command()
-    if dry_run:
-        print(f"\n━━ {context}\n  [publish-czml] {' '.join(command)}")
-        return "planned"
-    print(f"\n=== [{context} · publish-czml] ===\n{' '.join(command)}", flush=True)
-    subprocess.run(command, cwd=REPO_ROOT, check=True, env=import_roots.child_env())
-    if not _apply_category_refresh(plan.comparison_dir.parent / "categories.json", plan.category, plan.label,
-                                   "experiment", metadata):
-        raise RuntimeError(f"the CZML builder did not register {plan.category} at {plan.airport}")
-    _write_json_atomic(plan.publication_manifest, plan.manifest())
-    print(f"  ✓ published {context} → {plan.category}")
-    return "completed"
+    @property
+    def context(self) -> str:
+        """How a line of the publication's log names it: the experiment, the airport, the split."""
+        return f"{self.experiment_id} · {self.airport} · {self.split}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1501,7 +1365,7 @@ def main(argv: list[str] | None = None) -> int:
                 plan = SetPublicationPlan(sets, airport, variant, split, args.set_campaign,
                                           raw_output_root=args.output_root.absolute(),
                                           frontend_airports_root=args.frontend_airports_root.absolute())
-                status = run_set_publication(plan, dry_run=args.dry_run)
+                status = run_publication(plan, dry_run=args.dry_run)
                 counts[status] = counts.get(status, 0) + 1
         print(f"\n✓ set publication finished: {counts}")
         return 1 if counts.get("blocked", 0) else 0
@@ -1525,7 +1389,7 @@ def main(argv: list[str] | None = None) -> int:
             plan = RolloutPublicationPlan(records, airport, args.rollout_campaign,
                                           raw_output_root=args.output_root.absolute(),
                                           frontend_airports_root=args.frontend_airports_root.absolute())
-            status = run_rollout_publication(plan, dry_run=args.dry_run)
+            status = run_publication(plan, dry_run=args.dry_run)
             counts[status] = counts.get(status, 0) + 1
         print(f"\n✓ rollout publication finished: {counts}")
         return 1 if counts.get("blocked", 0) else 0
@@ -1560,7 +1424,7 @@ def main(argv: list[str] | None = None) -> int:
                       for airport in airports]
         counts = {}
         for plan in plans:
-            status = run_generation_publication(plan, dry_run=args.dry_run)
+            status = run_publication(plan, dry_run=args.dry_run)
             counts[status] = counts.get(status, 0) + 1
         print(f"\n✓ generation publication finished: {counts}")
         return 1 if counts.get("blocked", 0) else 0
@@ -1588,7 +1452,7 @@ def main(argv: list[str] | None = None) -> int:
             raw_output_root=args.output_root.absolute(),
             frontend_airports_root=args.frontend_airports_root.absolute(),
         )
-        status = run_executor_publication(plan, dry_run=args.dry_run)
+        status = run_publication(plan, dry_run=args.dry_run)
         counts[status] = counts.get(status, 0) + 1
     print(f"\n✓ executor publication finished: {counts}")
     return 1 if counts.get("blocked", 0) else 0

@@ -30,8 +30,7 @@ from .datum import HAE_ALTITUDE_SOURCE, MSL_ALTITUDE_SOURCES
 class UnusableFittedApproach(ValueError):
     """One flight cannot be given a fitted-ADS-B target.
 
-    Its own type so a batch can drop exactly these flights and roster them (see
-    ``flight_scenarios.dataset``) without a broad ``except ValueError`` swallowing a real
+    Its own type so a caller can drop exactly these flights and name them without a broad ``except ValueError`` swallowing a real
     contract violation next to it. Measured on the 42,725 rostered arrivals: 35 flights
     (0.08 %) — but before this existed those 35 aborted the whole dataset build for 4 of
     the 5 airports.

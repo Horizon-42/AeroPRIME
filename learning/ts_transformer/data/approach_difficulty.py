@@ -32,10 +32,10 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from ts_transformer.data.channels import POSITION_IDX, VELOCITY_IDX
+from flight_series.channels import POSITION_IDX, VELOCITY_IDX
 
 if TYPE_CHECKING:  # avoid a dataset <-> difficulty import cycle at runtime
-    from ts_transformer.data.series import FlightSeries
+    from flight_series.series import FlightSeries
 
 DIFFICULTY_SCHEMA = "ts-approach-difficulty-v1"
 

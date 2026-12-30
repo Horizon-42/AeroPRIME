@@ -32,23 +32,40 @@ describe("set names", () => {
     expect(windowSetName({ ...entry, model: { ...entry.model, rounds: ["start"] } }).name).toMatch(/^Start · drawn windows · /);
   });
 
-  it("a window set spoken under other procedure rules than its campaign's says which; the same rules say nothing", () => {
+  it("a window set spoken under other mask groups than its campaign's says which; the same groups say nothing", () => {
     const [entry] = parsed(parseTrainingWindowIndex(stageDIndex())).sets;
-    const named = (procedureRules: typeof entry.model.procedureRules) =>
-      windowSetName({ ...entry, model: { ...entry.model, rounds: [1], procedureRules } }).name;
+    const named = (masks: typeof entry.model.masks) =>
+      windowSetName({ ...entry, model: { ...entry.model, rounds: [1], masks } }).name;
     const plain = `Round 1 · drawn windows · ${entry.cohort.split} days`;
-    expect(named({ spoken: "final", trained: "final" })).toBe(plain);
+    const all = { procedure: "final", general: true, goAround: true, separation: true } as const;
+    expect(named({ spoken: all, trained: all })).toBe(plain);
     expect(named(undefined)).toBe(plain);
-    expect(named({ spoken: "full", trained: "final" })).toBe(`${plain} · full-procedure masks`);
+    expect(named({ spoken: { ...all, procedure: "full" }, trained: all })).toBe(`${plain} · full-procedure masks`);
+    expect(named({ spoken: { ...all, separation: false }, trained: all }))
+      .toBe(`${plain} · final-approach masks · no separation masks`);
   });
 
-  it("reads the rules a set was spoken under only by name, and the campaign's beside them", () => {
+  it("a set of the mask contracts names the contract it spoke under when it is not its campaign's", () => {
+    const [entry] = parsed(parseTrainingWindowIndex(stageDIndex())).sets;
+    expect(entry.model.masks).toEqual({ spoken: entry.model.procedureMasks, trained: entry.model.procedureMasks });
+    const plain = `Round 1 · drawn windows · ${entry.cohort.split} days`;
+    const named = (spoken: string) =>
+      windowSetName({ ...entry, model: { ...entry.model, rounds: [1], masks: { spoken, trained: "approach-v7" } } }).name;
+    expect(named("approach-v7")).toBe(plain);
+    expect(named("approach-v6")).toBe(`${plain} · approach-v6 masks`);
+  });
+
+  it("reads the mask groups a set before the contracts was spoken under, and the campaign's beside them", () => {
     const index = stageDIndex() as { sets: Array<{ model: Record<string, unknown> }> };
     const model = index.sets[0].model;
-    expect(parsed(parseTrainingWindowIndex(index)).sets[0].model.procedureRules)
-      .toEqual(model.procedureRules === undefined ? undefined
-        : { spoken: model.procedureRules, trained: (model.settings as Record<string, unknown>).procedure_rules });
-    model.procedureRules = "every-leg";
+    delete (model.settings as Record<string, unknown>).mask_contract;
+    const record = { procedure: "full", general: true, go_around: false, separation: true };
+    model.masks = record;
+    (model.settings as Record<string, unknown>).masks = { ...record, procedure: "final" };
+    expect(parsed(parseTrainingWindowIndex(index)).sets[0].model.masks).toEqual({
+      spoken: { procedure: "full", general: true, goAround: false, separation: true },
+      trained: { procedure: "final", general: true, goAround: false, separation: true } });
+    model.masks = { ...record, procedure: "every-leg" };
     expect(parseTrainingWindowIndex(index).ok ? parsed(parseTrainingWindowIndex(index)).sets.length : 0).toBe(0);
   });
 

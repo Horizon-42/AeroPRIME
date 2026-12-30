@@ -12,12 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import sys
 from typing import Any
-
-#: The line a campaign writes to a gated step's stdin when the step's turn comes (`wait_for_turn`).
-GO = "go"
-
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -47,23 +42,13 @@ def sha256_bytes(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def file_sha256(path: Path) -> str:
+def file_sha256(path: str | Path) -> str:
+    """SHA-256 of a file's bytes, read in 1 MiB blocks: the one file digest of the repository."""
     digest = hashlib.sha256()
-    with path.open("rb") as source:
+    with Path(path).open("rb") as source:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def wait_for_turn(gated: bool) -> None:
-    """A gated step (``--gate``) waits here for its turn: a line ``go`` on stdin from the campaign that started it early,
-    so that its CPU work before this call overlaps the step before it. A step stops by name when stdin ends or gives
-    another line (its campaign stopped before its turn). An ungated step goes on at once."""
-    if not gated:
-        return
-    line = sys.stdin.readline()
-    if line.strip() != GO:
-        raise SystemExit(f"stopped before this step's turn: stdin gave {line!r}, not {GO!r}")
 
 
 def seal(out: Path) -> None:

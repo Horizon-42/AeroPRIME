@@ -3,7 +3,7 @@
 A spec's REFERENCE is a fixed batch of labelled train flights — the replay's draw (`replay.draw`: `SPLIT`, `PER_AIRPORT`
 an airport, `SEED`, flights on their own dynamics, at the data's row interval) — flown from row 0 on their labelled
 words by the code that measured the spec. Every cycle is recorded: states, commands, wanted rates, every limit and mode,
-the sentence time, and the cycle each flight was done at. Every flight is judged (`judge.landing`: outcome, end row,
+the sentence time, and the cycle each flight was done at. Every flight is judged (`landing_judge`: outcome, end row,
 crossing, each limit's count and every word's verdict and check numbers). It is written once into
 ``<spec>/conformance/`` (``reference.json`` + ``reference.npz``), in the run that writes the spec (`executor_spec`), so
 the code that flew it is the code that measured the spec.
@@ -64,12 +64,12 @@ from executor import single
 from executor.executor import LIMITS, MODES as EXECUTOR_MODES, Executor, Flown, fly
 from executor.inputs import FlightInputs
 from executor.frame import ALT, LAT, LON, PSI, AirportCharts
-from judge.landing import Verdict, judge
+from landing_judge import FlownWind, Verdict, judge
 from executor.lateral import Runways
 from executor.params import ExecutorParams
-from executor.sentence import Sentences, Spoken, _filled
+from executor.sentence import Seed, Sentences, Spoken, filled
 from executor.spec import CONFORMANCE_DIRECTORY as DIRECTORY
-from vocabulary.airport import AirportGeometry, VerticalPath
+from vocabulary.airport import AirportGeometry
 from traffic_scene.grid import interval_rows
 from vocabulary.words import RUNWAY, RUNWAY_GO_AROUND, UNCHANGED, Words
 from io_utils import utc_now
@@ -79,8 +79,9 @@ from ts_transformer.repo_layout import git_state, repo_relative, this_checkout
 #: go-around's time reserve and the limits of the first-principles executor (no ``path_rate_limited``); a flight's input
 #: digest holds the airport elevation E; the reference holds the train flights with a labelled go-around and the
 #: frame at the airport reference; the bounds recorded with it are each way's (`STATE_BOUNDS_M`; the moved way has its
-#: own horizontal one). No digest of the executor's code or of this checker.
-REFERENCE_SCHEMA = "ts-executor-conformance-reference-v7"
+#: own horizontal one). No digest of the executor's code or of this checker. v8: the sentences flown carry their
+#: positions (`vocabulary.positions`).
+REFERENCE_SCHEMA = "ts-executor-conformance-reference-v9"
 #: The reference's flights: the replay gate's draw on the training days, every airport alike, and up to
 #: `GO_AROUND_PER_AIRPORT` more of each airport with a labelled go-around, so that the go-around climb and the held
 #: airspeed are flown.
@@ -173,13 +174,14 @@ def fly_staggered(batch: replay.Batch, params: ExecutorParams, words: Words) -> 
     step_rows = int(round(batch.row_interval_s / params.cycle_s))
     starts = np.random.default_rng(SEED).integers(0, STAGGER_STEPS + 1, size=len(batch.sentences)) * step_rows
     limits = torch.tensor(replay.time_limits_s(batch, params, words.spec.step_s), dtype=f64, device=DEVICE)
-    sentences = Sentences([s.grid for s in batch.sentences], words, step_s=batch.row_interval_s, device=DEVICE)
+    sentences = Sentences([s.grid for s in batch.sentences], [s.positions for s in batch.sentences], words,
+                          step_s=batch.row_interval_s, device=DEVICE)
     executor = Executor(batch.inputs(params.start_rule, DEVICE, params.airframe),
                         Runways.of(batch.geometries, words.spec, dtype=f64, device=DEVICE),
                         AirportCharts.of(batch.geometries, dtype=f64, device=DEVICE),
-                        torch.tensor(batch.approach_speeds, dtype=f64, device=DEVICE), params, words,
+                        params, words,
                         step_s=batch.row_interval_s, time_limit_s=limits, start_cycle=torch.as_tensor(starts, device=DEVICE),
-                        reserve_s=replay.reserve_s(batch))
+                        reserve_s=replay.reserve_s(batch), winds=batch.flight_winds())
     for _ in range(executor.cycles):
         sentence_s = executor.own_cycle().clamp(min=0).to(f64) * params.cycle_s
         executor.cycle(sentences.at(sentence_s), sentence_s)
@@ -196,20 +198,24 @@ def fly_single(batch: replay.Batch, params: ExecutorParams, words: Words) -> lis
     spec = words.spec
     inputs = batch.inputs(params.start_rule, DEVICE, params.airframe)
     limits, reserve = replay.time_limits_s(batch, params, words.spec.step_s), replay.reserve_s(batch)
+    winds = batch.flight_winds()
     out = []
     for j, sentence_flown in enumerate(batch.sentences):
         flight = FlightInputs(**{f.name: getattr(inputs, f.name)[j: j + 1] for f in dataclasses.fields(FlightInputs)})
-        flown, _ = single.fly(flight, batch.geometries[j], batch.approach_speeds[j], sentence_flown.grid, params, words,
+        flown, _ = single.fly(flight, batch.geometries[j], sentence_flown.grid, sentence_flown.positions, params, words,
                               step_s=batch.row_interval_s, time_limit_s=limits[j], reserve_s=reserve,
-                              seed=sentence_flown.seed)
+                              seed=sentence_flown.seed,
+                              winds=None if winds is None else winds.take([j]))
         verdict = judge(flown, 0, batch.geometries[j], sentence_flown.instructions,
-                        batch.row_interval_s, batch.signals[j], spec, words, batch.typecodes[j])
+                        batch.row_interval_s, batch.signals[j], spec, words, batch.typecodes[j],
+                        FlownWind.of(winds, j))
         out += flight_results(flown, [verdict])
     return out
 
 
 #: How ``moved`` changes each candidate's vertical path (threshold crossing height m, glidepath angle deg, decision
-#: altitude m, each added) and moves the dynamics' chart (its origin north m, east m, up m).
+#: altitude m, each added; the missed approach altitude, which the executor reads, stays) and moves the dynamics' chart
+#: (its origin north m, east m, up m).
 MOVED_PATH = (15.0, 0.5, 20.0)
 MOVED_ORIGIN = (3000.0, 3000.0, 15.0)
 
@@ -218,9 +224,10 @@ def moved_geometry(geometry: AirportGeometry) -> AirportGeometry:
     """``geometry`` with every candidate's vertical path changed by `MOVED_PATH`."""
     tch, angle, da = MOVED_PATH
     return dataclasses.replace(geometry, candidates=tuple(
-        dataclasses.replace(c, vertical_path=VerticalPath(c.vertical_path.crossing_height_m + tch,
-                                                          c.vertical_path.glidepath_deg + angle,
-                                                          c.vertical_path.decision_height_m + da))
+        dataclasses.replace(c, vertical_path=dataclasses.replace(
+            c.vertical_path, crossing_height_m=c.vertical_path.crossing_height_m + tch,
+            glidepath_deg=c.vertical_path.glidepath_deg + angle,
+            decision_height_m=c.vertical_path.decision_height_m + da))
         for c in geometry.candidates))
 
 
@@ -236,13 +243,14 @@ def fly_moved(batch: replay.Batch, params: ExecutorParams, words: Words) -> list
     moved = dataclasses.replace(batch, geometries=[moved_geometry(g) for g in batch.geometries])
     f64 = torch.float64
     flown = fly(dataclasses.replace(inputs, frame_params=frame),
-                Sentences([s.grid for s in moved.sentences], words, step_s=moved.row_interval_s, device=DEVICE),
+                Sentences([s.grid for s in moved.sentences], [s.positions for s in moved.sentences], words,
+                          step_s=moved.row_interval_s, device=DEVICE),
                 Runways.of(moved.geometries, words.spec, dtype=f64, device=DEVICE),
                 AirportCharts.of(moved.geometries, dtype=f64, device=DEVICE),
-                torch.tensor(moved.approach_speeds, dtype=f64, device=DEVICE), params, words,
+                params, words,
                 time_limit_s=torch.tensor(replay.time_limits_s(moved, params, words.spec.step_s), dtype=f64,
                                           device=DEVICE),
-                reserve_s=replay.reserve_s(moved))
+                reserve_s=replay.reserve_s(moved), winds=moved.flight_winds())
     return flight_results(flown, replay.judge_batch(moved, flown, words))
 
 
@@ -258,17 +266,19 @@ def taken_over(batch: replay.Batch, words: Words) -> replay.Batch:
     sentences = []
     for j, sentence in enumerate(batch.sentences):
         go_around = np.flatnonzero(sentence.grid[:, RUNWAY] == RUNWAY_GO_AROUND)
-        row = int(go_around[0]) if len(go_around) else TAKEN_OVER_ROW       # row 0 holds a candidate (`_filled`)
+        row = int(go_around[0]) if len(go_around) else TAKEN_OVER_ROW       # row 0 holds a candidate (`filled`)
         if row >= len(sentence.grid):
             raise ValueError(f"flight {j}'s sentence has {len(sentence.grid)} rows: it is not taken over at row {row}")
-        value, _, runway = _filled(sentence.grid[:row])
-        seed = value[-1].copy()
-        seed[RUNWAY] = runway[-1]
-        grid = sentence.grid[row:]
-        sentences.append(replay.Sentence(grid=grid, instructions=replay.instructions_of(grid, batch.geometries[j], words,
-                                                                                        seed),
-                                          first_row=sentence.first_row + row * every, seed=seed,
-                                          given_rows=row * every))
+        value, placed, _, runway = filled(sentence.grid[:row], sentence.positions[:row], words)
+        words_in_force = value[-1].copy()
+        words_in_force[RUNWAY] = runway[-1]
+        seed = Seed(words_in_force, placed[-1])
+        grid, positions = sentence.grid[row:], sentence.positions[row:]
+        sentences.append(replay.Sentence(grid=grid, positions=positions,
+                                         instructions=replay.instructions_of(grid, positions, batch.geometries[j],
+                                                                             words, seed),
+                                         first_row=sentence.first_row + row * every, seed=seed,
+                                         given_rows=row * every))
     return dataclasses.replace(batch, sentences=sentences,
                                signals=[replay.from_row(observed, s.first_row)
                                         for observed, s in zip(batch.observed, sentences)])
@@ -279,22 +289,26 @@ def fly_spoken(batch: replay.Batch, params: ExecutorParams, words: Words) -> lis
     them), a step on the cycle that starts it."""
     f64 = torch.float64
     step_cycles = int(round(batch.row_interval_s / params.cycle_s))
-    grids = [s.grid for s in batch.sentences]
+    grids, positions = [s.grid for s in batch.sentences], [s.positions for s in batch.sentences]
+    columns = len(grids[0][0])
     spoken = Spoken(len(grids), words, step_s=batch.row_interval_s, device=DEVICE,
-                    seed=np.stack([np.full(len(g[0]), UNCHANGED) if s.seed is None else s.seed
-                                   for g, s in zip(grids, batch.sentences)]))
+                    seed=Seed(np.stack([np.full(columns, UNCHANGED) if s.seed is None else s.seed.words
+                                        for s in batch.sentences]),
+                              np.stack([np.full(columns, np.nan) if s.seed is None else s.seed.positions
+                                        for s in batch.sentences])))
     executor = Executor(batch.inputs(params.start_rule, DEVICE, params.airframe),
                         Runways.of(batch.geometries, words.spec, dtype=f64, device=DEVICE),
                         AirportCharts.of(batch.geometries, dtype=f64, device=DEVICE),
-                        torch.tensor(batch.approach_speeds, dtype=f64, device=DEVICE), params, words,
+                        params, words,
                         step_s=batch.row_interval_s,
                         time_limit_s=torch.tensor(replay.time_limits_s(batch, params, words.spec.step_s), dtype=f64,
                                                   device=DEVICE),
-                        reserve_s=replay.reserve_s(batch))
+                        reserve_s=replay.reserve_s(batch), winds=batch.flight_winds())
     for cycle in range(executor.cycles):
         if cycle % step_cycles == 0:
             row = cycle // step_cycles
-            spoken.say(np.stack([g[row] if row < len(g) else np.full(len(g[0]), UNCHANGED) for g in grids]))
+            spoken.say(np.stack([g[row] if row < len(g) else np.full(columns, UNCHANGED) for g in grids]),
+                       np.stack([p[row] if row < len(p) else np.full(columns, np.nan) for p in positions]))
         sentence_s = torch.full((len(grids),), cycle * params.cycle_s, dtype=f64, device=DEVICE)
         executor.cycle(spoken.at(sentence_s), sentence_s)
         if bool(executor.done.all()):
@@ -489,14 +503,18 @@ def input_digests(batch: replay.Batch, params: ExecutorParams, words: Words) -> 
     judge reads it against."""
     inputs = batch.inputs(params.start_rule, DEVICE, params.airframe)
     limits, reserve = replay.time_limits_s(batch, params, words.spec.step_s), replay.reserve_s(batch)
+    winds = batch.flight_winds()
     out = []
     for j, sentence in enumerate(batch.sentences):
         geometry = batch.geometries[j]
         # the bypass ratio only where the airframe reads it: a ``fleet`` reference's digests keep their bytes
         engines = [] if params.airframe == "fleet" else [inputs.bypass_ratio[j]]
+        # the wind's start time only under an air-referenced artefact (its fields are bound by the spec's record): a
+        # ground reference's digests keep their bytes
+        wind = [] if winds is None else [np.array([winds.start_utc_s[j]])]
         parts = [inputs.initial_state[j], inputs.aero_params[j], inputs.frame_params[j], inputs.max_thrust_n[j],
-                 *engines,
-                 np.array([*batch.approach_speeds[j], limits[j], reserve, batch.readings[j].runway_index,
+                 *engines, *wind,
+                 np.array([limits[j], reserve, batch.readings[j].runway_index,
                            batch.row_interval_s, sentence.first_row]),
                  np.asarray(sentence.grid),
                  np.array([[c.threshold_e_m, c.threshold_n_m, c.course_deg, c.elevation_m] for c in geometry.candidates]),

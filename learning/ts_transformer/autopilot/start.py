@@ -1,6 +1,6 @@
 """The start of a closed loop: the executor at the first predicted step (the first generated step i_0) of each flight,
 then flown a row at a time on the instructions (words) a caller gives — the closed-loop reading's
-(`labeller.closed_loop`) and a speaker's (the prior drawing instructions in free generation, the post-training) one way
+(`ts_transformer.autopilot.closed_loop`) and a speaker's (the prior drawing instructions in free generation, the post-training) one way
 in.
 
 `start` takes closed-loop sentences of the artefact as the artefact's reader gives them (`labeller.artefact.
@@ -8,8 +8,8 @@ closed_loop_sentences`: a split and a row interval Δ), the directory of the exe
 may say. It opens the spec itself (`replay.open_spec`: the spec measured against the artefact's vocabulary; the
 conformance checks run at a campaign's start, not here), so no caller handles executor parameters; the
 words are the artefact's vocabulary's. For each sentence's flight: the flight rebuilt from the harvest and compared row by row with the stored signals
-(`flights.rebuild_series`); its aircraft — its own dynamics or a stand-in's — and its approach speeds,
-by the rule of the replay (`replay.group_of`, `replay.flight_approach_speeds`); its state and physical context at the
+(`flights.rebuild_series`); its aircraft — its own dynamics or a stand-in's, whose type publishes an approach speed —
+by the rule of the replay (`replay.group_of`); its state and physical context at the
 first predicted step (`flights.flight_inputs`); its time limit (the observed time left from the first predicted
 step to the end of its labelled sentence × the spec's timeout factor, `replay.time_limit_s`) and the time its go-arounds
 may add (`GO_AROUND_EXTRA_S` each, up to the most given). The sentences are tied to what they were read under: each
@@ -22,13 +22,15 @@ opened; each flight rebuilt the first time it is started and kept. `start` and `
 the readable one-call form; a process that starts many batches (a speaker's rounds) opens one `Start`.
 
 `Loop` is the executor so started (the closed-loop reading builds its own from the same pieces, `Loop.__init__`): at
-each Δ row the caller gives every flight's words of the row (`Loop.step`, ``[B, 5]``; the first row every column); the
+each Δ row the caller gives every flight's words of the row (`Loop.step`, ``[B, 4]``; the first row every column); the
 executor flies Δ seconds in its 1 s cycles and gives the states of the 2 s rows flown (`labeller.artefact.
 STATE_COLUMNS`) and the flights done — done where the judge ends a flight. Before anything changes, the row of each
-flight still flying is checked: with the grammar (`vocabulary.grammar.apply`, at the height above the airport
-elevation E of the executor's state; a word outside its column refused too) and against the most go-arounds given; a row
-refused refuses the whole step by name (`RowRefused`, `GoAroundBeyondMost`) and leaves the loop as it was: the caller
-masks such words (a done or halted flight's words are not heard). A done flight's outcome is the judge's on what the
+flight still flying is checked: with the grammar (`vocabulary.grammar.apply`; rule 3 with no reach: the targets'
+reach [L, U] binds where they are chosen, the corrector of the closed-loop reading and the speaker's mask, each at its
+own share of the executor's ability; a word outside its column refused too); a row refused refuses the whole step by
+name (`RowRefused`) and leaves the loop as it was: the caller masks such words. The most go-arounds given sets only the
+time limit's reserve: the bound itself is a grammar mask of the speaker (`speaker.go_around_bound`), and the loop flies
+the words it is given (a done or halted flight's words are not heard). A done flight's outcome is the judge's on what the
 executor recorded, no observed words read (`Loop.outcome`, `judge.outcome_of`).
 
 The start state is the observed row's, by the executor spec's start rule (`flights.start_state`): it reads no sample
@@ -66,25 +68,26 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Collection, Mapping, Sequence
 
 import numpy as np
 import torch
 
-from traffic_scene.grid import OBSERVATION_S, interval_rows
+from traffic_scene.grid import OBSERVATION_S, interval_rows, parse_utc
 from ts_transformer.autopilot import replay
 from traffic_windows.motion import NO_MOVE, Move, moved_signals
 from executor.executor import GO_AROUND_EXTRA_S, Executor
 from executor.inputs import FlightInputs
 from labeller.flights import compass_track, flight_inputs, observed_rows, rebuild_series
 from executor.frame import MASS, AirportCharts, Kinematics
-from judge.landing import Outcome, outcome_of
+from landing_judge import FlownWind, Outcome, outcome_of
 from executor.lateral import Runways
 from executor.params import ExecutorParams
-from executor.sentence import Spoken
+from executor.sentence import Seed, Spoken
 from executor.spec import params_sha256
-from executor.speed import UnspecifiedSpeed
-from ts_transformer.data.series import FlightSeries
+from executor.speed import ApproachWindow
+from executor.variation import Variation, VariationSetting
+from flight_series.series import FlightSeries
 from vocabulary.airport import AirportGeometry
 from labeller.artefact import (
     CLOSED_LOOP_SCHEMA,
@@ -94,51 +97,49 @@ from labeller.artefact import (
     load_candidates,
     load_sentences,
     load_signals,
+    load_signals_at,
+    load_winds,
 )
+from executor.in_wind import FlightWinds
+from wind.field import WindField
 from vocabulary.grammar import InForce, Ungrammatical, apply, require_values
+from vocabulary.positions import positions_in_force
 from vocabulary.signals import FlightSignals
-from vocabulary.words import COLUMNS, RUNWAY, RUNWAY_GO_AROUND, UNCHANGED, Words
+from vocabulary.words import ALTITUDE, COLUMNS, RUNWAY, RUNWAY_GO_AROUND, UNCHANGED, Words
 
 
 @dataclass(frozen=True)
 class Takeover:
     """A flight taken over K Δ rows after its first predicted step: what it
     holds at its start from the first K rows of its closed-loop sentence (its given rows). ``words``: the last word of
-    each column said in them, which the executor hears again at the start; ``grammar``: the words in force after them, as
-    the closed-loop reading had them; ``go_arounds``: the go-arounds said in them."""
+    each column said in them, which the executor hears again at the start, and ``positions`` their positions in force
+    (`vocabulary.positions`); ``grammar``: the words in force after them, as the closed-loop reading had them;
+    ``go_arounds``: the go-arounds said in them."""
 
     given: int
-    words: np.ndarray           # [5] int64
+    words: np.ndarray           # [4] int64
+    positions: np.ndarray       # [4] float64, NaN in the runway column (no band)
     grammar: InForce
     go_arounds: int
 
 
-def given_heights_m(sentence: ClosedLoopSentence, given: int, geometry: AirportGeometry) -> np.ndarray:
-    """``[K]`` the heights above the airport elevation E at which the closed-loop reading said the first K = ``given``
-    rows of ``sentence`` (its flown states at their Δ rows): what the grammar reads of a given row, for the
-    start (`takeover_of`) and a speaker that hears the given rows. Refused by name unless K is within the sentence's said
-    rows but its last (the start is a said row)."""
-    rows = sentence.rows
-    if not 1 <= given < len(rows.grid):
-        raise ValueError(f"a takeover {given} Δ rows after the first predicted step is not within the sentence's "
-                         f"{len(rows.grid)} said rows")
-    height = STATE_COLUMNS.index("height_m")
-    return rows.states[np.flatnonzero(rows.on_interval)[rows.start: rows.start + given], height] - geometry.elevation_m
-
-
 def in_force_after(sentence: ClosedLoopSentence, given: int, words: Words, geometry: AirportGeometry) -> InForce:
-    """The grammar's words in force after the first K = ``given`` (≥ 1) rows of ``sentence``, applied at the heights
-    the closed-loop reading said them at (`given_heights_m`), as the reading applied it."""
+    """The grammar's words in force after the first K = ``given`` (≥ 1) rows of ``sentence`` (rule 3 with no reach: the
+    closed-loop reading checked each target's reach when it said it). Refused by name unless K is within the sentence's
+    said rows but its last."""
+    if not 1 <= given < len(sentence.rows.grid):
+        raise ValueError(f"a takeover {given} Δ rows after the first predicted step is not within the sentence's "
+                         f"{len(sentence.rows.grid)} said rows")
     in_force = None
-    for row, height in zip(sentence.rows.grid[:given].astype(np.int64), given_heights_m(sentence, given, geometry)):
-        in_force = apply(in_force, row, float(height), words, len(geometry.candidates))
+    for row, position in zip(sentence.rows.grid[:given].astype(np.int64), sentence.rows.positions[:given, ALTITUDE]):
+        in_force = apply(in_force, row, words, len(geometry.candidates), float(position))
     return in_force
 
 
 def takeover_of(sentence: ClosedLoopSentence, given: int, words: Words, geometry: AirportGeometry) -> Takeover:
     """The `Takeover` of a flight started ``given`` (K ≥ 1) Δ rows after its first predicted step, from its closed-loop
-    ``sentence``: the grammar applied to its first K rows at the heights the closed-loop reading said them at
-    (`given_heights_m`), as the reading applied it. Refused by name: K not within the sentence's said rows but its
+    ``sentence``: the grammar applied to its first K rows (`in_force_after`). Refused by name: K not within the
+    sentence's said rows but its
     last (the start is a said row), and a go-around in force at the start (such a flight is not taken over)."""
     in_force = in_force_after(sentence, given, words, geometry)
     if in_force.go_around:
@@ -146,7 +147,8 @@ def takeover_of(sentence: ClosedLoopSentence, given: int, words: Words, geometry
                          f"taken over (multi-aircraft control D232)")
     said = sentence.rows.grid[:given].astype(np.int64)
     last = np.array([column[column != UNCHANGED][-1] for column in said.T], dtype=np.int64)
-    return Takeover(given, last, in_force, int(np.count_nonzero(said[:, RUNWAY] == RUNWAY_GO_AROUND)))
+    placed = positions_in_force(said, sentence.rows.positions[:given])[-1]
+    return Takeover(given, last, placed, in_force, int(np.count_nonzero(said[:, RUNWAY] == RUNWAY_GO_AROUND)))
 
 
 #: Why a flight is not taken over K Δ rows after its first predicted step (`Start.not_taken_over`), in the order
@@ -156,10 +158,6 @@ def takeover_of(sentence: ClosedLoopSentence, given: int, words: Words, geometry
 NO_TIME_LEFT, SAID_ROWS_END, GO_AROUND_IN_FORCE = "no_time_left", "said_rows_end", "go_around_in_force"
 GO_AROUNDS_BEYOND_MOST = "go_arounds_beyond_most"
 NOT_TAKEN_OVER = (NO_TIME_LEFT, SAID_ROWS_END, GO_AROUND_IN_FORCE, GO_AROUNDS_BEYOND_MOST)
-
-
-class GoAroundBeyondMost(ValueError):
-    """A flight said a go-around beyond the most its loop was started with: the caller masks that word."""
 
 
 class RowRefused(ValueError):
@@ -187,23 +185,26 @@ def state_rows(state: Kinematics) -> np.ndarray:
 
 class Loop:
     """Flights flown from their first predicted step a Δ row at a time (module docstring): ``inputs`` their state and
-    physical context there, ``geometries`` their airports', ``approach_speeds`` their approach speeds
-    (`replay.flight_approach_speeds`), ``typecodes`` their airframes flown (`replay.flown_typecode`: the judge's
+    physical context there, ``geometries`` their airports', ``typecodes`` their airframes flown (`replay.flown_typecode`: the judge's
     evaluation of a landing), ``time_limits_s`` their time
-    limits before the go-arounds, ``most_go_arounds`` the most go-arounds one may say.
+    limits before the go-arounds, ``most_go_arounds`` the go-arounds the time reserve covers (the bound itself is the
+    speaker's grammar mask; a flight taken over after more is refused).
     A caller reads the states of the rows flown and which flights are done (`step`), and why a flight ended from the
     judge's outcome (`outcome`; the loop has no ``timed_out()``: the time limit is a function of the observed
     landing time). ``executor`` is public: a caller reads its end cycle (``done_cycle``), its flown record (``flown()``)
     and the aero parameters (``inputs.aero_params``)."""
 
-    def __init__(self, inputs: FlightInputs, geometries: Sequence[AirportGeometry], approach_speeds: Sequence[tuple[float, float, float]],
-                 typecodes: Sequence[str], time_limits_s: Sequence[float], params: ExecutorParams, words: Words, *,
+    def __init__(self, inputs: FlightInputs, geometries: Sequence[AirportGeometry], typecodes: Sequence[str],
+                 time_limits_s: Sequence[float], params: ExecutorParams, words: Words, *,
                  interval_s: float, most_go_arounds: int, device: torch.device, join_ticks: Sequence[int] | None = None,
-                 takeovers: Sequence[Takeover | None] | None = None) -> None:
+                 takeovers: Sequence[Takeover | None] | None = None, variation: Variation | None = None,
+                 winds: FlightWinds | None = None) -> None:
         """``join_ticks``: each flight's join tick (module docstring), every flight's 0 when not given.
         ``takeovers``: each flight's `Takeover` (None: a flight not taken over, K = 0; every flight when not given). A
         flight taken over K rows after its first predicted step starts K steps after its join tick, with the takeover's
-        words in force (`Spoken`'s seed), grammar and go-arounds."""
+        words in force (`Spoken`'s seed), grammar and go-arounds. ``variation``: each flight's executor draw
+        (`executor.variation`; None: every flight the spec's values). ``winds``: each flight's wind and the UTC time of
+        its own cycle 0, its start (`executor.in_wind`), exactly under an air-referenced spec."""
         if most_go_arounds < 0:
             raise ValueError("the most go-arounds of a flight is negative")
         f64 = torch.float64
@@ -233,19 +234,22 @@ class Loop:
             raise ValueError(f"flight(s) {np.flatnonzero(go_arounds > most_go_arounds).tolist()} were taken over after "
                              f"more go-arounds than the most {most_go_arounds}")
         seed = np.full((len(taken), len(COLUMNS)), UNCHANGED, dtype=np.int64)
+        seed_positions = np.full((len(taken), len(COLUMNS)), np.nan)
         for f, t in enumerate(taken):
             if t is not None:
-                seed[f] = t.words
+                seed[f], seed_positions[f] = t.words, t.positions
         starts = self.join_ticks + self.given
         self.executor = Executor(
             inputs, Runways.of(self.geometries, words.spec, dtype=f64, device=device),
             AirportCharts.of(self.geometries, dtype=f64, device=device),
-            torch.tensor(list(approach_speeds), dtype=f64, device=device), params, words, step_s=interval_s,
+            params, words, step_s=interval_s,
             time_limit_s=torch.tensor(list(time_limits_s), dtype=f64, device=device),
             start_cycle=torch.as_tensor(starts * self.step_cycles, device=device),
-            reserve_s=GO_AROUND_EXTRA_S * most_go_arounds)
+            reserve_s=GO_AROUND_EXTRA_S * most_go_arounds, variation=variation, winds=winds)
+        #: each flight's wind (None under a ground-referenced spec): what the masks read the wind from (W6)
+        self.winds = winds
         self.spoken = Spoken(len(self.geometries), words, step_s=interval_s, device=device, start_step=starts,
-                             seed=seed)
+                             seed=Seed(seed, seed_positions))
         self.go_arounds = go_arounds
         #: each flight's words in force by the grammar (None before its first row; a takeover's)
         self.grammar: list[InForce | None] = [None if t is None else t.grammar for t in taken]
@@ -261,11 +265,11 @@ class Loop:
         """Every flight's state now (at the start of the next row) as `STATE_COLUMNS` rows, ``[B, 6]``."""
         return state_rows(self.executor.now())
 
-    def step(self, words_row: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Every flight's words of the next Δ row (``[B, 5]``) flown for Δ seconds: the states of the 2 s rows flown
-        (``[B, Δ / 2 s, 6]``, the last at the end of the row) and which flights are done. A row the grammar refuses
-        (`RowRefused`) or a go-around beyond the most given (`GoAroundBeyondMost`) refuses the step by name, before
-        anything changes (module docstring)."""
+    def step(self, words_row: np.ndarray, positions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Every flight's words of the next Δ row (``[B, 4]``) and their positions (``[B, 4]``, NaN where none is said;
+        `vocabulary.positions`) flown for Δ seconds: the states of the 2 s rows flown (``[B, Δ / 2 s, 6]``, the last at
+        the end of the row) and which flights are done. A row the grammar refuses (`RowRefused`) refuses the step by
+        name, before anything changes (module docstring)."""
         row = np.asarray(words_row, dtype=np.int64)
         executor = self.executor
         if row.shape != (len(self.geometries), len(COLUMNS)):
@@ -273,25 +277,21 @@ class Loop:
         started = self.started()                        # a flight that has not started is not heard
         flying = ~(executor.done | executor.halted).cpu().numpy() & started   # nor a done or halted flight's words
         go_around = (row[:, RUNWAY] == RUNWAY_GO_AROUND) & flying
-        beyond = np.flatnonzero(go_around & (self.go_arounds >= self.most_go_arounds))
-        if len(beyond):
-            raise GoAroundBeyondMost(f"flight(s) {beyond.tolist()} said a go-around beyond the most "
-                                     f"{self.most_go_arounds} at row {self.steps}")
         for f in np.flatnonzero(started):               # every started flight's row, a done or halted one's too
             try:
                 require_values(row[f], self.words, len(self.geometries[f].candidates))
             except ValueError as error:
                 raise RowRefused(f"flight {f} at row {self.steps}: {error}", "word outside its column") from None
-        height = executor.now().height_m.cpu().numpy()
         grammar = list(self.grammar)
+        positions = np.asarray(positions, dtype=np.float64)
         for f in np.flatnonzero(flying):
             geometry = self.geometries[f]
-            try:
-                grammar[f] = apply(grammar[f], row[f], float(height[f]) - geometry.elevation_m, self.words,
-                                   len(geometry.candidates))
+            try:                                        # rule 3 reads the altitude target said, no reach (module docstring)
+                grammar[f] = apply(grammar[f], row[f], self.words, len(geometry.candidates),
+                                   float(positions[f, ALTITUDE]))
             except Ungrammatical as error:
                 raise RowRefused(f"flight {f} at row {self.steps}: {error}", error.reason) from None
-        self.spoken.say(row)                              # validates the row before it changes anything
+        self.spoken.say(row, positions)                   # validates the row before it changes anything
         self.grammar = grammar
         self.go_arounds += go_around
         # each flight's own sentence time: its own step, from its start (a flight not started: 0, not read)
@@ -328,6 +328,7 @@ class Loop:
         out.join_ticks = self.join_ticks[index].copy()
         out.given = self.given[index].copy()
         out.grammar = [self.grammar[i] for i in index]          # InForce is frozen: shared, never changed in place
+        out.winds = None if self.winds is None else self.winds.take(index)
         out._outcomes = {}
         return out
 
@@ -352,14 +353,17 @@ class Loop:
         out.join_ticks = np.concatenate([loop.join_ticks[i] + shift for (loop, _, shift), i in zip(parts, index)])
         out.given = np.concatenate([loop.given[i] for (loop, _, _), i in zip(parts, index)])
         out.grammar = [loop.grammar[f] for (loop, _, _), i in zip(parts, index) for f in i]
+        out.winds = None if parts[0][0].winds is None else FlightWinds(
+            [loop.winds.fields[f] for (loop, _, _), i in zip(parts, index) for f in i],
+            np.concatenate([loop.winds.start_utc_s[i] for (loop, _, _), i in zip(parts, index)]))
         out.steps = steps.pop()
         out._outcomes = {}
         return out
 
-    def unspecified_speed(self, flight: int) -> UnspecifiedSpeed:
-        """Flight ``flight``'s speed under "unspecified" (`UnspecifiedSpeed`): its flown type's at the mass the executor
+    def approach_window(self, flight: int) -> ApproachWindow:
+        """Flight ``flight``'s approach-speed window (`ApproachWindow`): its flown type's at the mass the executor
         flies it at — its start state's, which does not change in flight."""
-        return UnspecifiedSpeed.of(self.typecodes[flight], float(self.executor.inputs.initial_state[flight, MASS]))
+        return ApproachWindow.of(self.typecodes[flight], float(self.executor.inputs.initial_state[flight, MASS]))
 
     def outcome(self, flight: int) -> Outcome:
         """Flight ``flight``'s outcome, read by the judge off what the executor recorded (`judge.outcome_of`); refused for a
@@ -368,7 +372,8 @@ class Loop:
             raise ValueError(f"flight {flight} is not done: it has no outcome yet")
         if flight not in self._outcomes:           # the flight's own record alone, never the batch's
             self._outcomes[flight] = outcome_of(self.executor.take([flight]).flown(), 0, self.geometries[flight],
-                                                self.words.spec, self.typecodes[flight])
+                                                self.words.spec, self.typecodes[flight],
+                                                flown_wind=FlownWind.of(self.winds, flight))
         return self._outcomes[flight]
 
 
@@ -433,17 +438,51 @@ class Start:
     flight's first start still reads its airport's arrival and tracks manifests (`rebuild_series`: about 1.7 s for 64
     flights of five airports on v12, against about 170 s for a speaking batch of 64 windows).
     Opened before a process forks, it serves the forked processes. `start_moved` and `start` open one and call it once:
-    the readable form, and the reference `moved` is checked against bit for bit."""
+    the readable form, and the reference `moved` is checked against bit for bit.
 
-    def __init__(self, instructions: Path, split: str, interval_s: float, executor: Path) -> None:
+    ``another_executor`` (a portability read, the user 2026-11-19: the labels of one executor flown by another): the
+    closed-loop sentences may have been flown by another executor spec than ``executor``, and `require_flown_by` is not
+    asked. A start reads only their rows and words, never their flown states. ``places``: None (the default), every
+    flight of the split; else the flights at these places alone (a reader of one window, `Start.signals`)."""
+
+    def __init__(self, instructions: Path, split: str, interval_s: float, executor: Path, *,
+                 another_executor: bool = False, places: Collection[int] | None = None) -> None:
         self.instructions, self.split, self.interval_s = instructions, split, interval_s
         self.params, _, self.words = replay.open_spec(executor, instructions)
-        require_flown_by(instructions, split, interval_s, self.params)
+        if not another_executor:
+            require_flown_by(instructions, split, interval_s, self.params)
         self.geometries = load_candidates(instructions)
-        self.signals = load_signals(instructions, split)
+        #: the artefact's wind fields (none under a ground-referenced spec)
+        self.winds = load_winds(instructions, self.words.spec)
+        #: each airport's field made calm, when a start asks for no wind (`flight_winds`), made once an airport
+        self._calm: dict[str, WindField] = {}
+        #: the split's signals by their place in it: every flight, or those at ``places`` alone (a held scene's,
+        #: `traffic_windows.scene.Held`; a flight elsewhere is not started)
+        self.signals: dict[int, FlightSignals] = (dict(enumerate(load_signals(instructions, split))) if places is None
+                                                  else load_signals_at(instructions, split, places))
         labelled = load_sentences(instructions, split, self.words.spec, ("signal_index", "offsets"))
         self.lengths = dict(zip(labelled["signal_index"].tolist(), np.diff(labelled["offsets"]).tolist()))
         self.series: dict[int, FlightSeries] = {}     # each flight's rebuilt series, by its place in the split
+
+    def flight_winds(self, flights: Sequence[FlightSignals], anchors: Sequence[int], *, calm: bool = False
+                     ) -> FlightWinds | None:
+        """The wind of ``flights`` (their stored signals) started at their 2 s rows ``anchors``: each its airport's
+        field and the UTC time of its start row, its own cycle 0 (`executor.in_wind`); None under a ground-referenced
+        artefact. ``calm``: each field made calm (`WindField.calm`: the Solve view's wind switch off, the executor and
+        the masks given no wind; False, the default: the field)."""
+        fields = [self.winds.of(f.airport) for f in flights]
+        if all(f is None for f in fields):
+            return None
+        if calm:
+            fields = [self._calm_field(field) for field in fields]
+        return FlightWinds(fields, np.array([parse_utc(f.entry_time_utc).timestamp() + float(f.time_s[a])
+                                             for f, a in zip(flights, anchors)]))
+
+    def _calm_field(self, field: WindField) -> WindField:
+        """``field`` made calm, once an airport."""
+        if field.airport not in self._calm:
+            self._calm[field.airport] = field.calm()
+        return self._calm[field.airport]
 
     def release(self) -> None:
         """Forget the series kept: a flight started after it is rebuilt again (the same series)."""
@@ -488,14 +527,17 @@ class Start:
         return [self.series[i] for i in order]
 
     def moved(self, sentences: Mapping[int, ClosedLoopSentence], moves: Mapping[int, Move], *, most_go_arounds: int,
-              device: torch.device, join_ticks: Mapping[int, int] | None = None, given: Mapping[int, int] | None = None
+              device: torch.device, join_ticks: Mapping[int, int] | None = None, given: Mapping[int, int] | None = None,
+              variation: VariationSetting | None = None, calm_wind: bool = False
               ) -> tuple[Loop, list[int], dict[int, np.ndarray]]:
         """`start_moved` of ``sentences`` and ``moves`` (keyed by their place in the split's signals) on what this start
         holds: the loop, the order, and each flight's moved observed rows before its start (its first predicted step,
         K Δ rows after it when taken over). ``join_ticks``: each flight's join tick by the same keys (module docstring),
         every flight's 0 when not given. ``given``: each flight's given rows K by the same keys (module
         docstring; a K of 0: not taken over), every flight's 0 when not given; a flight taken over is not moved
-        (refused by name: its given rows are its closed-loop sentence's)."""
+        (refused by name: its given rows are its closed-loop sentence's). ``variation``: the campaign's executor
+        variation (each flight drawn by its dataset id under the setting's seed and floor; None: the spec's values).
+        ``calm_wind``: the flights flown with no wind (`flight_winds`; False, the default: in the artefact's field)."""
         if set(moves) != set(sentences):
             raise ValueError(f"a move for each flight: moves for {sorted(moves)[:5]}, "
                              f"sentences of {sorted(sentences)[:5]}")
@@ -506,6 +548,8 @@ class Start:
             raise ValueError(f"given rows for each flight: given rows for {sorted(given)[:5]}, "
                              f"sentences of {sorted(sentences)[:5]}")
         params, words, interval_s = self.params, self.words, self.interval_s
+        if variation is not None:
+            params = variation.params(params)
         first = start_row(interval_s)
         every = interval_rows(interval_s, words.spec.step_s)
         order = sorted(sentences)
@@ -533,12 +577,13 @@ class Start:
                     for i, flight, airport in zip(order, moved, airports)}
         loop = Loop(flight_inputs(series, moved, anchors, airports, params.start_rule, device=device,
                                   airframe=params.airframe), airports,
-                    [replay.flight_approach_speeds(s) for s in series],
                     [replay.flown_typecode(s) for s in series],
                     [self.time_limit_s(i, sentences[i], k[i]) for i in order],
                     params, words, interval_s=interval_s, most_go_arounds=most_go_arounds, device=device,
                     join_ticks=None if join_ticks is None else [join_ticks[i] for i in order],
-                    takeovers=None if given is None else takeovers)
+                    takeovers=None if given is None else takeovers,
+                    winds=self.flight_winds(flights, anchors, calm=calm_wind),
+                    variation=None if variation is None else variation.of_keys([f.dataset_id for f in flights]))
         return loop, order, observed
 
 
@@ -554,12 +599,13 @@ def start(instructions: Path, split: str, interval_s: float, sentences: Mapping[
 
 
 def start_moved(instructions: Path, split: str, interval_s: float, sentences: Mapping[int, ClosedLoopSentence],
-                executor: Path, moves: Mapping[int, Move], *, most_go_arounds: int, device: torch.device
-                ) -> tuple[Loop, list[int], dict[int, np.ndarray]]:
+                executor: Path, moves: Mapping[int, Move], *, most_go_arounds: int, device: torch.device,
+                variation: VariationSetting | None = None) -> tuple[Loop, list[int], dict[int, np.ndarray]]:
     """`start` with each flight's start moved: ``moves`` its `Move` by the same keys as ``sentences``. Each
     flight is checked against its stored signals before it is moved (`require_startable`); its observed rows to the
     first predicted step are moved (`moved_signals`), and the start rule gives its state from them; its time limit is its
     own. Returns the loop, the order, and each flight's moved observed rows before its first predicted step
-    (`STATE_COLUMNS`, as a closed-loop sentence stores them: a speaker reads them). `NO_MOVE` is `start` bit for bit."""
+    (`STATE_COLUMNS`, as a closed-loop sentence stores them: a speaker reads them). `NO_MOVE` is `start` bit for bit.
+    ``variation``: a campaign's executor variation (`Start.moved`; None: the spec's values)."""
     return Start(instructions, split, interval_s, executor).moved(sentences, moves, most_go_arounds=most_go_arounds,
-                                                                  device=device)
+                                                                  device=device, variation=variation)

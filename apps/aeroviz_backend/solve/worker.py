@@ -3,7 +3,7 @@ answer a line on stdout.
 
 The first line it writes is ``{"ready": true, ...}`` once the line is open, or ``{"ready": false, "error": ...}``.
 A request is ``{"op": "scenes", "airport", "spanS"}``, ``{"op": "scene", "anchor", "spanS"}``, ``{"op": "solve",
-"mode", "anchor", "spanS", "model", "controlled", "edits", "seed"}`` or ``{"op": "optimizerScene", "mode", "anchor",
+"mode", "anchor", "spanS", "model", "controlled", "edits", "seed", "windOn"}`` or ``{"op": "optimizerScene", "mode", "anchor",
 "spanS", "controlled", "edits"}`` (the edited scene as the optimizer flies it, `engine.Line.optimizer_scene`). An answer is ``{"ok": true, "answer": ...}``, or
 ``{"ok": false, "refused": bool, "error": ...}`` (refused: a request the engine refuses by name, a 400).
 
@@ -64,6 +64,11 @@ def answer_of(line: Any, request: dict[str, Any], starts: dict[tuple[str, float]
         raw_edits = field(request, "edits", dict)
         if op == "solve":
             model, seed = field(request, "model", str), field(request, "seed", int)
+            if "windOn" not in request:
+                raise engine.SolveRefused("the request has no field 'windOn'")
+            wind_on = request["windOn"]
+            if not isinstance(wind_on, bool):                  # the page's wind switch
+                raise engine.SolveRefused(f"the request's 'windOn' is a {type(wind_on).__name__}, not true or false")
         key = (anchor, span)
         if key not in starts:
             keep(starts, key, line.scene(anchor, span))
@@ -78,7 +83,7 @@ def answer_of(line: Any, request: dict[str, Any], starts: dict[tuple[str, float]
             edits[flight] = engine.edit_of(edit_fields(raw), by_key[flight]["start"], geometry, candidates)
         if op == "optimizerScene":
             return line.optimizer_scene(mode, anchor, span, edits, controlled=controlled)
-        return line.solve(mode, anchor, span, model, edits, controlled=controlled, seed=seed)
+        return line.solve(mode, anchor, span, model, edits, controlled=controlled, seed=seed, wind_on=wind_on)
     raise engine.SolveRefused(f"no operation {op!r}")
 
 

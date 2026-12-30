@@ -9,6 +9,7 @@ import stat
 
 import pytest
 
+from traffic_scene.judge_rules import IFR_ARRIVALS
 from ts_transformer.campaign.ceiling import CEILING_SCHEMA
 from ts_transformer.experiments.window_list import DIAGNOSE_SCHEMA
 from ts_transformer.campaign.window_loop import LOST_SEPARATION
@@ -211,7 +212,7 @@ def test_a_window_s_identity_in_each_stage_is_what_its_record_carries():
                    e_m=np.linspace(-9000.0, 0.0, rows), n_m=np.zeros(rows),
                    height_m=np.full(rows, 500.0), go_around=np.zeros(rows, dtype=bool),
                    runway_said=np.zeros(rows, dtype=np.int64))
-    window = Window(REAL, own, 0, Scene(parallel_airport(), "select", (own,), 4.0))
+    window = Window(REAL, own, 0, Scene(parallel_airport(), "select", (own,), 4.0, IFR_ARRIVALS))
     assert identity_of("C", window) == {"flight": "KXXX:own", "row0_s": 1000.0, "kind": REAL}
     assert identity_of("C", window) == {k: window_record(window)[k] for k in ("flight", "row0_s", "kind")}
     wide = replace(window, span_s=600.0)

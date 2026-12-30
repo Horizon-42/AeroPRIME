@@ -27,7 +27,7 @@ import numpy as np
 
 from aeroviz_backend import paths  # noqa: F401  (puts the lanes on sys.path)
 from data_roots import DYNAMICS_COMPARISON_HISTORY
-from dynamics_comparison import ERROR_FIELDS, LAG_COMPARED_KEYS
+from optimization.dynamics_comparison import ERROR_FIELDS, LAG_COMPARED_KEYS
 
 #: The lag plant's runs, one JSON file a run (git-ignored, outside the tracked code).
 HISTORY_DIR = DYNAMICS_COMPARISON_HISTORY / "lag_openap"

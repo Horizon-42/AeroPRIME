@@ -1,6 +1,6 @@
 /**
  * The Fly view's live flight and aircraft catalog (`apps/aeroviz_backend/simulation_backend.py`, `fly_aircraft.py`): the
- * plant the Solve optimizer flies (three first-order actuators behind the point mass) on the type's openap airframe at
+ * two-tier executor's C++ plant (three first-order actuators behind the point mass) on the type's openap airframe at
  * its landing mass. The pilot sets three commands; the backend flies them under the optimizer's and the executor's
  * limits and answers with the actuators as they are.
  */
@@ -73,6 +73,29 @@ export interface PilotResetState {
   aircraftType: PilotAircraftType;
 }
 
+/** The wind a flight is in (backend `simulation_backend.read_wind`): none; one wind everywhere (FROM a compass
+ * direction); the airport's recorded wind from a UTC start time on. */
+export type PilotWindSetting =
+  | { kind: "none" }
+  | { kind: "uniform"; fromDeg: number; speedMps: number }
+  | { kind: "field"; airport: string; startUtcS: number };
+
+/** The wind where the aircraft is (backend `format_wind`) and its ground velocity. */
+export interface PilotWindReadout {
+  kind: PilotWindSetting["kind"];
+  eastMps: number;
+  northMps: number;
+  fromDeg: number;
+  speedMps: number;
+  /** On the heading: positive against the nose. */
+  headwindMps: number;
+  /** On the heading: positive when the wind comes from the left. */
+  crosswindMps: number;
+  groundSpeedMps: number;
+  /** Compass track over the ground, deg. */
+  trackDeg: number;
+}
+
 export interface PilotSnapshot {
   ok: true;
   elapsedS: number;
@@ -91,6 +114,10 @@ export interface PilotSnapshot {
     /** The load factor the lift holds (below the actual one once the wing stalls). */
     actualLoadFactor: number;
   };
+  /** The flight's UTC time (s) when it flies the recorded wind; null otherwise. */
+  utcS: number | null;
+  /** The wind where the aircraft is; null in a dynamics-comparison playback (it flies without wind). */
+  wind: PilotWindReadout | null;
 }
 
 interface PilotErrorResponse {
@@ -122,8 +149,9 @@ export const AEROVIZ_BACKEND_URL =
 export async function resetPilotSimulation(
   state: PilotResetState,
   command: PilotCommand,
+  wind: PilotWindSetting,
 ): Promise<PilotSnapshot> {
-  return postPilot("/simulation/reset", { state, command });
+  return postPilot("/simulation/reset", { state, command, wind });
 }
 
 export async function stepPilotSimulation(
@@ -204,6 +232,28 @@ function parsePilotSnapshot(value: unknown): PilotSnapshot {
       dragCoefficient: readNumber(aero, "dragCoefficient"),
       actualLoadFactor: readNumber(aero, "actualLoadFactor"),
     },
+    utcS: value.utcS === null ? null : readNumber(value, "utcS"),
+    wind: parseWindReadout(readRecord(value, "wind")),
+  };
+}
+
+const WIND_KINDS: readonly PilotWindSetting["kind"][] = ["none", "uniform", "field"];
+
+function parseWindReadout(value: Record<string, unknown>): PilotWindReadout {
+  const kind = value.kind;
+  if (!WIND_KINDS.includes(kind as PilotWindSetting["kind"])) {
+    throw new Error(`AeroViz backend response has invalid wind kind ${String(kind)}`);
+  }
+  return {
+    kind: kind as PilotWindSetting["kind"],
+    eastMps: readNumber(value, "eastMps"),
+    northMps: readNumber(value, "northMps"),
+    fromDeg: readNumber(value, "fromDeg"),
+    speedMps: readNumber(value, "speedMps"),
+    headwindMps: readNumber(value, "headwindMps"),
+    crosswindMps: readNumber(value, "crosswindMps"),
+    groundSpeedMps: readNumber(value, "groundSpeedMps"),
+    trackDeg: readNumber(value, "trackDeg"),
   };
 }
 

@@ -471,7 +471,7 @@ def short_line_threshold_height_m(
 
     Near the ground the ADS-B geometric altitude often stops updating: in half to 70 % of the brackets the sample past
     the threshold repeats the height of the sample before it, on a 7.62 m lattice, so the two-sample interpolation
-    reads the crossing high (the open items, 2026-11-14). This estimator fits one line (the same robust fit as the
+    reads the crossing high (notes/open-items.md, 2026-11-14). This estimator fits one line (the same robust fit as the
     established segment, `fit_projected_segment`) over the samples in ``BRACKET_HEIGHT_WINDOW_M`` up to the bracket's
     before sample and reads it at the threshold plane: level and slope both come from those samples, so no single
     stale or quantised altitude decides the height. The bracket's time, lateral offset and speed stay interpolated; only

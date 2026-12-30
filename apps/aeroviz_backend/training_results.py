@@ -255,7 +255,7 @@ class TrainingResults:
         """Stage D's rounds (frontend §5.6): what each spoke (its windows, the commanded aircraft's reward sum and
         outcomes) and its readout by airport — the airport's ``all`` span and ``all`` kind: its windows and commanded
         aircraft, their reward sum, outcomes, go-arounds and silent ones, and the windows with a loss of each pair
-        (`multi.separation.PAIRS`, once a pair a window). The start's readout is never answered, only why
+        (`traffic_windows.answering.PAIRS`, once a pair a window). The start's readout is never answered, only why
         (`multi_start_why`)."""
         record = self.read(f"{campaign}/campaign.json")
         out = []

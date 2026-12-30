@@ -33,14 +33,15 @@ if __package__ is None or __package__ == "":  # pragma: no cover - direct execut
 
     import_roots.install()
 
+from data_roots import DATA, RUNWAY_THRESHOLDS_CONFIG
 from trajectory_data_process.harvest.approach_minima import (
     PublishedMinima,
     RUNWAY_THRESHOLDS_SCHEMA,
     VERTICALLY_GUIDED,
     no_vertical_minima,
 )
-DEFAULT_CHART_ROOT = Path(__file__).resolve().parents[2] / "data" / "RNAV_CHARTS"
-DEFAULT_CONFIG = Path(__file__).resolve().parent / "config" / "runway_thresholds.json"
+DEFAULT_CHART_ROOT = DATA / "RNAV_CHARTS"
+DEFAULT_CONFIG = RUNWAY_THRESHOLDS_CONFIG
 
 # A plate's title names its own service and runway: "RNAV (GPS) Y RWY 30L". The
 # designator letter only separates two procedures to the same runway; it is not part of

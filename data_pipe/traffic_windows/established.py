@@ -40,8 +40,9 @@ def established(aircraft: AircraftAt, geometry: AirportGeometry, finals: Sequenc
         raise ValueError(f"{geometry.code}: one final for each candidate, in their order")
     moving = motion(aircraft.at, aircraft.before, aircraft.known, step_s)
     out = np.zeros(len(aircraft), dtype=bool)
-    for k in np.flatnonzero((aircraft.runway_index >= 0) & ~aircraft.go_around & moving.known):
-        runway = int(aircraft.runway_index[k])
-        out[k] = bool(established_at(finals[runway], geometry.candidates[runway], aircraft.at[k, 0], aircraft.at[k, 1],
-                                     moving.track_deg[k]))
+    judged = (aircraft.runway_index >= 0) & ~aircraft.go_around & moving.known
+    for runway in np.unique(aircraft.runway_index[judged]).tolist():     # the aircraft of one runway at once
+        k = np.flatnonzero(judged & (aircraft.runway_index == runway))
+        out[k] = established_at(finals[runway], geometry.candidates[runway], aircraft.at[k, 0], aircraft.at[k, 1],
+                                moving.track_deg[k])
     return out

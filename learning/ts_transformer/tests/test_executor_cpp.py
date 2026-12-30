@@ -33,43 +33,63 @@ def test_the_module_names_the_record_flags_in_the_python_order():
 
 def _config():
     return cpp.Config(cycle_s=1.0, bank_rate_deg_s=3.0, time_constants_s=(2.0, 1.0, 1.0), bank_error_gain=0.0,
-                      heading_lead_s=4.0, angle_lead_s=4.0, speed_lead_s=8.0, climb_angle_centre_deg=3.0,
-                      lined_up_deg=30.0, angle_climb=5, n_descent=4)
+                      bank_max_deg=45.0, normal_accel_max_mps2=0.0, speed_floor_stall_ratio=1.0,
+                      turn_rate_max_deg_s=0.0, longitudinal_accel_max_mps2=0.0, thrust_up_time_constant_s=2.0,
+                      go_around_bank_max_deg=0.0, capture_accel_mps2=0.49, step_s=8.0, descent_angle_max_deg=7.0,
+                      climb_angle_max_deg=7.0,
+                      lined_up_deg=30.0, air_frame=False)
 
 
-def _words(b, issued_columns=5, runway=None):
-    return cpp.WordsBatch(runway=np.zeros(b, np.int64) if runway is None else runway, go_around=np.zeros(b, bool), heading_rel_deg=np.zeros(b),
-                          level_m=np.zeros(b), no_level_off=np.zeros(b, bool), angle_class=np.zeros(b, np.int64),
-                          angle_deg=np.zeros(b), speed_mps=np.zeros(b), unspecified=np.ones(b, bool),
-                          issued_step=np.zeros((b, issued_columns), np.int64))
+_CONFIG_FIELDS = ("cycle_s", "bank_rate_deg_s", "time_constants_s", "bank_error_gain", "bank_max_deg",
+                  "normal_accel_max_mps2", "speed_floor_stall_ratio", "turn_rate_max_deg_s",
+                  "longitudinal_accel_max_mps2", "thrust_up_time_constant_s", "go_around_bank_max_deg",
+                  "capture_accel_mps2", "step_s",
+                  "descent_angle_max_deg", "climb_angle_max_deg", "lined_up_deg", "air_frame")
+
+
+def _words(b, issued_columns=4, runway=None):
+    return cpp.WordsBatch(runway=np.zeros(b, np.int64) if runway is None else runway, go_around=np.zeros(b, bool),
+                          heading_rel_deg=np.zeros(b), angle_deg=np.zeros(b), level_m=np.full(b, np.nan),
+                          speed_mps=np.zeros(b), issued_step=np.zeros((b, issued_columns), np.int64))
+
+
+#: a ground that holds no terrain (`terrain_contact` never ends a flight on it)
+GROUND = cpp.Ground(np.full((1, 1), -math.inf), 0.0, 0.0, 250.0)
 
 
 def _batch_inputs(b):
     return dict(initial_state=np.zeros((b, 7)), aero_params=np.zeros((b, 6)), frame_params=np.zeros((b, 4)),
                 max_thrust_n=np.ones(b), bypass_ratio=np.full(b, math.nan), charts=np.zeros((b, 4)),
-                runways=np.full((b, 3, 6), np.nan), approach_speeds=np.zeros((b, 3)), time_limit_s=np.full(b, 100.0),
-                start_cycle=np.zeros(b, np.int64), reserve_s=0.0)
+                runways=np.full((b, 3, 7), np.nan), time_limit_s=np.full(b, 100.0),
+                start_cycle=np.zeros(b, np.int64), start_utc_s=np.zeros(b), winds=[],
+                grounds=[GROUND] * b, reserve_s=0.0)
 
 
 def test_the_module_refuses_a_wrong_shape_or_start_by_name():
     assert len(_words(3)) == 3
     with pytest.raises(ValueError, match="issued_step must have the shape"):
-        _words(3, issued_columns=4)
+        _words(3, issued_columns=5)
     with pytest.raises(ValueError, match="charts must have the shape"):
-        cpp.Batch(_config(), **{**_batch_inputs(2), "charts": np.zeros((2, 3))})
+        cpp.Batch([_config()] * 2, **{**_batch_inputs(2), "charts": np.zeros((2, 3))})
     with pytest.raises(ValueError, match="threads must be 1 or more"):
-        cpp.Batch(_config(), **_batch_inputs(2), threads=0)
+        cpp.Batch([_config()] * 2, **_batch_inputs(2), threads=0)
     with pytest.raises(ValueError, match="start cycle is negative"):
-        cpp.Batch(_config(), **{**_batch_inputs(2), "start_cycle": np.array([0, -1])})
+        cpp.Batch([_config()] * 2, **{**_batch_inputs(2), "start_cycle": np.array([0, -1])})
     with pytest.raises(ValueError, match="one or more candidate runways, got none"):
-        cpp.Batch(_config(), **{**_batch_inputs(2), "runways": np.zeros((2, 0, 6))})
+        cpp.Batch([_config()] * 2, **{**_batch_inputs(2), "runways": np.zeros((2, 0, 7))})
+    with pytest.raises(ValueError, match="one config per flight: 1 configs for 2 flights"):
+        cpp.Batch([_config()], **_batch_inputs(2))
+    other = _config()
+    other_period = cpp.Config(**{**{name: getattr(other, name) for name in _CONFIG_FIELDS}, "cycle_s": 0.5})
+    with pytest.raises(ValueError, match="the flights' cycle periods differ"):
+        cpp.Batch([other, other_period], **_batch_inputs(2))
 
 
 def test_a_runway_word_outside_the_flight_s_table_is_refused_before_anything_changes():
     """`std::vector` does not check an index, so the core refuses a runway word that is not a row of the flight's table
     by name (`require_runway`): in a batch before any flight flies (flight 0's word is good, flight 1's is not, and
     flight 0 has not moved), and in a single flight before its first cycle."""
-    batch = cpp.Batch(_config(), **{**_batch_inputs(2), "runways": np.zeros((2, 3, 6))})
+    batch = cpp.Batch([_config()] * 2, **{**_batch_inputs(2), "runways": np.zeros((2, 3, 7))})
     before = batch.states()
     for runway in (3, -1, 1_000_000):
         words = _words(2, runway=np.array([0, runway]))
@@ -80,13 +100,33 @@ def test_a_runway_word_outside_the_flight_s_table_is_refused_before_anything_cha
             batch.cycle(words, np.zeros(2))
         assert batch.count == 0 and not batch.done().any()
         assert np.array_equal(batch.states(), before, equal_nan=True)
-    one = {k: v[0] for k, v in _batch_inputs(1).items() if k not in ("start_cycle", "reserve_s", "charts", "runways")}
-    single = cpp.Single(_config(), **one, chart=np.zeros(4), runways=np.zeros((3, 6)), reserve_s=0.0)
+    one = {k: v[0] for k, v in _batch_inputs(1).items()
+           if k not in ("start_cycle", "reserve_s", "charts", "runways", "winds", "grounds")}
+    single = cpp.Single(_config(), **one, chart=np.zeros(4), runways=np.zeros((3, 7)), reserve_s=0.0, wind=None,
+                        ground=GROUND)
     with pytest.raises(ValueError, match="the runway word 3 is not one of the flight's 3 candidate runways"):
-        single.cycle(cpp.WordsNow(runway=3, go_around=False, heading_rel_deg=0.0, level_m=0.0, no_level_off=False,
-                                  angle_class=0, angle_deg=0.0, speed_mps=0.0, unspecified=True,
-                                  issued_step=(0, 0, 0, 0, 0)), 0.0)
+        single.cycle(cpp.WordsNow(runway=3, go_around=False, heading_rel_deg=0.0, angle_deg=0.0, level_m=math.nan,
+                                  speed_mps=0.0, issued_step=(0, 0, 0, 0)), 0.0)
     assert single.count == 0
+
+
+def test_an_altitude_word_is_an_angle_or_a_level_and_a_flight_flown_has_one():
+    """`WordsNow`: ``angle_deg`` (an angle class) and ``level_m`` (a level class) both numbers is refused by name, one
+    flight's and a batch's alike; both NaN is a flight with no altitude word yet, refused only when it is flown."""
+    with pytest.raises(ValueError, match="an angle or a level, not both"):
+        cpp.WordsNow(runway=0, go_around=False, heading_rel_deg=0.0, angle_deg=3.0, level_m=500.0, speed_mps=70.0,
+                     issued_step=(0, 0, 0, 0))
+    with pytest.raises(ValueError, match="an angle or a level, not both"):
+        cpp.WordsBatch(runway=np.zeros(1, np.int64), go_around=np.zeros(1, bool), heading_rel_deg=np.zeros(1),
+                       angle_deg=np.array([3.0]), level_m=np.array([500.0]), speed_mps=np.zeros(1),
+                       issued_step=np.zeros((1, 4), np.int64))
+    one = {k: v[0] for k, v in _batch_inputs(1).items()
+           if k not in ("start_cycle", "reserve_s", "charts", "runways", "winds", "grounds")}
+    single = cpp.Single(_config(), **one, chart=np.zeros(4), runways=np.zeros((3, 7)), reserve_s=0.0, wind=None,
+                        ground=GROUND)
+    with pytest.raises(ValueError, match="no altitude word in force"):
+        single.cycle(cpp.WordsNow(runway=0, go_around=False, heading_rel_deg=0.0, angle_deg=math.nan,
+                                  level_m=math.nan, speed_mps=70.0, issued_step=(0, 0, 0, 0)), 0.0)
 
 
 def test_the_openap_thrust_ceiling_is_the_python_formula():
@@ -124,34 +164,30 @@ def test_the_states_are_read_in_the_airport_frame_as_the_words_read_them():
     assert turned == pytest.approx(0.0, abs=1e-9)
 
 
-def test_the_speed_masks_unspecified_is_the_middle_of_the_speed_gate_as_the_law_flies_it():
-    """D307: `executor.speed.unspecified_ias_mps` is the middle of the speed window at the threshold (the lower flap
-    speed and the upper one plus 20 kt, both scaled by √(m / MALW)); `unspecified_tas_mps` flies it at the ISA density
-    of the height; a type that publishes no approach speed has none."""
+def test_an_aircrafts_approach_window_is_the_speed_gate_at_its_mass_or_at_the_maximum_landing_weight():
+    """`executor.speed.ApproachWindow`, the one name the speed masks read: the evaluation's speed window at the
+    threshold at a load factor of 1 (the lower flap speed and the upper one plus 20 kt, both scaled by √(m / MALW));
+    without a mass (an aircraft the executor does not fly), at the type's maximum landing weight; none (NaN) without a
+    type or a published approach speed; flown as the true airspeed at the ISA density of a height (`tas_mps`)."""
     from aerodynamic_model.torch_dynamics import ISA_RHO0_KG_M3
-    from executor.speed import approach_speeds, unspecified_ias_mps, unspecified_tas_mps
+    from aircraft.reference_speeds import reference_speed
+    from executor.speed import ApproachWindow, tas_mps
     from geokit import KT_MS
 
-    low, high, malw = approach_speeds("B738")
-    assert unspecified_ias_mps("B738", malw) == pytest.approx((low + high + 20.0 * KT_MS) / 2.0)
-    scale = math.sqrt(0.81)
-    assert unspecified_ias_mps("B738", 0.81 * malw) == pytest.approx((low + high) * scale / 2.0 + 10.0 * KT_MS)
-    assert math.isnan(unspecified_ias_mps("ZZZZ", 60_000.0))
-    assert unspecified_tas_mps(70.0, 0.0) == pytest.approx(70.0)
-    assert unspecified_tas_mps(70.0, 1_000.0) == pytest.approx(
-        70.0 * math.sqrt(ISA_RHO0_KG_M3 / float(cpp.detail.isa_density(1_000.0))))
-    assert 70.0 * 1.04 < unspecified_tas_mps(70.0, 1_000.0) < 70.0 * 1.06          # ISA: about 5 % at 1,000 m
-
-
-def test_an_aircrafts_unspecified_speed_is_its_types_at_its_mass_or_at_the_maximum_landing_weight():
-    """`executor.speed.UnspecifiedSpeed`, the one name the speed mask reads (executor §7, D307): at a mass given, the
-    law's "unspecified" at that mass; without one (an aircraft the executor does not fly), at the type's maximum
-    landing weight; none (NaN) without a type or a published approach speed; flown as the true airspeed at a height."""
-    from executor.speed import UnspecifiedSpeed, approach_speeds, unspecified_ias_mps, unspecified_tas_mps
-
-    malw = approach_speeds("B738")[2]
-    assert UnspecifiedSpeed.of("B738", 0.81 * malw).ias_mps == unspecified_ias_mps("B738", 0.81 * malw)
-    assert UnspecifiedSpeed.of("B738").ias_mps == unspecified_ias_mps("B738", malw)
-    assert UnspecifiedSpeed.of("B738").tas_mps(900.0) == unspecified_tas_mps(unspecified_ias_mps("B738", malw), 900.0)
-    for none in (UnspecifiedSpeed.of(None), UnspecifiedSpeed.of("ZZZZ"), UnspecifiedSpeed.of("ZZZZ", 60_000.0)):
-        assert math.isnan(none.ias_mps) and math.isnan(none.tas_mps(500.0))
+    reference = reference_speed("B738")
+    low, high, malw = (reference.approach_speed_min_kt * KT_MS, reference.approach_speed_max_kt * KT_MS,
+                       reference.malw_kg)
+    at_malw = ApproachWindow.of("B738")
+    assert (at_malw.floor_ias_mps, at_malw.ceiling_ias_mps) == pytest.approx((low, high + 20.0 * KT_MS))
+    assert at_malw == ApproachWindow.of("B738", malw)
+    lighter = ApproachWindow.of("B738", 0.81 * malw)
+    assert (lighter.floor_ias_mps, lighter.ceiling_ias_mps) == pytest.approx((0.9 * low, 0.9 * high + 20.0 * KT_MS))
+    assert lighter.middle_ias_mps == pytest.approx((0.9 * (low + high) + 20.0 * KT_MS) / 2.0)
+    assert lighter.ceiling_tas_mps(900.0) == tas_mps(lighter.ceiling_ias_mps, 900.0)
+    assert lighter.edges_mps(900.0, air=True) == (lighter.floor_ias_mps, lighter.ceiling_ias_mps)
+    assert lighter.edges_mps(900.0, air=False) == (lighter.floor_tas_mps(900.0), lighter.ceiling_tas_mps(900.0))
+    assert tas_mps(70.0, 0.0) == pytest.approx(70.0)
+    assert tas_mps(70.0, 1_000.0) == pytest.approx(70.0 * math.sqrt(ISA_RHO0_KG_M3 / float(cpp.detail.isa_density(1_000.0))))
+    assert 70.0 * 1.04 < tas_mps(70.0, 1_000.0) < 70.0 * 1.06          # ISA: about 5 % at 1,000 m
+    for none in (ApproachWindow.of(None), ApproachWindow.of("ZZZZ"), ApproachWindow.of("ZZZZ", 60_000.0)):
+        assert math.isnan(none.floor_ias_mps) and math.isnan(none.ceiling_tas_mps(500.0))

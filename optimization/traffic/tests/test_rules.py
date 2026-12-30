@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from geokit import FT_M, NM_M, METRES_PER_DEG_LAT
 
-from traffic import rules
+from optimization.traffic import rules
 
 TRAFFIC_DIR = Path(__file__).resolve().parents[1]
 # Two parallel runways 3,000 ft (914 m) apart, course 090: dependent parallels (5-9-6 a2, 1.0 NM diagonal).
@@ -22,6 +22,7 @@ TARGETS = {
     "09R": {"lat": 35.0 - 457.2 / METRES_PER_DEG_LAT, "lon": -78.0, "course_deg": 90.0},
 }
 SEPARATION = rules.separation(TARGETS, 70.0)
+ARRIVALS = rules.judge_contract("ifr-arrivals")
 
 
 def _scene(n, e, h, runway, established, category, *, along=None, right=None, off=None):
@@ -39,30 +40,30 @@ def test_in_trail_on_one_final_is_the_radar_or_the_wake_minimum_and_the_follower
     # both established on 09L, 2.5 NM apart: under the 3 NM radar minimum; the one behind answers
     e = [-5000.0, -5000.0 - 2.5 * NM_M]
     found = rules.step_losses(_scene([0, 0], e, [500, 600], ["09L", "09L"], [True, True], ["F", "F"]),
-                              [], SEPARATION)
+                              [], SEPARATION, ARRIVALS)
     assert [(f.kind, f.responsible) for f in found] == [(rules.IN_TRAIL, (1,))]
     assert found[0].required_m == pytest.approx(3.0 * NM_M)
     # a heavy (B) ahead of a light (F): the directly-behind wake minimum, 5 NM (TBL 5-5-1)
     found = rules.step_losses(_scene([0, 0], [-5000.0, -5000.0 - 4.0 * NM_M], [500, 600], ["09L", "09L"],
-                               [True, True], ["B", "F"]), [], SEPARATION)
+                               [True, True], ["B", "F"]), [], SEPARATION, ARRIVALS)
     assert found[0].required_m == pytest.approx(5.0 * NM_M)
 
 
 def test_not_established_needs_the_radar_minimum_or_1000_ft():
     scene = _scene([0, 0], [-20000.0, -20000.0 - 2.0 * NM_M], [1500, 1500 + 800 * FT_M], ["09L", "09L"],
                    [False, False], ["F", "F"])
-    found = rules.step_losses(scene, [], SEPARATION)
+    found = rules.step_losses(scene, [], SEPARATION, ARRIVALS)
     assert [(f.kind, f.responsible) for f in found] == [(rules.RADAR_OR_VERTICAL, (0, 1))]
     apart = _scene([0, 0], [-20000.0, -20000.0 - 2.0 * NM_M], [1500, 1500 + 1100 * FT_M], ["09L", "09L"],
                    [False, False], ["F", "F"])
-    assert rules.step_losses(apart, [], SEPARATION) == []
+    assert rules.step_losses(apart, [], SEPARATION, ARRIVALS) == []
 
 
 def test_dependent_parallels_keep_the_diagonal():
     # both established, on their own finals, 0.5 NM along-track apart, same height (no visual approach, 2026-11-01)
     scene = _scene([457.2, -457.2], [-6000.0, -6000.0 - 0.5 * NM_M], [600, 600], ["09L", "09R"],
                    [True, True], ["F", "F"], right=[0.0, 0.0])
-    found = rules.step_losses(scene, [], SEPARATION)
+    found = rules.step_losses(scene, [], SEPARATION, ARRIVALS)
     assert [f.kind for f in found] == [rules.DIAGONAL]
     assert found[0].required_m == pytest.approx(1.0 * NM_M)
 
@@ -73,14 +74,14 @@ def test_crossing_finals_both_established_are_judged():
     crossing = rules.separation(targets, 70.0)
     scene = _scene([0, -3500], [-3000.0, -1200.0], [400, 420], ["09", "36"], [True, True], ["F", "F"],
                    along=[0.0, 0.0])
-    assert [f.kind for f in rules.step_losses(scene, [], crossing)] == [rules.RADAR_OR_VERTICAL]
+    assert [f.kind for f in rules.step_losses(scene, [], crossing, ARRIVALS)] == [rules.RADAR_OR_VERTICAL]
 
 
 def test_the_wake_at_the_threshold_behind_a_leader_over_it():
     # a B over the 09L threshold, an F established 4 NM behind: TBL 5-5-2 asks 5 NM
     scene = _scene([0, 0], [0.0, -4.0 * NM_M], [120, 500], ["09L", "09L"], [True, True], ["B", "F"],
                    along=[SEPARATION.along_nm["09L"] * NM_M, SEPARATION.along_nm["09L"] * NM_M - 4.0 * NM_M])
-    found = [f for f in rules.step_losses(scene, [0], SEPARATION) if f.kind == rules.AT_THRESHOLD]
+    found = [f for f in rules.step_losses(scene, [0], SEPARATION, ARRIVALS) if f.kind == rules.AT_THRESHOLD]
     assert len(found) == 1 and found[0].responsible == (1,)
     assert found[0].required_m == pytest.approx(5.0 * NM_M)
 

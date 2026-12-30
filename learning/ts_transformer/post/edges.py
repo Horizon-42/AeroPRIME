@@ -1,8 +1,10 @@
 """The tokens of Traffic Attention (the traffic module): for each other aircraft of a traffic window at one step, what
-it is to the commanded aircraft (the edge features) and its own motion, from its recorded state only.
+it is to the commanded aircraft (the edge features) and its own motion, from its recorded state and the separation
+judge's answer on the pair at that step.
 
 **When.** At each step of the window, one instant for every aircraft: the commanded aircraft's row and each other
-aircraft's row at that time. Nothing is carried from step to step, and no value of a later row is read.
+aircraft's row at that time. Nothing is carried from step to step, and no value of a later row is read (the release of
+a departure, 5-8-4, reads where the commanded aircraft WAS at the departure's roll start).
 
 **Motion** is each aircraft's displacement in the 2 s before the row (`traffic_windows.motion.motion`: the prior's own motion
 inputs). An aircraft's row 0 has no row before it: its motion is unknown, the pair's ``motion_unknown`` is 1 and every
@@ -10,60 +12,69 @@ feature that reads a motion is 0; a commanded aircraft whose motion is unknown o
 and the direction 0).
 
 **Runways.** An aircraft's runway R is used only where it is in force: a recorded aircraft's after its own first
-predicted step, the commanded aircraft's from the row after its first predicted step (`recorded.AircraftAt`).
+predicted step, the commanded aircraft's from the row after its first predicted step (`recorded.AircraftAt`). A
+departure's runway is its departure runway, at every row.
+
+**The separation features** are the judge's answer on the pair at the step: the requirement of the first rule of the
+window's judge contract that applies to it (`traffic_scene.separation.judged_pair`, the judge's own function; no rule is
+written here). The rules judged only when an aircraft is over its threshold (J13–J15) are not read.
 
 **The features** (`TOKEN_FEATURES`, in order; horizontal distances as asinh(d / `SCALE_M`), heights over
-`HEIGHT_SCALE_M`, speeds over `SPEED_SCALE_MPS`, vertical rates over `VERTICAL_RATE_SCALE_MPS`, the time over
-`CPA_HORIZON_S`; every scale a constant in SI units, never a statistic of the training data, as in the prior). The
-thesis table tab:aircraft-features (Table 4.5) groups them by meaning, in another order, and uses the aviation names given
-in brackets below:
+`HEIGHT_SCALE_M`, speeds over `SPEED_SCALE_MPS`, vertical rates over `VERTICAL_RATE_SCALE_MPS`; every scale a constant
+in SI units, never a statistic of the training data, as in the prior):
 
 - ``front``, ``left``, ``height`` — the other aircraft in the commanded aircraft's frame: along its direction of motion,
   to its left; its height less the commanded aircraft's;
-- ``clock_ahead``, ``clock_incomparable`` [thesis: in-trail distance ζ^j − ζ_i, no-trail flag] — its position on the
-  approach clock (an along-track distance, not a time) less the commanded aircraft's
-  (`runways.approach_clock_m`); 0 and the flag 1 where the two runways in force have other directions or one is not in
-  force;
-- ``same``, ``single``, ``dependent``, ``independent``, ``unrelated`` — the relation of the two runways in force
-  (`Separation.relation`), one-hot; all 0 where one is not in force;
-- ``closing`` — the rate at which the horizontal distance closes (positive: closing);
-- ``cpa_time``, ``cpa_horizontal``, ``cpa_vertical`` [thesis: time to closest approach, horizontal miss distance,
-  vertical miss distance] — both flying straight on at their present motion: when the horizontal distance is least (clipped to [0, `CPA_HORIZON_S`]), that distance, and the height difference then;
-- ``required`` [thesis: required separation, D_h of the pair] — the distance the rules require between the two as
-  leader and follower (`Separation.distance_nm`: the one ahead on the approach clock leads; 0 where the clock cannot
-  compare them);
+- ``arrival``, ``departure``, ``other`` — the other aircraft's kind (`recorded.KINDS`), one-hot: a commanded aircraft is
+  an arrival; ``other`` is the recorded-traffic artefact's other tracks (overflights and the tracks no roster assigned);
+- ``since_liftoff`` — a departure's time since its estimated lift-off (the judge's own, `AircraftAt.since_liftoff_s`)
+  over `LIFTOFF_SCALE_S`, at most 1: negative before its lift-off (time to it, in a scene of a contract that holds
+  departures before their lift-off: `ifr-departures-v3`); 0 for any other aircraft (its kind tells them apart);
+- ``same``, ``single``, ``dependent``, ``independent``, ``unrelated`` — the relation of the two runways
+  (`Separation.relation`), one-hot: an arrival's runway in force, a departure's departure runway (the relation the
+  departure rules read, `judge_rules.dep_arrival`) against the commanded aircraft's runway in force; all 0 where the
+  commanded aircraft has none in force, the other aircraft is an arrival without one, or is an ``other`` track;
+- ``lateral``, ``lateral_required`` — the horizontal distance the judge compares (`Judged.distance_m`: the pair's
+  distance, or the rule's measure, e.g. the arrival's distance before its threshold at the departure's roll start) and
+  its minimum (`Judged.required_m`); where no rule sets a minimum (the contract leaves the pair alone, or the measure is
+  infinite: the arrival was not in the air at the roll start, so the rule cannot bind) the pair's distance and 0;
+- ``vertical``, ``vertical_required`` — the height difference (its size) and the vertical minimum
+  (`separation.VERTICAL_MIN_M`) where vertical separation counts in the rule, 0 where it does not;
 - ``motion_unknown`` — 1 where either motion is unknown;
 - ``ground_speed``, ``vertical_rate``, ``direction_sin``, ``direction_cos`` [thesis: relative track, sine and
   cosine] — the other aircraft's own motion: its ground speed and vertical rate, and its direction of motion less the
   commanded aircraft's (0 without a frame or a motion).
 
-Design: post_training.md §3, §8 (D31, D98); prior.md §7 (D23, D41); multi_control.md (D189).
+Design: prior.md §1 (the traffic features); post_training.md §3, §8 (D31, D98); multi_control.md (D189).
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Mapping
 
 import numpy as np
 from geokit import NM_M
 
+from traffic_scene.judge_rules import DEPARTURE_HOLDING_S, JudgeContract
 from traffic_scene.runway_schedule import (
     DEPENDENT, FAA_RADAR_NM, INDEPENDENT, SAME, SINGLE, UNRELATED, Separation,
 )
+from traffic_scene.separation import VERTICAL_MIN_M, Judged, Traffic, judged_pair
 from vocabulary.airport import AirportGeometry
-from traffic_windows.recorded import AircraftAt
-from traffic_windows.runways import approach_clock_m
+from traffic_windows.recorded import KINDS, AircraftAt
 from traffic_windows.judge import scene_aircraft
 from traffic_windows.motion import motion
 
-#: The name of this set of features: a changed feature gets a new name (no compatibility).
-EDGES_SCHEMA = "post-edges-v1"
+#: The name of this set of features: a changed feature gets a new name (no compatibility). v2 (2026-11-23): the kind,
+#: a departure's runway relation, the judge's lateral and vertical separation and their minima, in place of v1's
+#: approach clock, required distance, closing rate and closest approach. v3 (2026-11-24): + a departure's time since
+#: its lift-off (negative before it).
+EDGES_SCHEMA = "post-edges-v3"
 RELATIONS = (SAME, SINGLE, DEPENDENT, INDEPENDENT, UNRELATED)
-EDGE_FEATURES = ("front", "left", "height", "clock_ahead", "clock_incomparable", *RELATIONS, "closing", "cpa_time",
-                 "cpa_horizontal", "cpa_vertical", "required", "motion_unknown")
+SEPARATION_FEATURES = ("lateral", "lateral_required", "vertical", "vertical_required")
+EDGE_FEATURES = ("front", "left", "height", *KINDS, "since_liftoff", *RELATIONS, *SEPARATION_FEATURES, "motion_unknown")
 MOTION_FEATURES = ("ground_speed", "vertical_rate", "direction_sin", "direction_cos")
-#: Thesis: o_ij, the 20 traffic features; clock_ahead is the in-trail distance ζ^j − ζ, cpa_time is τ*
-#: (design symbols.md).
+#: Thesis: o_ij, the traffic features (design symbols.md).
 TOKEN_FEATURES = EDGE_FEATURES + MOTION_FEATURES
 #: The horizontal scale: the terminal radar minimum (7110.65BB 5-5-4 a/b, `runway_schedule.FAA_RADAR_NM`), around which
 #: the judgements between aircraft are made.
@@ -71,7 +82,9 @@ SCALE_M = FAA_RADAR_NM * NM_M
 HEIGHT_SCALE_M = 1_000.0
 SPEED_SCALE_MPS = 100.0
 VERTICAL_RATE_SCALE_MPS = 10.0
-CPA_HORIZON_S = 120.0
+#: The time scale of ``since_liftoff``: how long before its roll start a departure holds in a scene of
+#: `ifr-departures-v3` (`judge_rules.DEPARTURE_HOLDING_S`), so that a holding departure reads from about −1 to 0.
+LIFTOFF_SCALE_S = DEPARTURE_HOLDING_S
 
 
 def _scaled(distance_m) -> np.ndarray:
@@ -79,72 +92,59 @@ def _scaled(distance_m) -> np.ndarray:
 
 
 class Pairs:
-    """The features of a pair that read only its runways in force and its wake categories, each computed once: the
-    runways' relation (`Separation.relation` reads the two runways) and the distance the rules require, scaled
-    (`Separation.distance_nm` reads the two runways and the two categories)."""
+    """The relation of two runways (`Separation.relation`), each pair of idents computed once, and the separation rules
+    of the airport (``separation``)."""
 
     def __init__(self, separation: Separation) -> None:
         self.separation = separation
         self._relations: dict[tuple[str, str], str] = {}
-        self._required: dict[tuple[str, str | None, str, str | None], float] = {}
 
     def relation(self, a: str, b: str) -> str:
         if (a, b) not in self._relations:
             self._relations[(a, b)] = self.separation.relation(a, b)
         return self._relations[(a, b)]
 
-    def required(self, leader: str, leader_category: str | None, follower: str, follower_category: str | None) -> float:
-        """The feature ``required`` of a leader and a follower (module docstring)."""
-        key = (leader, leader_category, follower, follower_category)
-        if key not in self._required:
-            self._required[key] = float(_scaled(self.separation.distance_nm(*key) * NM_M))
-        return self._required[key]
 
-
-def clocks(aircraft: AircraftAt, geometry: AirportGeometry, separation: Separation) -> np.ndarray:
-    """``[N]``: each aircraft's position on the approach clock of its R (`runways.approach_clock_m`), NaN without one in
-    force (the scene's ``along_m``, `traffic_windows.judge.traffic`)."""
-    out = np.full(len(aircraft), np.nan)
-    for k in np.flatnonzero(aircraft.runway_index >= 0):
-        out[k] = float(approach_clock_m(separation, geometry, int(aircraft.runway_index[k]), aircraft.at[k, 0],
-                                        aircraft.at[k, 1]))
-    return out
-
-
-def tokens(own: AircraftAt, others: AircraftAt, geometry: AirportGeometry, separation: Separation,
-           step_s: float) -> np.ndarray:
+def tokens(own: AircraftAt, others: AircraftAt, geometry: AirportGeometry, separation: Separation, scene: Traffic,
+           contract: JudgeContract, step_s: float) -> np.ndarray:
     """``[len(others), len(TOKEN_FEATURES)]`` float32: the token of each other aircraft at one step (module docstring).
-    ``own`` is the commanded aircraft (one)."""
+    ``own`` is the commanded aircraft (one); ``scene`` the judge's scene of the two together, ``own`` first
+    (`traffic_windows.judge.traffic` of `traffic_windows.judge.joined`), judged under ``contract``."""
     if len(own) != 1:
         raise ValueError(f"the tokens are read from one commanded aircraft, not {len(own)}")
-    (out,) = each_tokens(own, others, geometry, Pairs(separation), step_s)
+    (out,) = each_tokens(scene_aircraft(own, others), 1, geometry, Pairs(separation), scene, contract, step_s)
     return out
 
 
-def each_tokens(owns: AircraftAt, others: AircraftAt, geometry: AirportGeometry, pairs: Pairs,
-                step_s: float) -> list[np.ndarray]:
-    """The tokens of ``others`` as each aircraft of ``owns`` reads them alone, at one step: for each own aircraft,
-    `tokens` of it and ``others``, bit for bit. The own aircraft do not read each other.
-    The motions and approach clocks are calculated one time for all the aircraft."""
-    count = len(owns)
-    both = scene_aircraft(owns, others)
-    views = np.tile(np.arange(count, len(both), dtype=np.int64), (count, 1))
-    return window_tokens(both, count, geometry, pairs, motion(both.at, both.before, both.known, step_s),
-                         clocks(both, geometry, pairs.separation), views=views)
+def each_tokens(aircraft: AircraftAt, owns: int, geometry: AirportGeometry, pairs: Pairs, scene: Traffic,
+                contract: JudgeContract, step_s: float) -> list[np.ndarray]:
+    """The tokens of the other aircraft of ``aircraft`` (its first ``owns`` aircraft, then the others: `scene_aircraft`)
+    as each of its first ``owns`` aircraft reads them alone, at one step: for each own aircraft, `tokens` of it and the
+    others, bit for bit (a pair rule reads only its pair, `judged_pair`). The own aircraft do not read each other.
+    ``scene``: the judge's scene of ``aircraft``. The motions are calculated one time for all the aircraft."""
+    views = np.tile(np.arange(owns, len(aircraft), dtype=np.int64), (owns, 1))
+    return window_tokens(aircraft, owns, geometry, pairs, motion(aircraft.at, aircraft.before, aircraft.known, step_s),
+                         scene, contract, views=views)
 
 
 def window_tokens(aircraft: AircraftAt, commanded: int, geometry: AirportGeometry, pairs: Pairs, moving: Any,
-                  clock_m: np.ndarray, views: np.ndarray | None = None) -> list[np.ndarray]:
+                  scene: Traffic, contract: JudgeContract, views: np.ndarray | None = None,
+                  judged: Mapping[tuple[int, int], Judged] | None = None) -> list[np.ndarray]:
     """The tokens of every pair of a window at one step: of each of the first ``commanded`` aircraft of ``aircraft``
     (a window's set: its commanded aircraft, then its recorded ones), the token of every other aircraft in its view's
     order (the recorded ones, then the other commanded ones), ``[len(aircraft) - 1, len(TOKEN_FEATURES)]`` float32 each;
-    from the set's motions (``moving``, `traffic_windows.motion.motion`'s) and approach clocks (`clocks`), computed once for the
-    window, and the pairs' runway features from ``pairs``. Each feature is computed over every pair at once,
+    from the set's motions (``moving``, `traffic_windows.motion.motion`'s), computed once for the window, the pairs'
+    runway relations from ``pairs`` and the judge's answer on each pair in the set's scene ``scene`` (the judge's
+    `Traffic` of ``aircraft``, in its order) under ``contract``. Each feature is computed over every pair at once,
     elementwise, but the two products of a pair's offset with the commanded aircraft's frame, one matrix product for
-    each commanded aircraft (a stacked product could round another way): each token's numbers are those of the aircraft
-    alone. ``views``: ``[commanded, m]``, the other aircraft that each commanded aircraft reads, in order
-    (`each_tokens`). None: the view above."""
+    each commanded aircraft (a stacked product could round another way), and the runway and separation features, pair
+    by pair: each token's numbers are those of the aircraft alone. ``views``: ``[commanded, m]``, the other aircraft
+    that each commanded aircraft reads, in order (`each_tokens`). None: the view above. ``judged``: every pair of
+    ``scene`` judged under ``contract`` (`separation.judged_pairs`, by ``(i, j)``; a pair the contract leaves alone is
+    not in it), when the caller holds them; None: each pair is judged here (`judged_pair`), with the same answer."""
     count = len(aircraft)
+    if len(scene.e_m) != count:
+        raise ValueError(f"a scene of {len(scene.e_m)} aircraft for a set of {count}")
     index = {name: k for k, name in enumerate(TOKEN_FEATURES)}
     # each commanded aircraft's other aircraft, in its view's order
     others = (np.array([[*range(commanded, count), *(c for c in range(commanded) if c != i)]
@@ -164,20 +164,9 @@ def window_tokens(aircraft: AircraftAt, commanded: int, geometry: AirportGeometr
     out[..., index["front"]] = _scaled(np.stack([offset[i] @ forward[i] for i in range(commanded)]))
     out[..., index["left"]] = _scaled(np.stack([offset[i] @ left[i] for i in range(commanded)]))
     out[..., index["height"]] = dh / HEIGHT_SCALE_M
+    since = aircraft.since_liftoff_s[others]
+    out[..., index["since_liftoff"]] = np.where(np.isfinite(since), np.minimum(since / LIFTOFF_SCALE_S, 1.0), 0.0)
     known = moving.known[:commanded, None] & moving.known[others]
-    relative = velocity[others] - velocity[:commanded, None]
-    distance = np.hypot(offset[..., 0], offset[..., 1])
-    approach = -(offset * relative).sum(axis=-1)
-    closing = np.divide(approach, distance, out=np.zeros_like(approach), where=distance > 0.0)
-    speed2 = (relative * relative).sum(axis=-1)
-    cpa = np.clip(np.divide(approach, speed2, out=np.full_like(approach, CPA_HORIZON_S), where=speed2 > 0.0),
-                  0.0, CPA_HORIZON_S)
-    closest = offset + relative * cpa[..., None]
-    climb = moving.vertical_rate_mps[others] - moving.vertical_rate_mps[:commanded, None]
-    out[..., index["closing"]] = np.where(known, closing / SPEED_SCALE_MPS, 0.0)
-    out[..., index["cpa_time"]] = np.where(known, cpa / CPA_HORIZON_S, 0.0)
-    out[..., index["cpa_horizontal"]] = np.where(known, _scaled(np.hypot(closest[..., 0], closest[..., 1])), 0.0)
-    out[..., index["cpa_vertical"]] = np.where(known, (dh + climb * cpa) / HEIGHT_SCALE_M, 0.0)
     out[..., index["motion_unknown"]] = ~known
     out[..., index["ground_speed"]] = ground[others] / SPEED_SCALE_MPS
     out[..., index["vertical_rate"]] = moving.vertical_rate_mps[others] / VERTICAL_RATE_SCALE_MPS
@@ -186,31 +175,33 @@ def window_tokens(aircraft: AircraftAt, commanded: int, geometry: AirportGeometr
     out[..., index["direction_sin"]] = np.where(directed, np.sin(angle), 0.0)
     out[..., index["direction_cos"]] = np.where(directed, np.cos(angle), 0.0)
     for i in range(commanded):
-        _runways(out[i], index, aircraft, i, others[i], geometry, pairs, clock_m)
+        _pairs(out[i], index, aircraft, i, others[i], geometry, pairs, scene, contract, judged)
     return list(out.astype(np.float32))
 
 
-def _runways(out: np.ndarray, index: dict[str, int], aircraft: AircraftAt, i: int, others: np.ndarray,
-             geometry: AirportGeometry, pairs: Pairs, clock_m: np.ndarray) -> None:
-    """The features that read the runways in force (module docstring) of aircraft ``i`` and its ``others`` (places in
-    ``aircraft``, ``clock_m`` their approach clocks), into ``out``."""
-    out[:, index["clock_incomparable"]] = 1.0
+def _pairs(out: np.ndarray, index: dict[str, int], aircraft: AircraftAt, i: int, others: np.ndarray,
+           geometry: AirportGeometry, pairs: Pairs, scene: Traffic, contract: JudgeContract,
+           judged_set: Mapping[tuple[int, int], Judged] | None) -> None:
+    """The features of aircraft ``i`` and each of its ``others`` (places in ``aircraft``) that read the kinds, the
+    runways and the judge (module docstring), into ``out``."""
     r_i = int(aircraft.runway_index[i])
-    if r_i < 0:
-        return
-    ident_i, category_i = geometry.candidates[r_i].ident, aircraft.category[i]
-    along_i = clock_m[i]
-    for k in np.flatnonzero(aircraft.runway_index[others] >= 0):
-        j = int(others[k])
-        ident_j = geometry.candidates[int(aircraft.runway_index[j])].ident
-        relation = pairs.relation(ident_i, ident_j)
-        out[k, index[relation]] = 1.0
-        if relation == UNRELATED:
+    ident_i = geometry.candidates[r_i].ident if r_i >= 0 else None
+    for k, j in enumerate(others.tolist()):
+        out[k, index[aircraft.kind[j]]] = 1.0
+        if ident_i is not None:
+            r_j = int(aircraft.runway_index[j])
+            ident_j = (aircraft.departure_runway[j] if aircraft.departure_runway[j] is not None
+                       else geometry.candidates[r_j].ident if r_j >= 0 else None)
+            if ident_j is not None:
+                out[k, index[pairs.relation(ident_i, ident_j)]] = 1.0
+        key = (min(i, j), max(i, j))
+        judged = (judged_pair(scene, pairs.separation, contract, *key) if judged_set is None
+                  else judged_set[key] if key in judged_set else None)
+        vertical = abs(float(scene.height_m[j] - scene.height_m[i]))
+        out[k, index["vertical"]] = vertical / HEIGHT_SCALE_M
+        if judged is None or not np.isfinite(judged.distance_m):
+            out[k, index["lateral"]] = _scaled(np.hypot(scene.e_m[j] - scene.e_m[i], scene.n_m[j] - scene.n_m[i]))
             continue
-        along = clock_m[j] - along_i
-        out[k, index["clock_incomparable"]] = 0.0
-        out[k, index["clock_ahead"]] = _scaled(along)
-        if along >= 0.0:            # the other aircraft leads
-            out[k, index["required"]] = pairs.required(ident_j, aircraft.category[j], ident_i, category_i)
-        else:
-            out[k, index["required"]] = pairs.required(ident_i, category_i, ident_j, aircraft.category[j])
+        out[k, index["lateral"]] = _scaled(judged.distance_m)
+        out[k, index["lateral_required"]] = _scaled(judged.required_m)
+        out[k, index["vertical_required"]] = VERTICAL_MIN_M / HEIGHT_SCALE_M if judged.heights else 0.0

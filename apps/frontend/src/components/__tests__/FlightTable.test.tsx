@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { FlightComparisonDatum } from "../../hooks/useFlightComparisonData";
 
-type Optional = "landedRunway" | "trafficOutcome" | "trafficDelayS" | "notResponsibleForLoss";
+type Optional = "landedRunway" | "notResponsibleForLoss";
 type Datum = Omit<FlightComparisonDatum, Optional> & Partial<Pick<FlightComparisonDatum, Optional>>;
 
 const { appState, comparisonData } = vi.hoisted(() => ({
-  appState: { viewer: null, selectedFlightId: null as string | null, setSelectedFlightId: vi.fn() },
+  appState: {
+    viewer: null as unknown, selectedFlightId: null as string | null, setSelectedFlightId: vi.fn(), trajectoryDataSource: null as unknown,
+  },
   comparisonData: {
     byFlightKey: new Map<string, Datum>(),
     comparisonActive: false,
@@ -14,6 +16,11 @@ const { appState, comparisonData } = vi.hoisted(() => ({
   },
 }));
 
+const { followEntity, stopFollow } = vi.hoisted(() => {
+  const stopFollow = vi.fn();
+  return { followEntity: vi.fn((..._args: unknown[]) => stopFollow), stopFollow };
+});
+vi.mock("../../scene/smoothFollow", () => ({ followEntity }));
 vi.mock("../../context/AppContext", () => ({ useApp: () => appState }));
 vi.mock("../../hooks/useFlightComparisonData", () => ({
   useFlightComparisonData: () => comparisonData,
@@ -42,6 +49,32 @@ describe("FlightTable", () => {
     comparisonData.comparisonActive = false;
     comparisonData.resultKind = "optimization";
     vi.clearAllMocks();
+  });
+
+  it("follows the clicked flight while it is selected: stopped by another click, a cleared selection and the unmount", () => {
+    appState.viewer = {};
+    appState.trajectoryDataSource = { entities: { getById: (id: string) => ({ id }) } };
+    const table = () => <FlightTable flightIds={flightIds} flightSummaries={flightSummaries} />;
+    const { rerender, unmount } = render(table());
+    fireEvent.click(screen.getByRole("button", { name: /Flights/ }));
+    const click = (callsign: string, id: string) => {
+      fireEvent.click(screen.getByText(callsign));
+      appState.selectedFlightId = id;
+      rerender(table());
+    };
+    click("UPS1276", UPS);
+    expect(followEntity.mock.calls.map(([, entity]) => (entity as { id: string }).id)).toEqual([UPS]);
+    click("FDX1738", FDX);
+    expect(stopFollow).toHaveBeenCalledTimes(1);
+    expect(followEntity.mock.calls.map(([, entity]) => (entity as { id: string }).id)).toEqual([UPS, FDX]);
+    appState.selectedFlightId = null;                     // Reset view
+    rerender(table());
+    expect(stopFollow).toHaveBeenCalledTimes(2);
+    click("UPS1276", UPS);
+    unmount();                                            // another task
+    expect(stopFollow).toHaveBeenCalledTimes(3);
+    appState.viewer = null;
+    appState.trajectoryDataSource = null;
   });
 
   it("is collapsed by default — only the toggle (with the count) shows", () => {
@@ -202,34 +235,17 @@ describe("FlightTable", () => {
     expect(screen.getByText("FDX1738").className).toContain("flight-table-pass");
   });
 
-  it("adds a traffic window's outcome to the row's info text, only while the comparison is active", () => {
+  it("gives the row's info text the flight, and its outcome only while the comparison is active", () => {
     comparisonData.byFlightKey = new Map<string, Datum>([
-      [UPS, { initialVMps: 141.85, massKg: 66300, resultTimeS: 576, status: "solved", trafficOutcome: "separated" }],
-      [FDX, { initialVMps: 148.7, massKg: 77800, resultTimeS: 309, status: "offTarget", trafficOutcome: "solve_failed" }],
+      [FDX, { initialVMps: 148.7, massKg: 77800, resultTimeS: 309, status: "offTarget" }],
     ]);
     const { rerender } = render(<FlightTable flightIds={flightIds} flightSummaries={flightSummaries} />);
     fireEvent.click(screen.getByRole("button", { name: /Flights/ }));
-    expect(screen.getByText("UPS1276").getAttribute("title")).toBe(UPS);           // comparison off: the flight only
+    expect(screen.getByText("FDX1738").getAttribute("title")).toBe(FDX);           // comparison off: the flight only
 
     comparisonData.comparisonActive = true;
     rerender(<FlightTable flightIds={flightIds} flightSummaries={flightSummaries} />);
-    expect(screen.getByText("UPS1276").getAttribute("title")).toBe(`${UPS} — traffic: separated after re-solve (separated)`);
     expect(screen.getByText("FDX1738").getAttribute("title"))
-      .toBe(`${FDX} — optimized but missed the target (off target) — traffic: loss left — the best of its solves is shown (fewest losses) (solve_failed)`);
-  });
-
-  it("adds a scene group's delay (rounded) to its row's info text, and none when it has no slot", () => {
-    comparisonData.comparisonActive = true;
-    comparisonData.byFlightKey = new Map<string, Datum>([
-      [UPS, { initialVMps: 141.85, massKg: 66300, resultTimeS: 576, status: "solved",
-              trafficOutcome: "separated_at_baseline", trafficDelayS: 12.5 }],
-      [FDX, { initialVMps: 148.7, massKg: 77800, resultTimeS: null, status: "failed",
-              trafficOutcome: "BaselineFailed: slot solve", trafficDelayS: null }],
-    ]);
-    render(<FlightTable flightIds={flightIds} flightSummaries={flightSummaries} />);
-    fireEvent.click(screen.getByRole("button", { name: /Flights/ }));
-    expect(screen.getByText("UPS1276").getAttribute("title")).toBe(`${UPS} — traffic: separated at the first solve (no re-solve) (separated_at_baseline) — delay 13 s`);
-    expect(screen.getByText("FDX1738").getAttribute("title"))
-      .toBe(`${FDX} — optimization failed — traffic: not optimized: its slot could not be flown (BaselineFailed: slot solve)`);
+      .toBe(`${FDX} — optimized but missed the target (off target)`);
   });
 });

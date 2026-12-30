@@ -37,6 +37,15 @@ def whole(value: Any, what: str) -> int:
     return value
 
 
+def wind_on(payload: dict[str, Any]) -> bool:
+    """The page's wind switch (``windOn``, the user 2026-11-21): off flies an air-referenced set in no wind
+    (`fly.wind_switched`)."""
+    value = required_field(payload, "windOn")
+    if not isinstance(value, bool):
+        raise RequestRefused(f"windOn must be true or false, got {value!r}")
+    return value
+
+
 def page_request(payload: dict[str, Any]) -> tuple[str, int]:
     """The page that asks (``clientId``) and the number it gave this request (``seq``)."""
     return str(required_field(payload, "clientId")), whole(required_field(payload, "seq"), "seq")

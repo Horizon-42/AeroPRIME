@@ -4,7 +4,7 @@
  * THE EXECUTOR, LIVE (`trainingAutopilot`, ready) in the 3D scene (called from `useTrainingTrackLayer`): the clicked word's
  * segment as the backend flew it — an aircraft flies it out from where the word was said (`autopilotPlaybackSpeedup` ×
  * real time — at least 8×, faster for a segment that would take more than 20 s — from the moment the answer arrived), in
- * blue, or a loud red when the flight was flown on to an outcome other than a landing (`autopilotColour`), its line
+ * blue, or a loud red when it leaves the drawn flown path (`autopilotColour`), its line
  * growing behind it and labelled with the speed-up, its ground speed, height and bank. Once flown out the line, the
  * aircraft and its label are made static (a CallbackProperty is re-evaluated, and a dynamic polyline rebuilt, every
  * frame; and only a static line draws its dashed depth-fail material), and its ground trace is draped dashed.
@@ -54,8 +54,7 @@ function flyOut(viewer: Cesium.Viewer, view: Ready) {
   const { segment, playedAt } = view;
   const { track } = segment;
   const group = entityGroup(viewer);
-  // blue, or red when the flight was flown on to an outcome that is not a landing: the line, its ground trace, the aircraft
-  // and its label
+  // blue on the drawn flown path, red off it: the line, its ground trace, the aircraft and its label
   const hue = autopilotColour(segment);
   const positions = Cesium.Cartesian3.fromDegreesArrayHeights(lonLatHeights(track));
   const last = positions.length - 1;
@@ -72,13 +71,6 @@ function flyOut(viewer: Cesium.Viewer, view: Ready) {
     return [...positions.slice(0, at.index + 1), aircraftAt(at)];
   }, false);
   const line = group.add(airLine(TRAINING_ENTITY.autopilotTrack, "The autopilot's flown segment", grown, hue, 4));
-  group.add({
-    id: TRAINING_ENTITY.autopilotStart,
-    name: "Where the autopilot took over: the closed-loop flight, flown again from the first predicted step, at the instruction",
-    position: positions[0],
-    point: { pixelSize: 8, color: colour(hue), outlineColor: Cesium.Color.WHITE, outlineWidth: 1.5,
-      disableDepthTestDistance: Number.POSITIVE_INFINITY },
-  });
   // the aircraft model in the executor's attitude where it is (the same instant's pose)
   const orientationAt = (at: Bracket) => poseOrientation(aircraftAt(at), trainingPoseOf(track, at));
   const aircraft = group.add({

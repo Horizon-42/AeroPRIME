@@ -1,10 +1,7 @@
 import math
 import numpy as np
-from aircraft.aircraft_sets import AIRCRAFT_PRESETS, Aircraft, A320
-try:
-    from .common import State, Atmosphere, rk4_step, Control
-except ImportError:  # pragma: no cover - compatibility for flat script imports.
-    from common import State, Atmosphere, rk4_step, Control
+from aircraft.aircraft_sets import Aircraft, A320
+from aerodynamic_model.common import GRAVITY_MPS2, State, Atmosphere, rk4_step, Control
 
 
 class Simulator:
@@ -14,7 +11,7 @@ class Simulator:
     # Alpha max
     alpha_max_rad: float = math.radians(18.0) # maximum angle of attack in radians, can be tuned based on aircraft type
 
-    g: float = 9.81 # gravitational acceleration in m/s^2
+    g: float = GRAVITY_MPS2 # gravitational acceleration in m/s^2
 
     # Lift coefficients, these can be tuned or replaced with more complex models
     CL0: float = 0.2 # zero angle of attack lift coefficient

@@ -1,4 +1,4 @@
-"""The threshold crossing on the final (contract C3, `threshold_crossing_mask`, read by `data/series.py`) and the
+"""The threshold crossing on the final (contract C3, `threshold_crossing_mask`, read by `flight_series/series.py`) and the
 geometry it stands on — the runway axes, the cone and the alignment, the optimizer's, checked side by side."""
 
 from __future__ import annotations
@@ -13,14 +13,12 @@ import torch
 
 TS_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = TS_DIR.parents[1]
-OPTIMIZATION_DIR = REPO_ROOT / "optimization"
-for path in (REPO_ROOT, OPTIMIZATION_DIR):
-    if str(path) not in sys.path:
-        sys.path.insert(0, str(path))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-import ts_transformer.geometry.final_approach_geometry as fag  # noqa: E402
-from approach_constraints import lateral, segments  # noqa: E402
-from approach_constraints.segments import LpvFinalSpec  # noqa: E402
+import flight_series.final_approach_geometry as fag  # noqa: E402
+from optimization.approach_constraints import lateral, segments  # noqa: E402
+from optimization.approach_constraints.segments import LpvFinalSpec  # noqa: E402
 
 
 def _lpv(psi: float) -> LpvFinalSpec:
@@ -33,6 +31,7 @@ def _lpv(psi: float) -> LpvFinalSpec:
         course_width_m=fag.FAS.course_width_m,
         tdze_m=100.0 - 17.0,
         tch_m=17.0,
+        radius_m=6_380_000.0,
         gpa_deg=3.0,
     )
 

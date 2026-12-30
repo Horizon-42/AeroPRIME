@@ -4,9 +4,9 @@ from dataclasses import replace
 
 import numpy as np
 
-from approach_constraints import examples
-from approach_constraints.segments import segment_violations_from_components
-from approach_constraints.vertical import glidepath_altitude
+from optimization.approach_constraints import examples
+from optimization.approach_constraints.segments import segment_violations_from_components
+from optimization.approach_constraints.vertical import glidepath_altitude
 
 
 def _row(viol, suffix):

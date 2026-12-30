@@ -9,10 +9,10 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-import ts_transformer.data.channels as ch
-import ts_transformer.data.series as series_module
-from ts_transformer.data.series import build_series
-from ts_transformer.data.series_settings import SeriesSettings
+import flight_series.channels as ch
+import flight_series.series as series_module
+from flight_series.series import build_series
+from flight_series.series_settings import SeriesSettings
 
 AIRPORT, RUNWAY = "KRDU", "05L"
 

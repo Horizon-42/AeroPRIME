@@ -9,10 +9,11 @@ import { TRAINING_SENTENCE_COLOR } from "../../utils/trainingWordColors";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
-const { appState, DEFAULT_LAYERS, setTrainingPick, setTrainingIntervalS } = vi.hoisted(() => {
+const { appState, cursor, DEFAULT_LAYERS, setTrainingPick, setTrainingIntervalS } = vi.hoisted(() => {
   const DEFAULT_LAYERS = { observed: true, headingBands: true, vertical: true, candidates: true };
   return {
     DEFAULT_LAYERS,
+    cursor: { s: 0 },
     setTrainingPick: vi.fn(),
     setTrainingIntervalS: vi.fn(),
     appState: {
@@ -23,14 +24,23 @@ const { appState, DEFAULT_LAYERS, setTrainingPick, setTrainingIntervalS } = vi.h
 });
 
 vi.mock("../../context/AppContext", async () => {
-  const { useState } = await import("react");
+  const { useState, useSyncExternalStore } = await import("react");
+  // ONE cursor for every component, as the provider's (the bar and its Play button read and write the same)
+  const listeners = new Set<() => void>();
+  const setTrainingCursorS = (next: number | ((currentS: number) => number)) => {
+    cursor.s = typeof next === "function" ? next(cursor.s) : next;
+    listeners.forEach((listener) => listener());
+  };
   return {
     useApp: () => {
       const [trainingColumn, setTrainingColumn] = useState<string | null>(null);
       return { ...appState, trainingColumn, setTrainingColumn, setTrainingPick, setTrainingIntervalS };
     },
     useTrainingCursor: () => {
-      const [trainingCursorS, setTrainingCursorS] = useState(0);
+      const trainingCursorS = useSyncExternalStore((listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      }, () => cursor.s);
       return { trainingCursorS, setTrainingCursorS };
     },
   };
@@ -48,6 +58,8 @@ import { TRAINING_CORRECTION_COLOR, TRAINING_SENTENCE_FAMILY } from "../../utils
 import { requestOf, stageAAnswers, stageASelection } from "../../data/__tests__/stageA";
 import { publishTrainingTabs, useTrainingTabs } from "../../data/trainingTabs";
 import { trainingCompareState } from "../../data/trainingCompare";
+import { DEFAULT_PLAYBACK_SPEED, setPlaybackSpeed } from "../../hooks/useCursorPlayback";
+import { handFrames } from "./handFrames";
 
 // jsdom has no PointerEvent: a press would carry no clientX. The browser's is a MouseEvent with a pointer id.
 if (typeof globalThis.PointerEvent === "undefined") {
@@ -86,6 +98,11 @@ function band(container: HTMLElement, column: string, row: number): SVGGElement 
   if (!found) throw new Error(`no ${column} band at row ${row}`);
   return found;
 }
+
+// each test's bar opens with the cursor at 0
+beforeEach(() => {
+  cursor.s = 0;
+});
 
 describe("TrainingSentenceBar", () => {
   beforeEach(() => {
@@ -234,6 +251,42 @@ describe("TrainingSentenceBar", () => {
     expect(Number(played.getAttribute("x")) + Number(played.getAttribute("width"))).toBeCloseTo(Number(knob.getAttribute("cx")), 6);
     // the old row numbers along the top are gone: the only buttons in the plot are the bands
     expect(container.querySelectorAll(".training-sentence-svg [role='button']:not(.training-sentence-band)")).toHaveLength(0);
+  });
+
+  it("plays the cursor by the Play button left of the scrubber, stops at the axis's end and when the user takes the scrubber", () => {
+    const frames = handFrames();
+    setPlaybackSpeed(DEFAULT_PLAYBACK_SPEED);
+    try {
+      open(4);
+      const scrubber = screen.getByRole("slider", { name: "Time" });
+      Object.assign(scrubber, { setPointerCapture: () => {}, hasPointerCapture: () => false });
+      const play = screen.getByRole("button", { name: "Play" });
+      // in the gutter, left of the scrubber's track
+      const axis = document.querySelector("line.training-sentence-axis")!;
+      expect(Number(play.closest("foreignObject")!.getAttribute("x"))).toBeLessThan(Number(axis.getAttribute("x1")));
+      fireEvent.click(play);
+      expect(screen.getByRole("button", { name: "Pause" }).title).toBe("Pause");
+      frames.advance(1000);                                                 // 1 s at 10×, the slider's speed
+      expect(Number(scrubber.getAttribute("aria-valuenow"))).toBeCloseTo(10);
+      fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+      frames.advance(1000);
+      expect(Number(scrubber.getAttribute("aria-valuenow"))).toBeCloseTo(10);
+      setPlaybackSpeed(50);
+      fireEvent.click(screen.getByRole("button", { name: "Play" }));
+      frames.advance(20_000);
+      expect(scrubber.getAttribute("aria-valuenow")).toBe("500");          // the axis's end, and stopped there
+      expect(screen.getByRole("button", { name: "Play" }).title).toContain("at 50×");
+      fireEvent.click(screen.getByRole("button", { name: "Play" }));       // Play at the end: from 0
+      frames.advance(100);
+      expect(Number(scrubber.getAttribute("aria-valuenow"))).toBeCloseTo(5);
+      fireEvent.pointerDown(scrubber, { clientX: 0, pointerId: 1 });       // the user takes the scrubber
+      expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
+      frames.advance(1000);
+      expect(scrubber.getAttribute("aria-valuenow")).toBe("0");
+    } finally {
+      frames.restore();
+      setPlaybackSpeed(DEFAULT_PLAYBACK_SPEED);
+    }
   });
 
   it("a band click still selects its instruction and puts the cursor at its row; the scrubber never selects one", () => {
@@ -454,9 +507,11 @@ describe("TrainingLegend", () => {
     origin.window.traffic.push({ ...origin.window.traffic[0] ?? {}, key: "KXXX:traffic", role: "recorded" } as never);
     origin.end.losses.push({ step: 0, timeS: 10, aircraft: [own, other], answering: [own], kind: "radar_or_vertical", relation: "same",
       requiredM: 5556, distanceM: 4000, verticalM: 0, wakeKnown: true, readsFault: true, costsW: true });
-    render(<TrainingLegend layers={DEFAULT_LAYERS} vocabulary={vocabulary} flight={flight} flown="postTrained" flownColour={TRAINING_SENTENCE_COLOR.postTrained} selected deviationSteps={NO_DEVIATION} autopilotColour={null} />);
+    const legend = () => <TrainingLegend layers={DEFAULT_LAYERS} vocabulary={vocabulary} flight={flight} flown="postTrained" flownColour={TRAINING_SENTENCE_COLOR.postTrained} selected deviationSteps={NO_DEVIATION} autopilotColour={null} />;
+    render(legend());
     fireEvent.click(screen.getByRole("button", { name: /Legend/ }));
     expect(legendText()).toContain("loss of separation");
+    expect(legendText()).toContain("aircraft at the loss");
     expect(legendText()).toContain("recorded traffic");
     expect(legendText()).not.toContain("traffic in a loss of separation");
   });

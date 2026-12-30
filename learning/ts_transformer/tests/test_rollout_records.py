@@ -8,7 +8,7 @@ import json
 import pytest
 
 from ts_transformer.experiments.rollout_records import BASELINE_SCHEMA, block, grading_options, link_airport
-from ts_transformer.campaign.baseline_judge import OPTIMIZER_READOUT_SCHEMA
+from ts_transformer.campaign.baseline_records import OPTIMIZER_READOUT_SCHEMA
 from ts_transformer.repo_layout import REPO_ROOT
 
 

@@ -39,7 +39,7 @@ import {
 } from "../utils/trainingWordColors";
 import { closedCycleTimeS, sentenceWordAt, trainingBandLabel, wordsOutside, type TrainingColumn, type TrainingReading, type TrainingSelection } from "../data/trainingSample";
 import { autopilotColour, type TrainingAutopilotSegment } from "../data/trainingAutopilot";
-import { checkMark, crossingText, landingText, replayText, segmentEndText, TRAINING_OUTCOME_TAG } from "../data/trainingText";
+import { autopilotStoredText, checkMark, crossingText, landingText, replayText, segmentEndText, TRAINING_OUTCOME_TAG } from "../data/trainingText";
 import useMeasuredWidth from "../hooks/useMeasuredWidth";
 import TrainingWindow from "./training/TrainingWindow";
 import { SwatchIcon, type Swatch } from "./training/chartKit";
@@ -108,7 +108,8 @@ export default function TrainingReadbackWindow(props: TrainingReadbackWindowProp
   const liveTitle = "The clicked instruction's segment, flown by the executor when it was clicked: the closed-loop flight flown again " +
     "from the first predicted step, its track, altitude and ground speed from the instruction on (flight time). It lies " +
     `${live === null ? 0 : live.stored.horizontalM.toFixed(3)} m horizontally and ${live === null ? 0 : live.stored.verticalM.toFixed(3)} m ` +
-    "vertically from the exported flown states on the 2 s rows both have.";
+    "vertically from the exported flown states on the 2 s rows both have" +
+    (live !== null && !live.wind.comparedWithExport ? " — the wind off from the instruction on, so another flight than the stored one from there." : ".");
   const swatches = footerSwatches(m);
   const replay = m.closed === null ? null : m.closed.replay;
 
@@ -160,7 +161,7 @@ export default function TrainingReadbackWindow(props: TrainingReadbackWindowProp
               <p className="training-readback-slot" aria-label="The autopilot, live" title={liveTitle}>
                 <strong style={{ color: autopilotColour(live) }}>Autopilot</strong> — {live.segment.column} {trainingBandLabel(liveWord!.says)} from Δ
                 row {live.segment.row}{live.segment.correction ? " (a correction)" : ""} · {segmentEndText(live)} ·{" "}
-                {live.stored.horizontalM.toFixed(3)} m from the exported flight
+                {autopilotStoredText(live)}
               </p>
             ) : null}
           </div>

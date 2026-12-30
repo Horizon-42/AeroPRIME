@@ -44,18 +44,18 @@ from pathlib import Path
 
 import torch
 
-from labeller.closed_loop import require_conforming_closed_loop
+from ts_transformer.autopilot.closed_loop import require_conforming_closed_loop
 from ts_transformer.campaign.multi_process import add_process_arguments, host_levels, process_of, process_refused
 from ts_transformer.campaign.multi_round import round_model, stage_d
 from ts_transformer.campaign.multi_settings import multi_settings_of
 from ts_transformer.campaign.round_loop import done_rounds, inputs_here
-from ts_transformer.campaign.round_settings import open_context
+from ts_transformer.campaign.round_settings import CampaignPaths, open_context
 from ts_transformer.campaign.round_speak import (
     CAMPAIGN_HOLDER, HEARTBEAT_S, batch_record_path, heartbeat_path, launch_of, shared_marker,
 )
 from ts_transformer.campaign.speaker_workers import Speakers, available_memory
 from ts_transformer.campaign.window_loop import checked_edges
-from ts_transformer.repo_layout import REPO_ROOT
+from data_roots import repo_path
 
 #: How often the helper looks for the next round's directory and the round's checkpoint, seconds.
 POLL_S = 15.0
@@ -111,23 +111,22 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--workers is at least 2 (Speakers)")
     if args.holder == CAMPAIGN_HOLDER:
         parser.error(f"--holder {CAMPAIGN_HOLDER} is the campaign's own name")
-    campaign = args.campaign if args.campaign.is_absolute() else REPO_ROOT / args.campaign
+    campaign = repo_path(args.campaign)
     record = json.loads((campaign / "campaign.json").read_text(encoding="utf-8"))
     settings = multi_settings_of(record)
     inputs = inputs_here(record["inputs"], main=args.campaign_main)
-    instructions, executor = Path(inputs["instructions"]), Path(inputs["executor"])
-    _, opened, _ = require_conforming_closed_loop(instructions, executor)          # this machine's build, checked
-    edges_reference = Path(inputs["windows"]) / "conformance" / "edges.npz"
-    checked_edges(edges_reference)
+    paths = CampaignPaths.of(inputs)
+    _, opened, _ = require_conforming_closed_loop(paths.instructions, paths.executor)  # this machine's build, checked
+    checked_edges(paths.edges_reference)
     launch = launch_of()
     if launch["dirty"] and not record["inputs"]["smoke"]:
         parser.error("a helper of a campaign that is not a smoke runs on a clean checkout, as the campaign does")
     print(json.dumps({"holder": args.holder, "commit": launch["commit"], "dirty": launch["dirty"],
                       "campaign_commit": (record["resumed"][-1] if record["resumed"] else record)["git"]["head"],
                       "checks": opened["checks"]}), flush=True)
-    context = open_context(Path(inputs["prior"]), instructions, executor, edges_reference, torch.device("cpu"),
-                           Path(inputs["procedure_root"]), procedure_rules=settings.procedure_rules,
-                           speed_mask=settings.speed_mask, formal=False, data=False, splits=("train",))
+    context = open_context(paths, torch.device("cpu"), masks=settings.masks, variation=settings.executor_variation,
+                           recorded_traffic=settings.recorded_traffic,
+                           recorded_losses=settings.recorded_losses, formal=False, data=False, splits=("train",))
     context = replace(context, speaking_holder=args.holder, **process_of(args))
     stage = stage_d()
     budget, deferred = host_levels(args.workers, available_memory(torch.device("cpu"))["host"])

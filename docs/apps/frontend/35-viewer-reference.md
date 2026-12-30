@@ -165,7 +165,7 @@ orange/cyan. **The frontend repaint skip is keyed on "a verdict colour was baked
 
 ### AV14 · `states_schema` dispatch and the `look-` entity
 
-`build_scenario_comparison_czml.states_schema` dispatches on the record keys
+`comparison_sources.states_schema` dispatches on the record keys
 (`optimizer_states`/`simulator_states` → `opt-` + `sim-` entities; `predicted_states` +
 `observed_states` → `pred-` (purple `PREDICTION_COLOR`, kind `predicted`) **plus `look-`**
 (same RGB at alpha 85 `LOOKBACK_COLOR`, kind `lookback`) — see the anchor-shift gotcha in
@@ -492,7 +492,7 @@ that divergence is a known open item (see the README's "Future Improvements").
   = 判决的结局 + 它，`prior_free_generation.FREE_OUTCOMES` 的镜像），航迹到那一步结束、没有越过入口；读取器只在叠加层的
   `generation.procedureMasks` 含 `procedure-altitudes-v2`（`TRAINING_PROCEDURE_ALTITUDES`）时接受这个结局。实时执行器重飞时带回
   这几套屏蔽和数据摘要，后端核对后在同一步截停（AV26）。导出器拒绝在程序屏蔽下画的正式读数，结果表的说明写明这一点；修法见仓库
-  the open items（2026-09-26）。
+  `notes/code-health-followups.md`（2026-09-26）。
 
 ### AV33 · Training 的详情页：左栏不再展开长内容（2026-09-27）
 
@@ -831,9 +831,9 @@ indeterminate on another runway.
   已算好的比较（`changeControls` 是用户改操纵量的唯一入口）——那次比较飞的是改之前的操纵量；被清掉的只是这次的结果和它的图，
   历史平均图不受影响。后端请求进行中（Compute、Start、Reset，`isBusy`）操纵量和 Simulation 都锁住，回来的结果一定对应屏幕上的
   操纵量。
-- **两份状态，不混用**：`liveSnapshot` 是后端实时模拟的状态，`playbackSnapshot` 是 Fly 的比较 CZML 回放按时钟采样的状态；屏幕上
+- **两份状态，不混用**：`useLiveFlight` 的 `snapshot` 是后端实时模拟的状态，`playbackSnapshot` 是 Fly 的比较 CZML 回放按时钟采样的状态；屏幕上
   读数用的 `snapshot` = 没有载入比较时取前者，否则取后者。所以去别的任务再回来，暂停着的实时飞行仍是"Resume / Paused"、飞机还在；
-  Start 只在实时会话还在时（`isEnabled`）才接着飞。
+  Start 只在实时会话还在时（`isLive`）才接着飞。
 - **回放卸载时停掉它驱动的时钟**（`useDynamicsComparisonPlayback` 的清理里 `shouldAnimate = false`）：否则正在播的比较被 Start、
   改操纵量或换任务卸掉后，时钟还在空转（浏览器核对时发现）。
 - **RNAV 跑道只用来选起点**：Fly 用它列出可选的起点 RNAV 点（`startRunwayId`），并引导地图上的放置。RNAV 点按跑道读取
@@ -886,6 +886,10 @@ indeterminate on another runway.
 - 测试：Vitest 用 Python 写出的夹具（`src/data/__tests__/fixtures/stage_a/`，经 `stageA.ts` 读），不手写、不手改。
 
 ### AV46 · a traffic window's `traffic` field: the recorded aircraft around the commanded one, on its clock (2026-10-05)
+
+**Retired 2026-11-20** (architecture review §5, the user): the builder no longer publishes M1/M2 runs; every `traffic:`
+mode is refused by name, so nothing writes `traffic` or `scene` any more (the frontend's readers of them are left, a
+frontend change the user has not ordered). The text below is the record.
 
 `build_scenario_comparison_czml.py` publishes the windows of `optimization/traffic_optimization.py m1` with no
 extra argument: **a `--summary` whose `mode` is `traffic:m1`** (a MIRROR of what `traffic_optimization.py` stamps) requires
@@ -960,6 +964,8 @@ blue), and a pink row **"Recorded traffic — not controlled"** (`COMPARISON_TRA
 
 ### AV47 · an M2 run as one scene: every group on one clock, the background once (2026-10-06)
 
+**Retired 2026-11-20** with AV46 (see there). The text below is the record.
+
 Contract: `docs/optimization/multi_aircraft_optimization/design.md` §9 "Viewer, M2: one scene". An M1 run is a set of
 independent windows (AV46); an M2 run (`traffic_optimization.py m2`: the scheduled blocks of one directory, one
 `summary.json` of mode `traffic:m2`) is ONE scene, because its aircraft are scheduled against each other.
@@ -1003,6 +1009,9 @@ Measured on the 12-group KRDU example (one 30-minute block): 12 groups (1 unsolv
 2368 s); `check-publication` reports 0 errors.
 
 ### AV48 · the Optimize task's multi-aircraft mode: a backend job, its files fed to the comparison layer (2026-10-06; the scenario list instead of a date, T12)
+
+**Retired**: the job panel 2026-11-03; what was left of it (the outcome names `utils/trafficOutcome.ts`, the scene clock
+labels, `GET /traffic/arrivals`) 2026-11-20 with AV46/AV47. The text below is the record.
 
 Contract: `docs/optimization/multi_aircraft_optimization/design.md` §10 (step T11). Backend: `apps/aeroviz_backend/CLAUDE.md`
 ("Traffic jobs"). **Optimize has a mode selector** (`OptimizeKindSelect`, in `WorkbenchLeftDock`): *Single aircraft* (the
@@ -1523,7 +1532,7 @@ a dot.
   local north (east-north-up frame), its `rotation` −course (Cesium rotates counter-clockwise). Aircraft are unchanged:
   commanded aircraft are the 3D model (AV42), traffic is a round point (AV55). The flown trajectory's end and the
   correction instructions stay points (events on a trajectory, labelled).
-- **Three label switches** (`data/trainingLabels.ts`): Aircraft, Failure and now **Runway labels** — the designator at each
+- **Three label switches, off by default (the user, 2026-11-22)** (`data/trainingLabels.ts`): Aircraft, Failure and now **Runway labels** — the designator at each
   threshold (`useTrainingTrackLayer`, `showLabels` without a rebuild) and the "DA 23L · … m MSL" / "FAF 23L · … m MSL" texts
   (`drawProcedureLimits(…, labelled)`, rebuilt as the procedure layer already is on each change of the runway in force).
 - **The legend lists what is drawn** (`components/TrainingLegend.tsx`, takes the `flight`): grouped Aircraft /
@@ -1726,10 +1735,8 @@ The user: "信息要有层级 要简洁 不能重复 … 不要有 evaluation no
   ("Accuracy", "At the threshold", "Timing", "Kinematics (p95)"), each row said once: the pass rate holds the verdicts
   (no counts of successful / failed beside it); a pass on another runway is in the landing rate where one is shown,
   else one row of its own.
-- **No notes block.** One ⓘ in the card's head ("What the measures mean") lists general definitions (`GLOSSARY`) of the
-  measures the card shows — never one result, experiment or its intent. It is the Learning view's ⓘ
-  (`training/NotesToggle` + `NotesList`): one ⓘ per block, its notes a list below, the same glyph and colour in both
-  views; not one ⓘ per row (ten icons in a narrow card, and a term like "Landing check" serves several rows).
+- **No notes block, no ⓘ.** The card's ⓘ of general definitions was deleted on 2026-11-23 (the user: Details says it,
+  beside each entry, AV83).
 - The Details window keeps its titles ("… Evaluation Report") and the result's name in its subtitle.
 - One word for one thing: the outcome colours read "Pass", "Pass on another runway", "Fail", "Indeterminate" for a
   model's and the optimizer's tracks alike; a pass rate shows its count ("60.0% · 6/10") wherever the card has it (the
@@ -1834,3 +1841,236 @@ The user: "evaluate 左边栏 前端加个功能 加个开关 打开后可以把
 - **No reload**: `TrackDrawing.setLineWidth(px | null)` builds the layer's lines again at the new width (the points,
   entities and loop are kept; a line changing its colour at a loss keeps its two parts, AV70); a removed layer stays
   removed. A layer drawn while the switch is on is drawn at once at its width (`drawTracks`' ``lineWidthPx``).
+
+### AV72 · Procedures draws the LPV W OCS the masks use, from the procedure file (architecture review 1.8, the user 2026-11-20)
+
+Before: the Procedures view drew LPV/GLS "W/X/Y" surfaces it estimated itself (`GPA_TCH_DEBUG_ESTIMATE`: the LNAV outer
+width × 1 / 1.25 / 1.5 along a GPA/TCH line), labelled "LPV W" though its angle and origin were not the W OCS the
+procedure masks and the thesis use (`simulation/vocabulary/masks/procedure.py`, 8260.58D 3-4-4). Now an LPV final's W
+surface is the airport's procedure file (`training/procedure_v1.json`, `training_procedure.procedure_block`): its floor
+along the course is the centerline, the region's two sides at the floor's height the ribbon (`buildWOcsSurface`, a
+MIRROR of the exporter's point layout; its straight edges miss the floor's bend at the origin by ≤ 2 m). The file is read
+once per airport (`loadAirportWOcs`, by the Procedures loader and the details page); runway `RW05L` is the file's `05L`.
+An airport without the file (no Training sets) or a runway it does not hold has no W surface, said by an INFO diagnostic;
+GLS and the X/Y surfaces are not built (they stay listed as missing in the final-surface status). The surface is a
+protection surface (`PROTECTION` level), drawn at its height (MSL, as every Procedures surface), not lifted; its 2D
+profile line shows from the same level, the segment debug labels only at `DEBUG`.
+
+
+### AV73 · The wind in 3D, and Fly's wind (the user, 2026-11-20)
+
+The Layers switch **Wind** (default off; also "Show wind in 3D" in Fly's Wind card) draws the wind as drifting
+streaks (`wind/useWindLayer.ts`, one `BillboardCollection`; particles `wind/windParticles.ts`): five heights
+(`DRAWN_HEIGHTS_M` 300 / 900 / 1,500 / 2,400 / 3,600 m MSL, drawn at that height as HAE: ~30 m off, stated), 260
+particles each over a 32 km disc around the airport, moving with their height's wind 60× sped up, a comet image turned
+along the wind and foreshortened by the line of sight by hand (a billboard faces the camera), coloured by speed on one
+scale (0 cyan → 30+ m/s red) shared with the legend. The legend (`WindLegend`, bottom left of the globe) gives the time,
+each height's wind (arrow, FROM direction, speed) and the scale. The page interpolates no wind: a recorded profile is
+the backend's (`GET /wind/profile?airport=&utcS=`, every grid height, null where unknown; `wind/windData.ts` keeps the
+drawn heights, refuses an answer without one, asks once a minute of shown time and keeps the last 240). Which wind
+(`WindScene`, a leaf): **Fly** the flight's (`wind/flyWindStore.ts`, now `wind/windStores.ts`, published by the panel: none, the set wind at
+every height, or the recorded wind at the flight's UTC); **Evaluate** the recorded wind at the SELECTED flight's UTC —
+the Evaluate clock is a fixed epoch at every track's first reception, a track ends at its landing, so UTC = the key's
+landing time − its duration + the clock's time since start (`flightUtcS`); no selection, no wind. Learning (no clock)
+and Solve draw none. **Fly's Wind card** (`PilotWindCard`): No wind (= the page's wind switch off, AV77) | Set (from °,
+m/s ≤ 60) | Recorded (a day of `GET /wind/days` and a UTC start; disabled at an airport without a field); the reset
+sends `wind` (`PilotWindSetting`); the live panel shows Airspeed, the wind where the aircraft is (from, speed), head/
+cross on the heading and ground speed/track (`snapshot.wind`, the backend's `format_wind`); a comparison playback flies
+no wind and shows none (`wind: null`). Screens checked in headless Chrome 2026-11-20 (KRDU 1 May 12:00 UTC: the
+easterly below 1 km and the westerly above read at a glance).
+**Fly's plant is the executor's C++ plant** (the user, 2026-11-20: casadi is only the optimizer's flight model;
+`simulation_backend` steps `executor.airframe_plant`): its row holds the ground velocity, the page's state the air
+velocity (`ground_row` / `air_state`), the wind held over each integrator step as the executor holds it over a cycle. In
+still air it ends 1e-9 m from the optimizer's `LagSimulator` after 1 s (`tests/test_simulation_backend.py`); the
+comparison playback (`compare_lag_dynamics`) still flies the casadi models it compares.
+
+### AV74 · An air-referenced Training set, and the page's wind switch (the user, 2026-11-21)
+
+A set whose vocabulary says `wordsFrame: "air"` (written only under an air-referenced spec; absent = `ground`, the
+spec's own rule) has words in the air: a heading word says `headingDeg`, a speed word `iasMps` (indicated airspeed), and
+every observed and flown track — and a live answer's track — carries an `air` block (heading, IAS, wind east/north at
+each point; `training_sets.air_payload`). The reader turns each track into the values the words are judged on
+(`wordFrameOf`: `wordHeadingPlotDeg` on the track's branch, `wordSpeedMps`, `wind`); the heading and speed charts plot
+those, their captions say heading / indicated airspeed and the wind at the cursor (`windText`: from °, m/s). A ground
+set reads exactly as before. **The wind switch** (`AppContext.windOn`, `WindSwitch` above the layers, on by default) is
+sent as `windOn` with every live flight (stages A–D) and every Solve two-tier run; a switch drops Solve's answer. Off,
+the backend flies an air set's segment, from the word on, in its field made calm and does not hold that to the export (AV81):
+the answer's `wind.comparedWithExport` is false and the status line says how far off the stored path it is; the reader refuses an answer flown under the other
+switch. Solve off gives the speaker's wind inputs, the masks and the executor no wind (a ground line: no change).
+
+### AV75 · One wind switch, the wind panel in the right column, Evaluate's smooth follow (the user, 2026-11-22)
+
+**One wind switch.** `WindSwitch` (Camera panel, above Layers; a sliding switch "Wind", `role="switch"`) is
+`AppContext.windOn` and nothing else: on, the wind input is sent (AV74) AND the wind is drawn with its panel; off,
+neither. The Layers chip "Wind" (`layers.wind`) and Fly's "Show wind in 3D" are deleted; default on (AV74's default),
+so the wind is drawn by default. In Fly the switch is also the Wind card's "No wind" (one variable, AV77).
+**Every task draws a wind** (`WindScene`, AV73 otherwise): Fly and Evaluate as AV73; **Learning** the recorded wind at
+the flight on screen at the selected time (`entryTimeUtc` + the cursor's flight time, `trainingUtcS`), a minute at a
+time; **Solve** the recorded wind at the scene's takeover time (`t0Utc`, published by `SolvePanel`,
+`wind/windStores.publishSolveSceneTime`), with an answer on the clock at the clock's UTC. The backend needed no change:
+the live segment and `/solve/run` already take `windOn`, `/wind/profile` serves every airport with a field.
+**The wind panel** (`WindPanel` → `WindLegend`) is in the right column under the Camera panel (`InspectorColumn`); the
+Procedure panel is in the grid area under the column (`ops` under `hud`), so the wind panel is always above it. It
+collapses with the inspector. The footnote is at most two lines (CSS line clamp; the text is its title): "Heights MSL ·
+streaks 60× real speed", and for the recorded wind "· Source: NOAA MADIS ACARS, netCDF" (W1: the MADIS hourly ACARS
+netCDF files, `fetch_madis_acars.py`; the field `simulation/wind/field.py`).
+**Evaluate's follow** (`scene/smoothFollow.ts`, from the Flights list; corrected 2026-11-22 after the user's test):
+Cesium's tracking as in Fly, of an anchor on the row's aircraft (the entity of the drawn layer the rows come from,
+`trajectoryDataSource`, whose position moves with the clock). Tracking starts only once the anchor has a position (the
+aircraft's at the clock's time). Its `viewFrom` is a `ConstantProperty`: 3 km from the aircraft on the camera's heading,
+at its pitch held to −60…−20° (east-north-up, the anchor's tracking frame), whatever the camera's distance before; the
+camera looks at the aircraft from the first tracked frame, then orbit and zoom are the user's. The anchor is the
+aircraft's position plus a gap that is zero but after a step > 1.5 km in one frame (a scrub, a loop), which then decays
+with τ = 0.6 s wall time. Any other `trackedEntity` (another row, Reset view, a reload) ends it.
+**The first version's bug** (camera "from space", aimed wrong): its `viewFrom` was a `CallbackProperty` returning a
+value without writing into ``result``. `EntityView.update` reads ``viewFromProperty.getValue(time, this._offset3D)`` and
+uses `_offset3D`, which stayed zero; `updateTransform` then restores the camera's saved WORLD position as an offset in
+the entity's frame (``saveCamera``) and `lookAtTransform(transform, undefined)` sets no offset: the camera sat ~6,400 km
+from the aircraft, its direction a world vector read in the local frame; the range easing then pulled it in. Also,
+tracking was set before the anchor had a position (Cesium waits for one, so harmless, but now never done).
+
+### AV76 · Play in the sentence bar, one playback for two buttons (the user, 2026-11-22)
+
+The user's order: in the Learning view's sentence bar at the bottom, a Play button left of the progress bar (the time
+scrubber). `TrainingSentenceBar`'s `ScrubberPlay` puts the cursor slider's own button (`training/CursorSlider.PlayButton`:
+the same look, `aria-label` Play/Pause, `aria-pressed`, the title "Play the tracks from the cursor at N× (no flight is
+computed)") in the bar's gutter, left of the scrubber's track, on the bar's axis (`sentenceAxis`, the flight's clock, in
+every stage). It is AV50's playback, not a second one: **`useCursorPlayback` keeps ONE playback and ONE speed in its
+module** (`useSyncExternalStore`), so both buttons say Pause while either plays and either pauses it. The hook that
+started the playback owns it: its axis gives the start and the end (Play at the end starts from 0; the playback stops at
+the end), and only it moves the cursor — two buttons never play twice as fast. Stage D's slider plays the window scene's
+axis, the bar the aircraft's flight axis. The speed is the one chosen at the slider's right (1–50×, 10× first); the bar
+has no speed control. The playback also stops when the user takes the bar's scrubber (`stopCursorPlayback`), when the
+owner's axis changes or it unmounts, and outside the Training task, as AV50.
+
+### AV77 · Fly's "No wind" is the page's wind switch: one variable (the user, 2026-11-22)
+
+The user's order: in Fly the Wind card's option did not turn the wind layer on or off; the two must be bound both ways
+and behave the same — not by a binding in the view, but by being THE SAME VARIABLE. **`AppContext.windOn` is the one
+on/off of the wind, in Fly too.** The card keeps only the wind it would fly when on: `chosenWindKind` (Set | Recorded,
+never none; Recorded until the pilot chooses), the Set values and the picked Recorded start (`wind/useFlyWind.ts`). The card's
+kind and the reset's `wind` are derived where they are read (`windSetting`): `windOn` false → `{ kind: "none" }`;
+else the chosen wind. "No wind" on the card calls `setWindOn(false)`; "Set" or "Recorded" `setWindOn(true)` and
+records the choice; the Camera panel's `WindSwitch` only sets `windOn`, the same in every view. No effect syncs two
+states, so nothing can oscillate. Rules: on with no Recorded start picked, the start is noon UTC of the airport's first
+recorded day; at an airport with no recorded wind a chosen Recorded flies the card's Set wind and the card shows Set (the note
+says why); while the days load or could not be read there is no wind to fly yet, and Start and Reset wait (AV82).
+A change of the airport clears the picked start (a recorded wind belongs to its airport) and keeps the chosen kind.
+A change during a live flight on its way (AV78), from the card or the switch, waits for the next Reset (`awaitsReset`, AV73): the live
+flight flies the wind of its reset. Because `windOn` is on by default, Fly now opens with the recorded wind (formerly
+No wind), and a switch set in Fly holds in Learning and Solve, as the switch always did between views.
+
+### AV78 · Fly's wind after a Reset, and the flight history (the user, 2026-11-22)
+
+**The wind after a Reset.** A Reset opens a session at 0 s that flies the wind of the reset; the wind layer and panel read
+that wind, so after a Reset neither the Wind card nor the page's switch changed what was drawn (a Reset in still air: no
+wind could be shown at all). The user: the wind is an input, after a Reset it can be changed as after End, and by the card
+or by the right panel's switch the same. Now `useLiveFlight` derives it: a session that has not moved (not flying, 0 s) whose
+wind differs from the one set is no live flight (phase `leftAtStart`; every reader asks `isLive`) — the aircraft, readout and
+End go as after End, the START marker shows the start, the wind layer draws `windSetting`, and Start resets with it. The
+wind set back, the flight at its start stands again. No effect, no second path: the card and the switch only set
+`windSetting`. A flight on its way (flying, or paused after 0 s) keeps its wind until Reset. A Reset pauses the flight
+before it asks (a step between the reset's answer and the pause had flown the new flight).
+**The flight history.** The list "Flight history", above "Compare dynamics": the last three flights that moved and are
+over (End, Reset, a new start after an input edit, Compute), each with a checkbox for its whole path in 3D
+(`PilotFlightHistory`; the list is the comparison's, `TrackVisibilityList`), its number, type, duration (to the newest
+answer, up to ~1 s past the drawn aircraft) and wind. Kept by the page: a reload or another airport empties it; other
+tasks draw none of it.
+
+### AV79 · Learning: the newest set opens; a word not flown says why (the user, 2026-11-22)
+
+Single Command opened the index's first, oldest set, made from `instruction_language/v19_20261014`, which the disk cleanup
+of 2026-11-19 had deleted: each word asked for was a 500, and the bar said only "not flown" (the reason in its tooltip).
+**Order.** `trainingSetNames.newestFirst` (an index lists its sets in the order they were written) orders the chooser of
+every kind and gives the set opened first. **Reason.** The bar's line is "not flown: <reason>", `autopilotFailureText`
+(of the failure's kind, AV82): the backend's own words for a refusal; "the backend refused this set" where they hold a path; "the data this set was flown
+with is deleted" for a missing file; "the backend failed" / "the backend did not answer" / "the answer cannot be read" else.
+The whole problem stays in the tooltip.
+**Rule for a cleanup**: an instruction or executor artefact is read by every published set made from it (`source.instructions`,
+`source.executor`): look there before deleting one.
+
+### AV80 · Learning 3D: a solid line is a track, a filled point an aircraft (the user, 2026-11-22)
+
+- **A loss of separation** (`useTrainingWindowLayer.drawLosses`): a dashed red line, a hollow red ring (`chartSymbols`
+  `loss`, its hole just the aircraft's point with its outline: 13 px) at each aircraft's place — they were filled red points, read as
+  aircraft. Until then dashed meant "no commanded aircraft answers for it" (D145); that loss is now thinner (2 px for 3) and
+  at opacity 0.55.
+- **The end of the flown trajectory** (`useTrainingTrackLayer`) has no mark, only the outcome's label (the user,
+  2026-11-22): the line ends there. It was a filled point, read as the selected aircraft at the loss, then a hollow square.
+- **The OCS floor** (`scene/trainingProcedure.ts`; not the glidepath, which is above it) is a translucent purple surface: the
+  floor's height at the region's two edges (`floorRows`, one polygon per pair of rows: one for the whole final was up to 4 m off; shared with the Procedures view's W surface, AV72), opacity 0.6 for
+  the runway the masks act on and 0.3 for the others (at 0.35 / 0.15 it read as grey over the imagery).
+- **The legend** has the line dashed, a row "aircraft at the loss" with the ring, the floor as an area, and "outside a check" dashed as it is drawn.
+- Where a selected instruction was said has its label and no point (the yellow outline begins there); where the autopilot
+  took over has no mark (its line begins there; the user, 2026-11-22).
+- Still dashed though a track: a silent aircraft's (D144), a ground trace, and any track where terrain or a nearer line hides it.
+
+### AV81 · The live segment is red when it leaves the drawn flown path (the user, 2026-11-22)
+
+`autopilotColour` (`segment.path`): blue on the flown path the view draws, red when any state of the segment is more than 25 m from it, on the
+ground or in height (`TRAINING_DEVIATION_EDGES_M[0]`), or when it was flown to another outcome than the sentence's; the same
+for every word. Until then red meant "flown on to an outcome other than a landing", so a word stopped at the next word of its
+column was always blue. The distance is in place, not in time (`trackSampling.farthestFromLine`: the flown line
+from the word on, extended by its last 2 s step, since the live flight has 1 s cycles); it is of the segment only, where the answer's `stored` is of the whole flight from the
+first predicted step. The status line says it, in the segment's colour, when it is off the path and always with the wind off: "wind off: 412 m off the stored path".
+Measured on the running backend (KRDU, stage A v27, a stage C and a stage D set): wind on ≤ 3.4 m, every segment blue.
+**With the wind off a segment starts on the path** (the user, 2026-11-22: "A"): the backend flies the sentence from its first
+predicted step to the word in its wind, as the export did (those rows are held to the export's bound and refused past it), and
+from the word's cycle on in no wind (`fly.fly_segment`, `SingleExecutor.set_wind`). The state is kept: the ground velocity goes
+on and the airspeed steps by the wind. Until then the whole flight was in no wind: a later word's segment started up to 2 km off
+the path, and a word the calm flight did not reach was answered with an empty track. Measured (KRDU v27, 6 flights, 18 words):
+starts ≤ 0.06 m from the exported path; from the first word 302–2219 m off it at most, from a middle word 11–141 m, from the last
+5–47 m; a wind-off segment within 25 m is blue.
+
+### AV82 · The review of 2026-11-22: one definition for what had several (the user: look for bugs, reduce patch-like code)
+
+Bugs. **Fly kept nothing across Evaluate and Learning**: the dock mounted the PilotPanel in Fly and Solve only, so a visit to
+another task lost the flight history and the chosen wind (AV78 says they are kept by the page); now it stays mounted, hidden,
+from the first visit to Fly on (`WorkbenchLeftDock`). **A wind nobody chose**: while the recorded days loaded or could not be
+read, "Recorded" flew the Set wind's 10 m/s from 270°, and a Reset flight vanished when the days came; now there is no wind
+setting until they are known (Start and Reset wait, the card says why and has Retry; `wind/useFlyWind.ts`). **A follow that
+waits for its flight took the camera later**, with nothing selected or in another task: `followEntity` returns its stop and
+`FlightTable` owns it (the clicked flight is followed while it is the selected one and Evaluate is shown). **The bar coloured
+how a flight ended by where it flew** ("landing failed" in blue): now the words about the path are coloured.
+Structure. The live executor has one request with a typed failure (`trainingAutopilotRequest.ts`; the bar words its kind, no
+regex over a message), one hook, and a route per set kind (`trainingAutopilotRoutes.ts`); where a segment is against the drawn
+path is one value (`segment.path`). A traffic aircraft's class is one classifier (`trafficClassOf`) for its colour, words,
+legend row and count. The procedure limits are built once a set and recoloured (`useProcedureLimits`; 60 polygons a runway were
+removed and tessellated again whenever the runway in force changed). The wind drawn is a pure function of the task
+(`wind/windSource.ts`), held once, in the store. `TRAINING_DEVIATION_EDGES_M` is in `utils/trainingWordColors.ts`: from
+`trainingDeviation.ts` it closed the one import cycle of `src`.
+**Fly's live flight is one hook** (`pilot/useLiveFlight.ts`): the flights and whether the newest one's session stands; its
+phase, state, poses, wind and history are read from them (a flag for "enabled", one for "flying" and a copy of the last state
+had to agree by hand in four places). Hidden, it never flies on.
+
+### AV83 · Evaluate's Details opens fast: the drawn flights listed, 3D first, notes behind ⓘ (the user, 2026-11-23)
+
+A ground-truth evaluation report is 50–180 MB (KAUS 26,287 rows); the window rendered a table row a row and an SVG circle
+with a title a dot in two charts — several hundred thousand nodes mounted at once, seconds of a frozen page. Now:
+**the per-trajectory list holds only the flights drawn on the map** (`shownFlightKeys`: the drawn layer's flight ids, matched
+on a row's `flight_key`; the caption says "the N flights drawn on the map, of M evaluated"); the cards, the aggregates and
+the charts stay the whole report's. **A chart's dots are one path a verdict colour** (`DotPath`, a round-capped zero-length
+segment a dot), the hovered one read from the pointer's position (`HoverMark`). **The 3D deviation chart is the grid's first**
+(it was in the second row, under the fold), and is drawn without its wireframe when the rows share no gate (KRDU: 128 rows
+on a 30.48 m runway), its note saying so (`createDeviationScatterRenderer(…, gate | null)`). **No paragraph of explanation**:
+each explanation is an ⓘ (`NotesToggle`) beside what it explains — the speed-gate switch, the lateral, the absolute vertical
+and the crossing ground speed rows — one short line in plain words, a UI hint, never the thesis's wording (the user: the
+first notes read like the paper). The Evaluation card's own ⓘ ("What the measures mean", AV67) is deleted: what it said is
+in Details.
+
+**One total, and the card's counts** (the user, 2026-11-23: the card and Details said different totals and
+indeterminates; "how many tracks we evaluated is the one total, every other number is noise"). Details opens on the
+published three gates, the card's (it opened on a client-side two-gate view: KSMF pass 8,816 / fail 11 against the
+card's 8,646 / 181); its first card is the flights evaluated (`report.total`), the only total shown — no count of the
+runway arrivals the subset came from, no threshold-crossing rate over all arrival candidates (9,238 / 9,532, another
+population; deleted from the Evaluation card too), no solve rate of recorded tracks (1 by construction); pass rate,
+failed and indeterminate each once, in their own cards; the speed gate's pass rate over the same total (a flight whose
+speed could not be judged is not a pass); the aggregates' caption is "Aggregates". The report's `observed` block (the
+crossing rate over all candidates) is no longer read: the reader neither declares nor checks it, and the backend's
+observed summary does not send it. A row's `flight_key` is required — the list matches drawn flights by it. A crossing whose
+height could not be read (EV24; KSMF 9) reads "no height" in the list, and the charts' note says why it is not drawn. The aggregates table's headers and
+labels start with a capital. **The dev server gzips `public/`'s JSON** (`vitePlugins/gzipPublicJson.ts`, tested; level 1; 180 MB →
+24 MB): the gzipped bytes are kept by file and ETag (size + mtime) up to 256 MB
+of this server's memory — a file's older ETag dropped, a file larger than the bound served but not kept — so only a
+file's first request pays the ~3 s of compression; a repeated one is answered 304; a client refusing gzip (`q=0`), a
+Range or an unreadable file goes on to Vite with no header set.

@@ -14,6 +14,9 @@
  * Procedures is NOT a task — the procedure panel is rendered separately (gated on
  * `proceduresOpen`) so it can coexist with whichever task is active.
  *
+ * FLY KEEPS ITS SET-UP: the PilotPanel stays mounted from its first visit on — hidden in the other tasks, its scene off —
+ * so a visit to another task loses nothing of what was set up and flown there.
+ *
  * TRAINING KEEPS ITS SESSION at the airport it was opened at: the TrainingPanel stays mounted — hidden in the other
  * tasks — so leaving Training and coming back finds the same set, flight, word and live answer, and downloads nothing
  * again (the index and the sample — KRDU's is 6 MB). Another airport opened in another task drops it
@@ -60,20 +63,17 @@ export default function WorkbenchLeftDock({
   const [trainingAirport, setTrainingAirport] = useState<string | null>(null);
   const [solveMode, setSolveMode] = useState<SolveMode>("multiAll");
   const [solver, setSolver] = useState<SolveSolver>("twoTier");
+  const [flyOpened, setFlyOpened] = useState(false);
+  if (mode === "fly" && !flyOpened) setFlyOpened(true);
   if (mode === "training" && trainingAirport !== activeAirportCode) setTrainingAirport(activeAirportCode);
   if (mode !== "training" && trainingAirport !== null && trainingAirport !== activeAirportCode) setTrainingAirport(null);
 
   let task: ReactNode = null;
-  if (mode === "fly" || mode === "optimize") {
-    // The PilotPanel keeps its place in the tree (the last child) in Fly and Solve, hidden in Solve (its scene off): a
-    // visit to Solve never loses what was set up in Fly.
+  if (mode === "optimize") {
     task = (
       <>
-        {mode === "optimize" ? (
-          <SolveTaskHeader mode={solveMode} onMode={setSolveMode} solver={solver} onSolver={setSolver} />
-        ) : null}
-        {mode === "optimize" ? <SolvePanel key={activeAirportCode} mode={solveMode} solver={solver} /> : null}
-        <PilotPanel hidden={mode !== "fly"} />
+        <SolveTaskHeader mode={solveMode} onMode={setSolveMode} solver={solver} onSolver={setSolver} />
+        <SolvePanel key={activeAirportCode} mode={solveMode} solver={solver} />
       </>
     );
   } else if (mode === "evaluation") {
@@ -81,7 +81,7 @@ export default function WorkbenchLeftDock({
       <>
         <ControlPanel observedVerdicts={observedVerdicts} />
         <FlightTable flightIds={flightIds} flightSummaries={flightSummaries} />
-        <EvaluationSummary observedEvaluation={observedEvaluation} />
+        <EvaluationSummary observedEvaluation={observedEvaluation} shownFlightIds={flightIds} />
       </>
     );
   }
@@ -89,6 +89,7 @@ export default function WorkbenchLeftDock({
   return (
     <div className="workbench-left-dock">
       {task}
+      {flyOpened ? <PilotPanel hidden={mode !== "fly"} /> : null}
       {trainingAirport !== null ? <TrainingPanel key={`training:${trainingAirport}`} hidden={mode !== "training"} /> : null}
     </div>
   );

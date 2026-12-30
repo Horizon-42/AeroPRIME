@@ -51,10 +51,12 @@ def test_speakers_give_the_groups_and_the_record_of_speaking_here(setup, tmp_pat
     finally:
         speakers.close()
     assert gc.get_freeze_count() == 0
-    assert sorted(p.name for p in there.iterdir()) == ["groups_0.pt", "groups_1.pt", "record_0.json", "record_1.json"]
+    assert sorted(p.name for p in there.iterdir()) == ["groups_0.pt", "groups_1.pt", "record_0.json", "record_1.json",
+                                                       "rollouts_0.pt", "rollouts_1.pt"]
     assert [json.loads((there / f"record_{k}.json").read_text())["record"] for k in (0, 1)] == \
         [json.loads((here / f"record_{k}.json").read_text())["record"] for k in (0, 1)]          # written by the workers
-    assert all((here / name).read_bytes() == (there / name).read_bytes() for name in ("groups_0.pt", "groups_1.pt"))
+    assert all((here / name).read_bytes() == (there / name).read_bytes()
+               for name in ("groups_0.pt", "groups_1.pt", "rollouts_0.pt", "rollouts_1.pt"))
     torch.save(model.state_dict(), tmp_path / "state.pt")
     wrong = [{**window_record(windows[0]), "row0_s": windows[0].row0_s + 4.0}]
     with pytest.raises(ValueError, match="other windows"):

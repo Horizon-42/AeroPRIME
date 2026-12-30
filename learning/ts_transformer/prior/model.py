@@ -1,5 +1,5 @@
 """The prior's network: one aircraft's rows, a causal time attention (C-Attn) with RoPE on seconds, candidate runway
-tokens, and five heads drawn in the order of the columns (primitives rwy, hdg, alt, fpa, spd).
+tokens, and four heads drawn in the order of the columns (primitives rwy, hdg, alt, spd).
 
 **A row's input** (`batch.RowTensors`; the thesis's input embedding) is the sum of: the projected own state, the time
 since each column's word, G and the heading in force (sine, cosine); one embedding for each other column's word in force
@@ -23,12 +23,34 @@ row.
 1 rad/s (a period of 6.3 s: a 2 s row is a third of it) to 10,000^(−15/16) rad/s (a period of approximately 35,000 s,
 ten times the longest sentence with a go-around).
 
-**Heads** (the thesis's output heads, column by column). Five columns in `COLUMNS` order. Column k's head reads the
+**Heads** (the thesis's output heads, column by column). Four columns in `COLUMNS` order. Column k's head reads the
 hidden state plus the embeddings of the classes the earlier columns chose at this row (the truth in teacher forcing, the
 sampled ones when the prior speaks). The runway head scores each candidate, ``q(g) · token_j / √d``, after "unchanged"
 and "go-around" (`batch.RUNWAY_FIXED_CLASSES`); a padded slot is −inf. At the first predicted step "unchanged" is −inf
 in every column and "go-around" in the runway column (the grammar's first step; the speaker's feasibility masks come on
 top).
+
+**Positions** (design notes/two_tier4_offset_stage_b_handover.zh.md §2.5). A word of a column after the runway is a
+class and its position p in the class's band. After a column's class (and its embedding in g), its POSITION HEAD reads g
+and gives the column's position distribution (`PositionHead`): a logit of "a new position is said" (else the one in
+force holds) and a mixture of `PriorConfig.position_mixture` Gaussians, each truncated to [0, 1], each with its centre
+in [0, 1] and its spread at least `LEAST_SPREAD` (the user 2026-12-08: the Kumaraswamy mixture before it learned
+needles, a and b up to 54 and 1827, whose density ratio in post-training reached 1e14; a spread with a floor bounds how
+fast a density can change). Its distribution function is `torch.special.log_ndtr`, differentiable and kept in log space
+(`PositionOutput`). A row that says a class says its position
+(the grammar), so there the new position is certain. Then the position in force after the row and whether it was said
+are added to g (`after_position`), so the later columns read them (the speed the altitude's target). The positions in
+force enter a row's input beside the own state.
+
+**A position's probability** (`position_log_probability`; the user 2026-12-08: post-training trains the positions
+too). A speaker draws a column's position part in two steps: "a new position is said" by its logit where it is free
+(the class is "unchanged" and the position in force lies inside the row's part [low, high]; elsewhere a new position
+is certain), then the position from the mixture truncated to [low, high] (`speaker.truncated_draw`; a part narrower
+than `POINT_WIDTH` is a point, certain). Two terms, each scored alone (the user 2026-12-08, after the method review: a density ratio past the
+clip must not take the "said" decision's gradient with it): the log of the "said" Bernoulli where it was free, and the
+log density of the position truncated to the part where a new one was said, log f(p) − log(F(high) − F(low)). A
+temperature does not touch them (the speaker
+draws the position at temperature 1).
 
 **Row by row** (`Prior.extend`): every layer reads a row and the rows before it only, so a speaker that adds one row a
 step keeps each layer's rotated keys and values (`Past`, allocated once for every row it will hold, written in place)
@@ -50,21 +72,32 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass, fields
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
 import torch
 from torch import nn
 
 from vocabulary.words import COLUMNS, RUNWAY, Words
 from ts_transformer.prior.batch import (
-    IN_FORCE_WORDS, OWN_FEATURES, RUNWAY_FIXED_CLASSES, RUNWAY_GO_AROUND_CLASS, RUNWAY_UNCHANGED_CLASS, RowTensors,
-    variant_features,
+    IN_FORCE_WORDS, OWN_FEATURES, POSITION_COLUMNS, RUNWAY_FIXED_CLASSES, RUNWAY_GO_AROUND_CLASS,
+    RUNWAY_UNCHANGED_CLASS, RowTensors, variant_features,
 )
 from ts_transformer.prior.cache import CACHE_STEP_ROWS, Past
 
 #: The columns after the runway, whose words are classes of the vocabulary spec (`Words.class_counts`).
 WORD_COLUMNS = COLUMNS[1:]
 ROPE_BASE = 10_000.0
+#: The least spread (standard deviation before the truncation, in band units) of a position head's Gaussians (the
+#: user 2026-12-08). Measured on the base of 12-07 (Kumaraswamy) at 548,000 train rows that say a position: the spread
+#: of its heaviest distribution had its 1 % quantile at 0.017-0.025 and its median at 0.05-0.065, so the floor binds on
+#: few rows the data asks for; a centre moved by 0.001 changes the log density within 3 spreads by 0.3 at most.
+LEAST_SPREAD = 0.01
+_LOG_SQRT_2PI = 0.5 * math.log(2.0 * math.pi)
+#: A part of a band narrower than this is a point (`speaker.point_parts`): its position is its low end, certain. Its two
+#: ends come from separate computations of one value (a level's bounds), 1e-16 apart; the rows hold a position in
+#: float32 (spacing up to 6e-8), which cannot place one inside such a part, and the truncated density's normaliser there
+#: is rounding (the first formal round of 12-08: 115 of its drawn positions, one log density 0.036 off its read).
+POINT_WIDTH = 1e-6
 
 
 @dataclass(frozen=True)
@@ -76,10 +109,13 @@ class PriorConfig:
 
     ``variant``: the name of the candidate feature set (chosen by cross-validation). `full` has the candidate features
     only. `constants` adds the runway constant features.
+
+    ``position_mixture``: the number of truncated Gaussians of each position head (the user 2026-12-05: 3).
     """
 
     word_values: tuple[int, ...]
     variant: str
+    position_mixture: int = 3
     d_model: int = 192
     layers: int = 4
     heads: int = 6
@@ -91,6 +127,8 @@ class PriorConfig:
         variant_features(self.variant)
         if len(self.word_values) != len(WORD_COLUMNS) or min(self.word_values) < 1:
             raise ValueError(f"word_values {self.word_values}: one positive count for each of {WORD_COLUMNS}")
+        if self.position_mixture < 1:
+            raise ValueError(f"position_mixture {self.position_mixture}: at least one distribution")
         if self.d_model % self.heads or (self.d_model // self.heads) % 2:
             raise ValueError(f"d_model {self.d_model} is not {self.heads} heads of an even width (RoPE rotates pairs)")
 
@@ -229,9 +267,112 @@ class CandidatePool(nn.Module):
         return self.out(torch.einsum("brk,brkd->brd", weights, self.value(tokens)))
 
 
+def log1mexp(x: torch.Tensor) -> torch.Tensor:
+    """log(1 − eˣ) for x ≤ 0, accurate at both ends (Mächler 2012); each branch reads a safe input, so the branch not
+    taken gives no NaN gradient."""
+    near = x > -math.log(2.0)
+    return torch.where(near, torch.log(-torch.expm1(torch.where(near, x, -math.log(2.0)))),
+                       torch.log1p(-torch.exp(torch.where(near, -math.log(2.0), x))))
+
+
+def lower_tail(low: torch.Tensor, high: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """``(mirrored, log Φ(a), log(Φ(b) − Φ(a)))`` of the part [low, high] (low < high, in standard normal units) read in
+    the lower tail: where low > 0 it is mirrored, [a, b] = [−high, −low] (Φ(h) − Φ(l) = Φ(−l) − Φ(−h)), else [a, b] =
+    [low, high]; so a part far out in either tail keeps its mass (a point, low = high, gives −inf). The speaker's
+    inverse draw reads it too (`speaker.truncated_draw`)."""
+    mirrored = low > 0.0
+    a, b = torch.where(mirrored, -high, low), torch.where(mirrored, -low, high)
+    log_a, log_b = torch.special.log_ndtr(a), torch.special.log_ndtr(b)
+    return mirrored, log_a, log_b + log1mexp(log_a - log_b)
+
+
+def log_ndtr_difference(low: torch.Tensor, high: torch.Tensor) -> torch.Tensor:
+    """log(Φ(high) − Φ(low)) for low < high, Φ the standard normal distribution function (`lower_tail`)."""
+    return lower_tail(low, high)[2]
+
+
+class PositionOutput(NamedTuple):
+    """One position head's distribution at every row (module docstring, Positions): ``said`` [B, R] the logit of "a
+    new position is said"; ``weights`` [B, R, M] the mixture's log weights; ``centre``, ``spread`` [B, R, M] its
+    Gaussians' means in [0, 1] and standard deviations (at least `LEAST_SPREAD`), each Gaussian truncated to [0, 1]:
+    g(x) = φ((x − centre)/spread) / (spread Z), Z = Φ((1 − centre)/spread) − Φ(−centre/spread)."""
+
+    said: torch.Tensor
+    weights: torch.Tensor
+    centre: torch.Tensor
+    spread: torch.Tensor
+
+    def _z(self, x: torch.Tensor) -> torch.Tensor:
+        return (x[..., None] - self.centre) / self.spread
+
+    def log_normaliser(self) -> torch.Tensor:
+        """``[..., M]`` log Z of each Gaussian: its mass in [0, 1]."""
+        return log_ndtr_difference(-self.centre / self.spread, (1.0 - self.centre) / self.spread)
+
+    def component_log_mass(self, low: torch.Tensor, high: torch.Tensor) -> torch.Tensor:
+        """``[..., M]`` the log mass of each truncated Gaussian in [``low``, ``high``] (each of the shape of ``said``,
+        low < high, within [0, 1])."""
+        return log_ndtr_difference(self._z(low), self._z(high)) - self.log_normaliser()
+
+    def log_density(self, position: torch.Tensor) -> torch.Tensor:
+        """The mixture's log density at ``position`` [B, R] in [0, 1], untruncated to a part (training: the masks are
+        applied when speaking, stage B handover §2.5)."""
+        z = self._z(position)
+        each = -0.5 * z * z - _LOG_SQRT_2PI - torch.log(self.spread) - self.log_normaliser()
+        return torch.logsumexp(self.weights + each, dim=-1)
+
+
+def position_log_probability(out: PositionOutput, position: torch.Tensor, low: torch.Tensor, high: torch.Tensor,
+                             free: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """The log-probabilities (float64) of one column's position part at every row (module docstring, A position's
+    probability): of "said" (0 where it was not free) and of the position (0 where none was drawn: none said, or a
+    point). ``position`` the position said (NaN: none), ``low``, ``high`` the part of the band it was drawn in, ``free``
+    (bool) where "a new position is said" was drawn; each of the shape of ``out.said``."""
+    new = ~torch.isnan(position)
+    said = out.said.double()
+    bernoulli = torch.where(new, nn.functional.logsigmoid(said), nn.functional.logsigmoid(-said))
+    low, high = low.double(), high.double()
+    drawn = new & (high > low)
+    # a row with no density read at a part and a place that keep every term finite (no gradient through them)
+    low = torch.where(drawn, low, torch.zeros_like(low))
+    high = torch.where(drawn, high, torch.ones_like(high))
+    place = torch.where(drawn, position.double(), torch.full_like(low, 0.5))
+    out = PositionOutput(said, out.weights.double(), out.centre.double(), out.spread.double())
+    density = out.log_density(place) - torch.logsumexp(out.weights + out.component_log_mass(low, high), dim=-1)
+    zero = torch.zeros_like(density)
+    return torch.where(free, bernoulli, zero), torch.where(drawn, density, zero)
+
+
+class PositionHead(nn.Module):
+    """A column's position head (module docstring, Positions): one linear map of g to the logit of "a new position
+    is said" and the mixture's weights, centres (a sigmoid) and spreads (`LEAST_SPREAD` + a softplus)."""
+
+    def __init__(self, d: int, mixture: int) -> None:
+        super().__init__()
+        self.out = nn.Linear(d, 1 + 3 * mixture)
+
+    def forward(self, g: torch.Tensor) -> PositionOutput:
+        raw = self.out(g)
+        weights, centre, spread = raw[..., 1:].chunk(3, dim=-1)
+        return PositionOutput(raw[..., 0], torch.log_softmax(weights, dim=-1), torch.sigmoid(centre),
+                              nn.functional.softplus(spread) + LEAST_SPREAD)
+
+
+class Outputs(NamedTuple):
+    """The heads' outputs at every row: each column's class logits [B, R, classes] (`COLUMNS` order) and each
+    position column's distribution (`POSITION_COLUMNS` order)."""
+
+    classes: list[torch.Tensor]
+    positions: list[PositionOutput]
+
+    def flat(self) -> list[torch.Tensor]:
+        """Every output tensor in one list: the classes' logits, then each position column's."""
+        return [*self.classes, *(value for out in self.positions for value in out)]
+
+
 class Prior(nn.Module):
-    """The prior. It reads the rows of one aircraft and, at each row, says one word in each of the five columns of
-    `COLUMNS` (runway, heading, altitude, angle, speed). A word is a class: 0 is "unchanged". In the runway column
+    """The prior. It reads the rows of one aircraft and, at each row, says one word in each of the four columns of
+    `COLUMNS` (runway, heading, altitude, speed). A word is a class: 0 is "unchanged". In the runway column
     1 is "go-around" and 2 + k is candidate k. In the other columns 1 + k is word k.
 
     The steps are:
@@ -267,7 +408,7 @@ class Prior(nn.Module):
         # Thesis names (design symbols.md): state is W_cont, in_force E_q, candidate the MLP of the runway tokens z,
         # pool AttnPool, runway_in_force W_r, no_runway r_0, heads Head_q; runway_fixed / runway_query give the runway
         # logits η_fix / η_cand.
-        self.state = nn.Linear(len(OWN_FEATURES) + len(COLUMNS) + 1 + 2, d)
+        self.state = nn.Linear(len(OWN_FEATURES) + len(COLUMNS) + 1 + 2 + len(POSITION_COLUMNS), d)
         self.in_force = nn.ModuleDict({name: nn.Embedding(1 + config.word_values[WORD_COLUMNS.index(name)], d)
                                        for name in IN_FORCE_WORDS})
         self.candidate = nn.Sequential(nn.Linear(len(variant_features(config.variant)), d), nn.GELU(),
@@ -287,6 +428,11 @@ class Prior(nn.Module):
                                      for name, count in zip(WORD_COLUMNS, config.word_values)})
         self.runway_chosen = nn.Linear(d, d)
         self.runway_fixed_chosen = nn.Embedding(RUNWAY_FIXED_CLASSES, d)
+        # each position column's head, and what it chose (the position in force after the row, whether it was said)
+        # for the columns after it: the last column has none after it
+        self.position_heads = nn.ModuleDict({name: PositionHead(d, config.position_mixture)
+                                             for name in POSITION_COLUMNS})
+        self.position_chosen = nn.ModuleDict({name: nn.Linear(2, d) for name in POSITION_COLUMNS[:-1]})
 
     # ---- the rows
     def encode(self, rows: RowTensors, extra: Any = None) -> tuple[torch.Tensor, torch.Tensor]:
@@ -324,20 +470,20 @@ class Prior(nn.Module):
         The vector of a row is the sum of:
         - the own state: the own features, the time since the word of each column, the go-around flag, and the
           heading in force as sine and cosine;
-        - an embedding for each word in force (altitude, angle, speed; 0 is "none yet");
+        - an embedding for each word in force (altitude, speed; 0 is "none yet");
         - the token of the runway in force, projected (the learned vector `no_runway` when there is none yet);
         - what the row reads of the candidate tokens (`CandidatePool`).
 
         Thesis eq:embed (Eq. 4.7), Section "Input Embedding":
             h_i⁽⁰⁾ = x_i + AttnPool(x_i, {z_i^k})
-            x_i    = W_cont [κ_i; a_i; g_i; sin ψ̄_i; cos ψ̄_i] + Σ_q E_q[ū_i^q] + r_i,   q ∈ {alt, fpa, spd}
+            x_i    = W_cont [κ_i; a_i; g_i; sin ψ̄_i; cos ψ̄_i; p̄_i] + Σ_q E_q[ū_i^q] + r_i,   q ∈ {alt, spd}
             r_i    = W_r z_i^(ū_i^rwy) if a runway is in force, else r_0
             z_i^k  = MLP(c_i^k)"""
         # z_i^k = MLP(c_i^k); padded candidate slots are zeroed
         tokens = self.candidate(rows.candidates) * rows.valid[:, None, :, None]
         # W_cont [κ_i; a_i; g_i; sin ψ̄_i; cos ψ̄_i]  (own = κ_i, since = a_i, go_around = g_i)
         x = self.state(torch.cat((rows.own, rows.since, rows.go_around[..., None].to(rows.own.dtype),
-                                  rows.heading_in_force), dim=-1))
+                                  rows.heading_in_force, rows.positions_in_force), dim=-1))
         # + Σ_q E_q[ū_i^q]; index 0 of each table is "none yet", so level w is row w + 1
         for k, name in enumerate(IN_FORCE_WORDS):
             x = x + self.in_force[name](rows.words_in_force[..., k] + 1)
@@ -415,24 +561,49 @@ class Prior(nn.Module):
             return g + torch.where((candidate >= 0)[..., None], said, fixed)
         return g + self.chosen[COLUMNS[column]](chosen)
 
+    def position_output(self, column: int, g: torch.Tensor) -> PositionOutput:
+        """The position distribution of column ``column`` (a column after the runway) at every row, read from ``g``
+        after the column's class (`after_choice`). Called by `logits` and, one row at a time, by the speaker."""
+        return self.position_heads[COLUMNS[column]](g)
+
+    def after_position(self, column: int, g: torch.Tensor, position: torch.Tensor, said: torch.Tensor
+                       ) -> torch.Tensor:
+        """``g`` plus what column ``column`` chose of its position: ``position`` [B, R] the position in force after
+        the row, ``said`` [B, R] bool whether the row said it. Called by `logits` (the truth) and by the speaker (the
+        drawn ones), for every position column but the last (no column reads it)."""
+        return g + self.position_chosen[COLUMNS[column]](torch.stack((position, said.to(position.dtype)), dim=-1))
+
     def logits(self, h: torch.Tensor, tokens: torch.Tensor, valid: torch.Tensor, chosen: torch.Tensor,
-               first: torch.Tensor) -> list[torch.Tensor]:
-        """Run the five heads in order. Called by `forward`.
+               first: torch.Tensor, positions: torch.Tensor, said: torch.Tensor) -> Outputs:
+        """Run the four heads in order, each column after the runway followed by its position head. Called by
+        `forward`.
 
-        Returns the logits of the five columns, each [B, R, classes].
-
-        A head reads the hidden state ``h`` plus the classes in ``chosen`` [B, R, 5] of the columns before it."""
-        out, g = [], h
+        A head reads the hidden state ``h`` plus the classes in ``chosen`` [B, R, 4] of the columns before it, and the
+        positions of the columns before it: ``positions`` [B, R, 3] in force after the row and ``said`` [B, R, 3]
+        whether the row said them (`POSITION_COLUMNS` order)."""
+        classes, out, g = [], [], h
         for column in range(len(COLUMNS)):
-            out.append(self.column_logits(column, g, tokens, valid, first))
+            classes.append(self.column_logits(column, g, tokens, valid, first))
             g = self.after_choice(column, g, chosen[..., column], tokens)
-        return out
+            if column > RUNWAY:
+                k = column - RUNWAY - 1
+                out.append(self.position_output(column, g))
+                if k < len(POSITION_COLUMNS) - 1:
+                    g = self.after_position(column, g, positions[..., k], said[..., k])
+        return Outputs(classes, out)
 
-    def forward(self, rows: RowTensors, extra: Any = None) -> list[torch.Tensor]:
-        """Training: encode the rows and give the logits of the five columns. Each head reads the true classes
-        (``rows.targets``) of the columns before it (teacher forcing)."""
+    def forward(self, rows: RowTensors, extra: Any = None) -> Outputs:
+        """Training: encode the rows and give the heads' outputs (`teacher_forced`)."""
         h, tokens = self.encode(rows, extra)
-        return self.logits(h, tokens, rows.valid, rows.targets, rows.first)
+        return self.teacher_forced(h, tokens, rows)
+
+    def teacher_forced(self, h: torch.Tensor, tokens: torch.Tensor, rows: RowTensors) -> Outputs:
+        """The heads' outputs on the encoded rows ``h``, ``tokens`` of ``rows``, each head reading the true classes and
+        positions (``rows.targets``, ``rows.target_positions``) of the columns before it (teacher forcing)."""
+        said = ~torch.isnan(rows.target_positions)
+        # the position in force after the row: the one said, else the one before (`inputs.Heard.hear`)
+        positions = torch.where(said, rows.target_positions, rows.positions_in_force)
+        return self.logits(h, tokens, rows.valid, rows.targets, rows.first, positions, said)
 
     # ---- modules added by a caller
     def add_at_each_layer(self, make: Callable[[int], nn.Module]) -> None:

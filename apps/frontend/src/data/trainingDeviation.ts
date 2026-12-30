@@ -10,15 +10,13 @@
  * Only the closed-loop reading's path is coloured so: a model's own sentence (a sample of the base model, a round) has no
  * corrections, and its path is its kind's colour throughout, as its aircraft is (the user, 2026-11-14).
  *
- * The steps are a picture, not a check: no judge reads them. Their edges are round numbers near the 90th and 99th
+ * The steps are a picture, not a check: no judge reads them. Their edges (`TRAINING_DEVIATION_EDGES_M`) are round numbers near the 90th and 99th
  * percentiles of the distance on KRDU's stage A set (closed_loop_v19, Δ 2 s, 40 flights: 26 m and 62 m).
  */
 
 import type { TrainingClosedLoop, TrainingFlight } from "./trainingSample";
 import { flownSentenceKind } from "./trainingSentenceKind";
-
-/** The edges of the steps (m): within the first, close to the observed track; beyond the second, far from it. */
-export const TRAINING_DEVIATION_EDGES_M = [25, 60] as const;
+import { TRAINING_DEVIATION_EDGES_M } from "../utils/trainingWordColors";
 
 /** 0 close to the observed track, 1 between the edges, 2 beyond the second. */
 export type TrainingDeviationStep = 0 | 1 | 2;

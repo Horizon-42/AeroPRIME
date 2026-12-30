@@ -22,7 +22,7 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from judge.landing import CrossingWind
+from landing_judge import CrossingWind
 from judge.wind import load_wind_tables
 from labeller.artefact import closed_loop_sentences
 from labeller.flights import rebuild_series

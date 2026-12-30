@@ -1,7 +1,7 @@
 """The scene's row grid: one UTC clock for every aircraft (two-tier vocabulary D11, D25, D51).
 
 A flight's data rows are ``step_s`` apart (2 s) from its first row on the UTC clock's whole multiples of the step
-(`ts_transformer.data.series.on_utc_steps`). A scene is read on a coarser grid of rows Δ apart (``interval_s``): the
+(`flight_series.series.on_utc_steps`). A scene is read on a coarser grid of rows Δ apart (``interval_s``): the
 rows whose UTC second is a whole multiple of Δ. A flight's **row 0** is its first such row; its **first predicted step**
 is `OBSERVATION_S` after row 0 (the prior observes 16 s of the flight before it speaks).
 
@@ -60,5 +60,10 @@ def first_step_utc_s(entry_utc_s: float, interval_s: float) -> float:
 
 
 def parse_utc(value: str) -> datetime:
-    """A UTC time from its ISO text (``Z`` or an offset), in UTC: the clock every row of a scene is read on."""
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+    """A UTC time from its ISO text (``Z`` or an offset), in UTC: the clock every row of a scene and every record is
+    read on. A text with no zone is refused: read as local time it would move by the machine's offset (architecture
+    review 1.10)."""
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        raise ValueError(f"UTC time {value!r} carries no timezone")
+    return parsed.astimezone(timezone.utc)

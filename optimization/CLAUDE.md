@@ -1,13 +1,15 @@
 # 4dTrajectory — optimizer, constraints, batch tooling
 
 `optimization/` holds the casadi/IPOPT direct-collocation optimizer, approach constraints and
-batch runners. `ts_transformer/` (learned prediction) has its **own** `CLAUDE.md` — read that
+batch runners, as ONE package `optimization` imported from the repository root (architecture review 2.7,
+2026-11-20: `from optimization.traffic import loop`; run a runner as `./py -m optimization.traffic_optimization`; the
+directory never goes on `sys.path`, its `traffic` would hide the library). `ts_transformer/` (learned prediction) has its **own** `CLAUDE.md` — read that
 one for anything torch-side.
 
 **This file is an index**: each line ends in the ID of its full text in
 `docs/optimization/optimizer_reference.md` (`O` gotchas, `K` defaults; moved there verbatim 2026-09-16). A new
 fact gets a new ID there and one line here. Open items (KRDU RW32, per-leg RNP, CIFP speed
-restrictions, HSL): repo the open items, "Optimizer".
+restrictions, HSL): repo `notes/open-items.md`, "Optimizer".
 
 ## Gotchas (recurring, verified)
 
@@ -40,7 +42,7 @@ restrictions, HSL): repo the open items, "Optimizer".
 - Write-side hygiene: stale records are swept at batch start; publication writes immutable
   generation-suffixed files, commits via `comparison_index.json`, then prunes; filename suffixes,
   `REFERENCES_DIR`, `summary_row` and the reference cache contract are single-sourced in
-  `optimization/evaluation_export.py`; a summary row's identity fields are required (refused when
+  `simulation/judge/record_files.py`; a summary row's identity fields are required (refused when
   null), `callsign` optional (absent, never null) (O11).
 - `docs/optimization/direct_collocation_hermite_simpson.zh.md` §5 and `geodetic_dynamics_transport.zh.html`
   describe the OLD HS-planner + RK4-polish pipeline (kept, historically inaccurate) (O12).
@@ -55,11 +57,16 @@ restrictions, HSL): repo the open items, "Optimizer".
   window is the shared layer's (`traffic_windows`), rebuilt on its instruction artefact and flown as `traffic/layer_window.py` makes it (own
   start fit on the record's rows, no roster); `windows` mode flies a stage D round's windows, `fixed` mode a fixed window set, resumable,
   `read` mode a fixed set's list by a recipe (a test list only with `--test`, once a recipe: claimed and spent in `labeller.test_reads`'s ledger); `--joint` adds M3 (`traffic/joint.py`);
-  the judge reads each recorded aircraft's R and G by sample, in the commanded target's runway frame (the user's choice); the Solve job
+  the judge at an instant is the window layer's (`traffic_windows.judge`, on the airport chart, architecture review 1.1), each recorded aircraft's R and G by sample; the Solve job
   flies the same windows, made by the Solve worker (no roster read anywhere) (O13).
+- **A loss's row follows its measure, not its kind** (2026-11-23): J14/J15 at the landing ask for a later landing, a
+  flown release one row at its roll start, a release decided before the solve none (`decided_before_solve`) (O17).
 - **A start already established on the procedure enters at its leg** (the user, 2026-11-15): the plan used to begin at
   the first fix, turning straight-ins past the IF (every KMSY RW11 one) round into its disc, or failing; a start inside a
   leg's rows and aligned now flies from that leg, every other start the same NLP as before (O15).
+- **The constrained final is the judge's geometry** (architecture review 1.3/1.4, 2026-11-20): the LPV cone of the
+  runway's length (CIFP Runway record) and the glidepath over the curved earth (`final_approach.glidepath`); stamped as
+  `final_geometry` in a constrained recipe (O16).
 
 ## Key defaults & constants (current)
 

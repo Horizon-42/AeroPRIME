@@ -1,13 +1,11 @@
-"""Put the optimization dir (for ``import traffic``) and the repo root (for ``geokit``) on the path."""
+"""Put the repo root (for ``optimization`` and ``import_roots``) and the lanes on the path."""
 
 import sys
 from pathlib import Path
 
-_OPT_DIR = Path(__file__).resolve().parents[2]      # optimization
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-for _path in (_OPT_DIR, _REPO_ROOT):
-    if str(_path) not in sys.path:
-        sys.path.insert(0, str(_path))
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 import import_roots  # noqa: E402
 
 import_roots.install()

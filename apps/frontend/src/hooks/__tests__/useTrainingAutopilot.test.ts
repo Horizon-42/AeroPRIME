@@ -11,7 +11,7 @@ import { nextPick } from "../../data/trainingAutopilot";
 import { stageAAnswers, stageASelection } from "../../data/__tests__/stageA";
 
 const { appState, setTrainingAutopilot } = vi.hoisted(() => ({
-  appState: { trainingSelection: null as unknown, trainingPick: null as any },
+  appState: { trainingSelection: null as unknown, trainingPick: null as any, windOn: true },
   setTrainingAutopilot: vi.fn(),
 }));
 
@@ -60,13 +60,13 @@ describe("useTrainingAutopilot", () => {
     renderHook(() => useTrainingAutopilot(BACKEND));
     expect(setTrainingAutopilot).toHaveBeenCalledWith({
       status: "flying",
-      request: { airport: "KXXX", setId: "fixture_set", flightKey: "KXXX:test_fixture", rowIntervalS: 2, column: "heading", row: 52 },
+      request: { airport: "KXXX", setId: "fixture_set", flightKey: "KXXX:test_fixture", rowIntervalS: 2, column: "heading", row: 52, windOn: true },
     });
     await waitFor(() => expect(setTrainingAutopilot).toHaveBeenLastCalledWith(expect.objectContaining({ status: "ready" })));
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(`${BACKEND}/autopilot/segment`);
     const body = JSON.parse(init.body);
-    expect(body).toMatchObject({ airport: "KXXX", setId: "fixture_set", column: "heading", row: 52, rowIntervalS: 2 });
+    expect(body).toMatchObject({ airport: "KXXX", setId: "fixture_set", column: "heading", row: 52, rowIntervalS: 2, windOn: true });
     expect(typeof body.clientId).toBe("string");
     expect(Number.isInteger(body.seq)).toBe(true);
     const ready = setTrainingAutopilot.mock.calls[setTrainingAutopilot.mock.calls.length - 1][0];
@@ -89,7 +89,7 @@ describe("useTrainingAutopilot", () => {
     renderHook(() => useTrainingAutopilot(BACKEND));
     await waitFor(() => expect(setTrainingAutopilot).toHaveBeenLastCalledWith(expect.objectContaining({ status: "failed" })));
     const failed = setTrainingAutopilot.mock.calls[setTrainingAutopilot.mock.calls.length - 1][0];
-    expect(failed.problem).toBe("the backend refused (400): no such word");
+    expect(failed.failure).toEqual({ kind: "refused", status: 400, error: "no such word" });
   });
 
   it("publishes an answer for another word than the one picked as a failure, by name", async () => {
@@ -98,7 +98,7 @@ describe("useTrainingAutopilot", () => {
     renderHook(() => useTrainingAutopilot(BACKEND));
     await waitFor(() => expect(setTrainingAutopilot).toHaveBeenLastCalledWith(expect.objectContaining({ status: "failed" })));
     const failed = setTrainingAutopilot.mock.calls[setTrainingAutopilot.mock.calls.length - 1][0];
-    expect(failed.problem).toContain("another sentence of this flight");
+    expect(failed.failure.problem).toContain("another sentence of this flight");
   });
 
   it("publishes nothing for a pick that moved on while its request flew", async () => {

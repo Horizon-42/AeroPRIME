@@ -415,7 +415,7 @@ It holds every conversion between the two sides, and nothing else:
 ```
 traffic/ ──► collocation/, approach_constraints/, procedure bridge (F4)
          ──► data_pipe/flight_scenarios/ (scenarios, load_model_arrivals, identity, fas_geometry)
-         ──► evaluation_export, batch driver (F6 item 3)
+         ──► judge.record_files, batch driver (F6 item 3)
          ──► traffic/rules.py ──► ts_transformer.inference.{separation, runway_schedule}   (read-only)
 ```
 
@@ -443,7 +443,7 @@ one side calls code of the other side for Q3.
 | R3 | The two-tier "established" function (D92) | Later, when it is public | Today this design computes D92 from its own procedure geometry (§4.3). Two computations of one rule can drift. A behaviour test that compares them on fixed rows removes the risk |
 | R4 | `data_pipe/labeller/faults.py` (D111) | Not now (MD11) | It reads the two-tier artefact (`FlightSignals`), not a track. Its array part could move to a neutral module |
 | R5 | `collocation.CollocationOptimizer`, `approach_constraints` | Reuse, with the F7 extension | The separation rows use the same row contract as the procedure rows |
-| R6 | `rollout_controls`, `evaluation.record_writer.evaluation_record` | Reuse unchanged | The commanded record keeps the evaluation contract, so `evaluation` grades it unchanged |
+| R6 | `rollout_controls`, `judge.record_writer.evaluation_record` | Reuse unchanged | The commanded record keeps the evaluation contract, so `evaluation` grades it unchanged |
 | R7 | `_run_batch` (pool, resume, sweep, summary) | Reuse after F6 item 3 | The traffic batch needs the same mechanics with a different worker and record writer |
 | R8 | `data_pipe/trajectory_data_process/scene_index.py` | Do not reuse | It writes a cache into the live harvest on first use (§4.1 item 3) |
 | R9 | `data_pipe/flight_scenarios/scene_context.py` | Do not reuse | It selects neighbours for an encoder (120 s, 40 km, at most 16). This design needs every aircraft present |
@@ -567,7 +567,7 @@ Five airports (KMSY, KRDU, KSJC, KSMF, KSTL) × three spans × two windows. 43 m
   `4dTrajectory/outputs/<ICAO>/traffic_m2_<category>/` (M2). The existing directories
   `runway`, `fitted_adsb`, `runway_cons` stay unchanged.
 - **Commanded record.** `*_states.json` and `*_eval.json` in the existing evaluation contract
-  (`evaluation_export.py`), so `evaluation` grades them unchanged. The filename stem is `flight_key`.
+  (`judge.record_files`), so `evaluation` grades them unchanged. The filename stem is `flight_key`.
 - **Traffic sidecar.** One `*_traffic.json` per window: the outcome, the flags, the iterations, the rows and solve time of each attempt (a retry of MD13 included),
   the losses per iteration, the recorded aircraft (by `flight_key`), the flight times. It also holds `kept_round` (MD14), `solves` (every solve, timed in wall and CPU time, §8.5) and the
   window's wall and CPU time. Its schema name is `optimization-traffic-v4`. A scenario without a record has a failed
@@ -636,7 +636,7 @@ with the old Optimize task (the user); the job, its file layout and the census (
 The Solve view's optimizer job (`apps/aeroviz_backend/solve/optimizer_job.py`) flies an edited scene through the same library
 (`traffic.loop`, `traffic.block`, `traffic.scene.airport_traffic`). The text below is the design as it was built.
 
-- `GET /traffic/arrivals?airport=<ICAO>&date=<YYYY-MM-DD>`: the roster rows that land on that UTC day (flight
+- (deleted 2026-11-20) `GET /traffic/arrivals?airport=<ICAO>&date=<YYYY-MM-DD>`: the roster rows that land on that UTC day (flight
   key, callsign, runway, type, entry and landing UTC). It reads only the roster.
 - `POST /traffic/jobs` with `{mode: "m1", airport, flightKey}` or `{mode: "m2", airport, blockStartUtc,
   blockS}`: starts a job and returns `{jobId}`. 409 when a job runs. 400 for a bad request (an unknown flight
@@ -758,7 +758,7 @@ hint which days hold data and which flights meet traffic).
 | Final approach geometry | `optimization/approach_constraints/lateral.py:142` (`fac_cross_track`), `:150` (`fac_distance_to_ltp`), `:177` (`lpv_corridor_violation`) |
 | Constrained solve, replay, batch | `optimization/scenario_solve.py:327` (`solve_iaf`; the batches: `scenario_optimization.py`), `scenario_replay.py:141` (`rollout_controls`), `scenario_batch.py:134` (`run_batch`) |
 | Procedure bridge (moved in F4) | `optimization/procedure/segments.py:104` (`build_constraint_segments`), `procedure/constraint.py:170`, `procedure/iaf.py` |
-| Scenario, identity, datum | `data_pipe/flight_scenarios/scenario.py:131` (`FlightScenario`), `data_pipe/flight_scenarios/identity.py:39` (`flight_key`), `data_pipe/flight_scenarios/build.py:328` (`load_model_arrivals`), `data_pipe/flight_scenarios/datum.py:79` (`flight_to_msl`) |
+| Scenario, identity, datum | `data_pipe/flight_scenarios/scenario.py:131` (`FlightScenario`), `data_pipe/trajectory_data_process/identity.py:39` (`flight_key`), `data_pipe/flight_scenarios/build.py:328` (`load_model_arrivals`), `data_pipe/flight_scenarios/datum.py:79` (`flight_to_msl`) |
 | Arrival slice time origin | `data_pipe/trajectory_data_process/harvest/arrivals.py:142`, `:365-376` |
 | Separation judge | `simulation/traffic_scene/separation.py:91` (`Traffic`), `:122` (`Loss`), `:162` (`Judged`), `:185` (`judged_pairs`), `:231` (`losses`), `:255` (`wake_at_threshold`) |
 | Minima, CWT, schedule | `simulation/traffic_scene/runway_schedule.py:63` (`Separation`), `:183-222` (constants), `:260` (`wake_category`), `:269` (`faa_separation`), `:313` (`earliest_time`), `:363` (`schedule`), `:386` (`violations`) |

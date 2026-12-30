@@ -59,7 +59,8 @@ ThrustRange thrust_range(double bypass_ratio, double speed_mps, double altitude_
 
 // A constructor's "member initializer list" (after the colon) builds each member before the body runs. Members are
 // built in the order they are DECLARED in the class, not the order written here; keep both orders the same.
-Plant::Plant(const Aero& aero, const FrameParams& frame, double max_thrust_n, const Actuators& time_constants_s)
+Plant::Plant(const Aero& aero, const FrameParams& frame, double max_thrust_n, const Actuators& time_constants_s,
+             double thrust_up_time_constant_s)
     : aero_(aero),
       lat0_deg_(frame[0]),
       lon0_deg_(frame[1]),
@@ -67,9 +68,10 @@ Plant::Plant(const Aero& aero, const FrameParams& frame, double max_thrust_n, co
       lat0_rad_(radians(frame[0])),
       lon0_rad_(radians(frame[1])),
       max_thrust_n_(max_thrust_n),
-      taus_(time_constants_s) {}
+      taus_(time_constants_s),
+      thrust_up_tau_(thrust_up_time_constant_s) {}
 
-Plant::Chart10 Plant::rhs(const Chart10& s, const Actuators& command) const {
+Plant::Chart10 Plant::rhs(const Chart10& s, const Actuators& command, const std::array<double, 2>& wind) const {
     // Unscale the chart state. CHART_UNITS brings every value near 1, which suits the integrator; the physics works
     // in metres and seconds.
     const double north = s[1] * CHART_UNITS[1];
@@ -89,7 +91,7 @@ Plant::Chart10 Plant::rhs(const Chart10& s, const Actuators& command) const {
     const double radius_n = WGS84_A / std::sqrt(denominator);
     const double radius_m = WGS84_A * (1.0 - WGS84_E2) / std::pow(denominator, 1.5);
 
-    // Airspeed (no wind), path angle gamma and heading psi from the velocity components.
+    // Airspeed, path angle gamma and heading psi from the air velocity's components.
     const double horizontal = std::sqrt(ve * ve + vn * vn);
     const double speed = std::sqrt(horizontal * horizontal + vu * vu);
     const double cos_gamma = horizontal / speed, sin_gamma = vu / speed;
@@ -108,39 +110,42 @@ Plant::Chart10 Plant::rhs(const Chart10& s, const Actuators& command) const {
     const double force_n = speed_rate * (cos_gamma * sin_psi) + lift_up * (-sin_gamma * sin_psi) + lift_side * cos_psi;
     const double force_u = speed_rate * sin_gamma + lift_up * cos_gamma + lift_side * 0.0;
 
-    // The local frame turns as the aircraft moves over the curved Earth: the transport rate omega, and the apparent
-    // acceleration omega x v that a frame turning with the aircraft adds.
-    const double o_e = -vn / (radius_m + altitude);
-    const double o_n = ve / (radius_n + altitude);
-    const double o_u = ve * std::tan(lat_rad) / (radius_n + altitude);
+    // The local frame turns as the aircraft moves over the curved Earth: the transport rate omega (of the ground
+    // velocity), and the apparent acceleration omega x v that a frame turning with the aircraft adds.
+    const double ge = ve + wind[0], gn = vn + wind[1];
+    const double o_e = -gn / (radius_m + altitude);
+    const double o_n = ge / (radius_n + altitude);
+    const double o_u = ge * std::tan(lat_rad) / (radius_n + altitude);
     const double cross_e = o_n * vu - o_u * vn;
     const double cross_n = o_u * ve - o_e * vu;
     const double cross_u = o_e * vn - o_n * ve;
     // Positions: the chart's east and north move at the ground speed scaled to the chart's origin latitude.
-    const double east_rate = ve * (WGS84_A * std::cos(lat0_rad_) / ((radius_n + altitude) * std::cos(lat_rad)));
-    const double north_rate = vn * WGS84_A / (radius_m + altitude);
+    const double east_rate = ge * (WGS84_A * std::cos(lat0_rad_) / ((radius_n + altitude) * std::cos(lat_rad)));
+    const double north_rate = gn * WGS84_A / (radius_m + altitude);
 
     const std::array<double, 7> rate = {east_rate, north_rate, vu, force_e - cross_e, force_n - cross_n,
                                         force_u - cross_u, 0.0};
     Chart10 out;
     for (int i = 0; i < 7; ++i) out[i] = rate[i] / CHART_UNITS[i];
-    // The actuators: first-order lags toward the command.
+    // The actuators: first-order lags toward the command; the thrust's lag is the rising one while it rises.
     for (int i = 0; i < 3; ++i) out[7 + i] = (command[i] - s[7 + i]) / taus_[i];
+    if (command[0] > s[7]) out[7] = (command[0] - s[7]) / thrust_up_tau_;
     return out;
 }
 
-Plant::Chart10 Plant::rk4(const Chart10& s, const Actuators& command, double dt) const {
+Plant::Chart10 Plant::rk4(const Chart10& s, const Actuators& command, double dt,
+                          const std::array<double, 2>& wind) const {
     // The classical fourth-order Runge-Kutta step: four slopes, at the start, twice at the middle and at the end,
     // weighted 1-2-2-1. Its error per step is of order dt⁵.
     const double half = 0.5 * dt;
-    const Chart10 k1 = rhs(s, command);
+    const Chart10 k1 = rhs(s, command, wind);
     Chart10 probe;
     for (int i = 0; i < 10; ++i) probe[i] = s[i] + half * k1[i];
-    const Chart10 k2 = rhs(probe, command);
+    const Chart10 k2 = rhs(probe, command, wind);
     for (int i = 0; i < 10; ++i) probe[i] = s[i] + half * k2[i];
-    const Chart10 k3 = rhs(probe, command);
+    const Chart10 k3 = rhs(probe, command, wind);
     for (int i = 0; i < 10; ++i) probe[i] = s[i] + dt * k3[i];
-    const Chart10 k4 = rhs(probe, command);
+    const Chart10 k4 = rhs(probe, command, wind);
     const double sixth = dt / 6.0;
     Chart10 out;
     for (int i = 0; i < 10; ++i) out[i] = s[i] + sixth * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
@@ -148,18 +153,18 @@ Plant::Chart10 Plant::rk4(const Chart10& s, const Actuators& command, double dt)
 }
 
 Plant::Step Plant::step(const State& state, const Actuators& actuators, const Actuators& command,
-                        double duration_s) const {
+                        double duration_s, const std::array<double, 2>& wind) const {
     const double lat = state[STATE_LAT], lon = state[STATE_LON], alt = state[STATE_ALT];
     const double speed = state[STATE_SPEED], psi = state[STATE_PSI], gamma = state[STATE_GAMMA];
     const double mass = state[STATE_MASS];
 
-    // The geodetic row into the scaled chart.
+    // The geodetic row into the scaled chart; its velocity is the air's (the row's ground velocity minus the wind).
     const double cos_gamma = std::cos(gamma);
     const std::array<double, 7> chart = {(radians(lon) - lon0_rad_) * WGS84_A * std::cos(lat0_rad_),
                                          (radians(lat) - lat0_rad_) * WGS84_A,
                                          alt - alt0_m_,
-                                         speed * cos_gamma * std::cos(psi),
-                                         speed * cos_gamma * std::sin(psi),
+                                         speed * cos_gamma * std::cos(psi) - wind[0],
+                                         speed * cos_gamma * std::sin(psi) - wind[1],
                                          speed * std::sin(gamma),
                                          mass};
     Chart10 s;
@@ -169,11 +174,12 @@ Plant::Step Plant::step(const State& state, const Actuators& actuators, const Ac
     // ceil(duration / dt_cap) steps of min(the rest, dt_cap).
     const auto steps = static_cast<long>(std::ceil(duration_s / INTEGRATOR_DT_S));
     for (long local = 0; local < steps; ++local)
-        s = rk4(s, command, tmin(tclamp(duration_s - local * INTEGRATOR_DT_S, 0.0), INTEGRATOR_DT_S));
+        s = rk4(s, command, tmin(tclamp(duration_s - local * INTEGRATOR_DT_S, 0.0), INTEGRATOR_DT_S), wind);
 
-    // Back from the chart to a geodetic row.
+    // Back from the chart to a geodetic row, its velocity the ground's again.
     const double east = s[0] * CHART_UNITS[0], north = s[1] * CHART_UNITS[1], up = s[2] * CHART_UNITS[2];
-    const double ve = s[3] * CHART_UNITS[3], vn = s[4] * CHART_UNITS[4], vu = s[5] * CHART_UNITS[5];
+    const double ve = s[3] * CHART_UNITS[3] + wind[0], vn = s[4] * CHART_UNITS[4] + wind[1];
+    const double vu = s[5] * CHART_UNITS[5];
     const double horizontal = std::sqrt(ve * ve + vn * vn);
     Step out;
     out.state = {lat0_deg_ + degrees(north / WGS84_A),

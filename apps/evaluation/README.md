@@ -96,10 +96,11 @@ load factor is the last control's (`controls[-1].load_factor`) on records with
 controls, measured from the flight's own ADS-B kinematics over the final 20 s on
 observed baselines, and a declared 1 g on state-output predictions. Computed subjects
 are judged on the crossing model airspeed. Observed baselines are judged on the event's
-fitted crossing GROUND speed corrected by the field's METAR headwind component
-(`data/metar/<ICAO>/`, fetched by `data_pipe/trajectory_data_process/metar/fetch_iem_asos.py`;
-`--metar-root`) under its own criterion id — or, when no report within 30 min is
-usable, on the raw ground speed as a stated proxy, with the reason on the row. The
+fitted crossing GROUND speed turned into the indicated airspeed in the airport's wind
+field (`data/wind_field/<ICAO>.npz`, `--wind-field-root`; design
+`docs/wind_air_referenced_words.md` W7) under its own criterion id — or, where the
+field knows no wind, on the raw ground speed as a stated proxy, with the reason on the
+row. `--metar-root` serves only `--computed-speed-is-ground-speed` (EV23). The
 verdict is pass/fail against that determinate window; `indeterminate` names its cause
 (`speed_indeterminate_reasons` on the batch). Full rationale, worked numbers, the
 measured load-factor distribution and trackable sources:

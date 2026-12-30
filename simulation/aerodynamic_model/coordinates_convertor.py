@@ -1,6 +1,8 @@
 import math
 from dataclasses import dataclass
 
+from geokit import WGS84_A, WGS84_B, WGS84_E2, WGS84_E_PRIME2, WGS84_F
+
 
 @dataclass
 class GeodeticCoordinate:
@@ -26,13 +28,14 @@ class ENUCoordinate:
 
 
 class CoordinateConverter:
-    a = 6378137.0  # Semi-major axis of the Earth (WGS84)
-    b = 6356752.314245  # Semi-minor axis of the Earth (WGS84)
-    f = 1 / 298.257223563  # Flattening of the Earth
-    e2 = f * (2 - f)  # Square of eccentricity
+    # The WGS84 ellipsoid: geokit's constants (architecture review 3.2).
+    a = WGS84_A  # Semi-major axis
+    b = WGS84_B  # Semi-minor axis
+    f = WGS84_F  # Flattening
+    e2 = WGS84_E2  # Square of eccentricity
 
     # for closed form approximation of latitude from ECEF
-    e_prime2 = e2 / (1 - e2)  # Second eccentricity squared
+    e_prime2 = WGS84_E_PRIME2  # Second eccentricity squared
 
 
     @staticmethod

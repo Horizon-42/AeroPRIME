@@ -41,9 +41,9 @@ from typing import Any
 import casadi as ca
 import numpy as np
 
-import scenario_solve as ss
-from scenario_replay import ScenarioOptimization
-from collocation import components as _components
+import optimization.scenario_solve as ss
+from optimization.scenario_replay import ScenarioOptimization
+from optimization.collocation import components as _components
 from flight_scenarios import FlightScenario
 from trajectory_data_process.harvest.utc import parse_iso_utc_s
 
@@ -51,14 +51,14 @@ from . import rules
 from .block import replay_as_traffic
 from .check import Conflict, FlownTrack, Window, check, make_window
 from .loop import LoopSettings
-from collocation.optimizer import AuxVariables, warm_x0
+from optimization.collocation.optimizer import AuxVariables, warm_x0
 
 from .rows import HORIZONTAL, LANDING_AFTER, RowSpec, either_row, extra_rows, row_spec
 from .scene import RecordedFlight, Traffic
 
-JOINT_SCHEMA = "optimization-traffic-joint-v2"      # v2: established on the course outside the FAF (D279, 2026-11-07)
-SEPARATED_BY_SEQUENCE, SEPARATED, UNRESOLVED, SOLVE_FAILED = (
-    "separated_by_sequence", "separated", "unresolved", "solve_failed")
+JOINT_SCHEMA = "optimization-traffic-joint-v3"      # v3: the window layer's judge (architecture review 1.1, 2026-11-20)
+SEPARATED_BY_SEQUENCE, SEPARATED, UNRESOLVED, SOLVE_FAILED, DECIDED_BEFORE_SOLVE = (
+    "separated_by_sequence", "separated", "unresolved", "solve_failed", "decided_before_solve")
 
 
 @dataclass
@@ -125,9 +125,8 @@ def windows_of(members: list[Member], records: tuple[RecordedFlight, ...], traff
     their indices stay the same in every round) and the other members' replays (each with its record before its
     start, ``block.replay_as_traffic``)."""
     replays = {m.key: replay_as_traffic(m.own, m.start_utc_s, m.result.simulator_states) for m in members}
-    return {m.key: make_window(m.scenario, Traffic(traffic.airport,
-                                                   (m.own, *records, *(r for k, r in replays.items() if k != m.key)),
-                                                   traffic.runway_targets),
+    return {m.key: make_window(m.scenario, traffic.with_flights(
+                                   (m.own, *records, *(r for k, r in replays.items() if k != m.key))),
                                procedure_root=procedure_root, horizon_s=horizon_s)
             for m in members}
 
@@ -159,6 +158,15 @@ def _counted(found, window: Window, member: Member, members: dict[str, Member], 
         flown_then = partner is not None and t_utc >= partner.start_utc_s
         out.append((c, other if flown_then else None))
     return out
+
+
+def _rowable(found: dict[str, list[tuple[Conflict, str | None]]], windows: dict[str, Window], *, margin: float
+             ) -> dict[str, bool]:
+    """Per aircraft, whether a row can change one of its counted losses (``found``: `_counted`'s): a pair with a flown
+    aircraft always, a loss against data unless it is a release the record decided before the solve (`rows.row_spec`
+    None, as M1's loop reads it)."""
+    return {k: any(partner is not None or row_spec(c, windows[k], margin=margin) is not None for c, partner in v)
+            for k, v in found.items()}
 
 
 def _bracket_knots(member: Member) -> tuple[np.ndarray, int]:
@@ -219,7 +227,7 @@ def _pair_rows(specs: list[PairSpec], built: dict[str, dict[str, Any]], members:
 def _pair_spec(c: Conflict, a: Member, b: Member, window: Window, *, margin: float) -> PairSpec:
     """A loss between two flown aircraft as a pair row (``rows.row_spec``'s families, both aircraft variable)."""
     t_utc = window.t0_utc_s + c.t_s
-    if c.kind == rules.AT_THRESHOLD:
+    if c.measure == rules.CLOCK_GAP:
         clock = window.rules.threshold_clock_m
         gap = (clock(a.scenario.source["runway"]) - clock(b.scenario.source["runway"])
                + c.required_m * (1.0 + margin)) / window.rules.speed_mps
@@ -351,13 +359,17 @@ def repair_jointly(members: list[Member], records: tuple[RecordedFlight, ...], t
         if total == 0:
             outcome = SEPARATED_BY_SEQUENCE if len(rounds) == 1 else SEPARATED
             break
+        rowable = _rowable(found, windows, margin=settings.margin)
+        if not any(rowable.values()):
+            outcome = DECIDED_BEFORE_SOLVE
+            break
         if len(rounds) > settings.max_rounds:
             outcome = UNRESOLVED
             break
         _gather(found, windows, rowed)
         active = sorted({k for key in [*rowed.recorded, *rowed.pairs] for k in (key[0], key[1]) if k in by_key})
         pairs = {(key[0], key[1]) for key in rowed.pairs}
-        clusters = [c for c in _clusters(active, pairs) if any(counted[k] for k in c)]
+        clusters = [c for c in _clusters(active, pairs) if any(rowable[k] for k in c)]
         rounds[-1]["clusters"] = clusters
         errors = []
         for cluster in clusters:
@@ -428,7 +440,9 @@ def _recorded_rows(cluster: list[str], windows: dict[str, Window], rowed: _Rowed
                 continue
             # this round's window lists the other aircraft at its own place: the loss is re-pointed there
             c = replace(c, other=index[at[1]])
-            specs.append(row_spec(c, window, margin=settings.margin * 2 ** rowed.doublings[at]))
+            spec = row_spec(c, window, margin=settings.margin * 2 ** rowed.doublings[at])
+            if spec is not None:                                      # None: a release decided before the solve
+                specs.append(spec)
         if specs:
             out[key] = extra_rows(specs, window, members[key].solve.dense_times, row_window_s=settings.row_window_s)
     return out

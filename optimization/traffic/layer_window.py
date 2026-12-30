@@ -33,7 +33,7 @@ landing there (the block finds a commanded aircraft's record by its scenario's n
 **Across processes** (the Solve view's job): `OptimizerWindow.to_json` writes a window as JSON values and
 `OptimizerWindow.from_json` reads it back unchanged; ``scene_keys`` gives each flight's name in the window layer back.
 
-**Names.** A flight is named as the optimizer has always named it: `flight_scenarios.identity.flight_key` of its
+**Names.** A flight is named as the optimizer has always named it: `trajectory_data_process.identity.flight_key` of its
 callsign, runway, ``icao24`` and landing time (`identity_of`; the artefact holds the flight by that key, and
 `identity.key_fields` gives the fields back). A flight the window moves in time (window A's inserted copy, window D's
 leader, a compressed window's flights) keeps its callsign and ``icao24`` and lands at its moved time, so it is a new
@@ -51,7 +51,7 @@ import numpy as np
 
 from flight_scenarios import FlightScenario
 from flight_scenarios.build import scenario_from_rows
-from flight_scenarios.identity import flight_key, key_fields
+from trajectory_data_process.identity import ARRIVAL, flight_key, key_fields
 from flight_scenarios.runway_target import published_runway_target
 from trajectory_data_process.harvest.utc import iso_utc_ms, parse_iso_utc_s
 from traffic_windows.kind_names import INSERTED_SUFFIX, MOVED_START
@@ -110,7 +110,7 @@ def shifted_iso(value: str, shift_s: float) -> str:
 
 @dataclass(frozen=True)
 class Identity:
-    """A layer flight as the optimizer names it: the fields `flight_scenarios.identity.flight_key` builds its name from
+    """A layer flight as the optimizer names it: the fields `trajectory_data_process.identity.flight_key` builds its name from
     (a manifest flight's), and its ICAO type."""
 
     callsign: str
@@ -157,7 +157,24 @@ def flight_of_record(record: Recorded, geometry: AirportGeometry, identity: Iden
     return RecordedFlight(identity.flight_key, identity.runway, identity.typecode,
                           record.start_s + record.step_s * np.arange(rows), np.asarray(lat, dtype=float),
                           np.asarray(lon, dtype=float), np.asarray(record.height_m, dtype=float), in_force,
-                          np.asarray(record.go_around, dtype=bool))
+                          np.asarray(record.go_around, dtype=bool), ARRIVAL, None)
+
+
+def traffic_flight(record: Recorded, geometry: AirportGeometry) -> RecordedFlight:
+    """A departure or ``other`` track of the window's scene (``record``, `traffic_windows.recorded.traffic_track`) as
+    the optimizer's recorded flight (design `docs/data_pipe/traffic_windows/recorded_traffic_kinds.md` S7): named by
+    its recorded key (`trajectory_data_process.identity.recorded_key`, the scene key's flight part), its rows' UTC times,
+    latitude, longitude and height; no runway, R none at every row, its G (false, `traffic_track`), its type (none), its kind and a
+    departure's runway and lift-off. Never commanded, never a landing slot."""
+    if record.arrival:
+        raise ValueError(f"{record.key} is an arrival: `flight_of_record` names it")
+    lat, lon = geometry.frame.latlon_from_horizontal(record.e_m, record.n_m)
+    rows = len(record.e_m)
+    return RecordedFlight(split_scene_key(record.key)[1], None, record.typecode,
+                          record.start_s + record.step_s * np.arange(rows), np.asarray(lat, dtype=float),
+                          np.asarray(lon, dtype=float), np.asarray(record.height_m, dtype=float), (None,) * rows,
+                          np.asarray(record.go_around, dtype=bool), record.kind, record.departure_runway,
+                          record.liftoff_s)
 
 
 def commanded_scenario(record: Recorded, start_s: float, geometry: AirportGeometry, identity: Identity, *,
@@ -198,12 +215,18 @@ def optimizer_window(window: Window, signals: Mapping[str, FlightSignals], targe
     moves = [Move.of(window.start_move) if window.kind == MOVED_START else NO_MOVE] + [NO_MOVE] * len(window.joined)
     scenarios = [commanded_scenario(r, start, geometry, identities[r.key], move=move)
                  for r, start, move in zip(window.commanded_all, starts, moves)]
+    if window.scene.judge.departure_holding_s is not None:
+        raise ValueError(f"the optimizer does not fly departures before their lift-off yet (judge contract "
+                         f"{window.scene.judge.name!r}; the user 2026-11-24: refused until it is built)")
     judged = judged_window(window, signals, step_s)     # window B: its anchor's moved record, which ends at t0
     commanded = {r.key: r for r in judged.commanded_all}
     begin, end = min(starts), max(starts) + horizon_s
     others = [f for f in window.scene.between(begin, end) if f.key not in commanded]
     for f in others:
-        identities[f.key] = identity_of(f, geometry, signals)
-    flights = [flight_of_record(f, geometry, identities[f.key]) for f in (*commanded.values(), *others)]
-    return OptimizerWindow(record, tuple(scenarios), Traffic(geometry.code, tuple(flights), dict(targets)),
+        if f.arrival:
+            identities[f.key] = identity_of(f, geometry, signals)
+    flights = [flight_of_record(f, geometry, identities[f.key]) if f.arrival else traffic_flight(f, geometry)
+               for f in (*commanded.values(), *others)]
+    return OptimizerWindow(record, tuple(scenarios), Traffic(geometry, tuple(flights), dict(targets), window.commanded.step_s,
+                                                                   window.scene.judge.name),
                            {flight.flight_key: f.key for flight, f in zip(flights, (*commanded.values(), *others))})

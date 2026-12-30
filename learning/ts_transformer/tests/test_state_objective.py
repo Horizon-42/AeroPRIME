@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from geokit import WGS84_E2
-import ts_transformer.data.channels as ch
+import flight_series.channels as ch
 from aerodynamic_model.coordinate_frames import ENUFrame
 from ts_transformer.geometry.metrics import common_physical_time_flight_metrics
 

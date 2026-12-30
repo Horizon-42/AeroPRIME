@@ -21,7 +21,7 @@ from ts_transformer.campaign.executor_records import (
     ExecutorTrack, accuracy_block, build_record, observed_series_metrics, write_batch,
 )
 from ts_transformer.published_records import HORIZON_NORMALIZED
-from ts_transformer.data.channels import channels_from_states, states_from_channels
+from flight_series.channels import channels_from_states, states_from_channels
 from ts_transformer.geometry.metrics import RAW_KINEMATIC_METRIC_KEYS
 from ts_transformer.tests.support_prediction import series as _series
 

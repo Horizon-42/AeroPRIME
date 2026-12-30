@@ -2,8 +2,8 @@
  * EvaluationSummary.tsx
  * ---------------------
  * The Evaluate card of the result in view (the user, 2026-11-15: layered, short, nothing said twice, no notes block):
- * a few headline rows, the rest folded in groups below them, and an info button that explains the measures in
- * general terms — never one result or experiment. The picker above names the result, so the card does not repeat it.
+ * a few headline rows and the rest folded in groups below them; no info button — what a measure means is said beside
+ * it in Details (the user, 2026-11-23). The picker above names the result, so the card does not repeat it.
  *   • observed       — the landing check of the recorded flights;
  *   • optimization   — solver outcome and error to the target (an optimizer batch);
  *   • data-driven    — a model's or a campaign's tracks: outcome, ADE / FDE against the observed flight.
@@ -38,7 +38,6 @@ import { fetchComparisonIndex } from "../data/comparisonFetch";
 import { fetchJson, isMissingJsonAsset } from "../utils/fetchJson";
 import { formatDuration, formatPercent } from "../utils/flightListFormat";
 import EvaluationReportWindow from "./EvaluationReportWindow";
-import NotesToggle, { NotesList } from "./training/NotesToggle";
 
 type EvaluationKind = "observed" | "optimization" | "dataDriven";
 
@@ -141,91 +140,6 @@ function SummaryRows({ rows }: { rows: SummaryRow[] }) {
   );
 }
 
-/**
- * What the measures mean, in general terms: the card's info button lists the entries whose rows the card shows. Never
- * about one experiment or result (the user, 2026-11-15).
- */
-const GLOSSARY: { term: string; text: string; labels: string[] }[] = [
-  {
-    term: "Flights",
-    text: "The flights evaluated: those whose observed flight landed and whose recorded track has no fault.",
-    labels: ["Flights"],
-  },
-  {
-    term: "Trajectories",
-    text: "The trajectories shown and evaluated.",
-    labels: ["Trajectories"],
-  },
-  {
-    term: "Solve rate",
-    text: "The share of flights for which the optimizer found a trajectory. A flight without one counts as not landed.",
-    labels: ["Solve rate"],
-  },
-  {
-    term: "Landing rate (any runway)",
-    text: "The share of flights whose trajectory passes the landing check at the threshold of the runway it crossed, " +
-      "whichever runway that is.",
-    labels: ["Landing rate (any runway)"],
-  },
-  {
-    term: "Pass rate (observed runway)",
-    text: "The share that passes the landing check at the threshold of the runway the observed flight landed on.",
-    labels: ["Pass rate (observed runway)"],
-  },
-  {
-    term: "Target pass rate and error",
-    text: "For an optimizer batch: the share of the solved runs that pass the landing check at the optimizer's " +
-      "target (the runway threshold, or the crossing fitted to the observed flight), and the mean distance from it.",
-    labels: ["Pass rate (solved)", "Pass rate (fitted target)", "Lateral error to the target (mean)"],
-  },
-  {
-    term: "Landing check",
-    text: "At the runway threshold the crossing is checked three times: within half the runway width of the " +
-      "centreline, within 22 m of the published glide path, and inside the landing-speed window of the aircraft " +
-      "type. Pass: all three pass. Fail: one fails. Indeterminate: none fails but one cannot be judged (no " +
-      "published bound or speed for the runway or type, or the crossing cannot be located).",
-    labels: ["Pass rate (observed runway)", "Pass rate (3 checks)", "Pass rate (decided)", "Indeterminate",
-      "Landing rate (any runway)", "Pass rate (solved)", "Pass rate (fitted target)"],
-  },
-  {
-    term: "ADE",
-    text: "Average displacement error: the mean 3D distance between the trajectory and the observed flight at the " +
-      "same times.",
-    labels: ["ADE mean / p95"],
-  },
-  {
-    term: "FDE",
-    text: "Final displacement error: the 3D distance between them at the observed flight's arrival time.",
-    labels: ["FDE mean / p95"],
-  },
-  {
-    term: "p95",
-    text: "The 95th percentile over the trajectories: 95 % of them are at or below it.",
-    labels: ["ADE mean / p95", "FDE mean / p95"],
-  },
-  {
-    term: "Arrival-time error",
-    text: "The absolute difference between the arrival times of the trajectory and of the observed flight.",
-    labels: ["Arrival-time error (mean)"],
-  },
-  {
-    term: "Threshold crossing found",
-    text: "The share of trajectories whose crossing of the runway threshold could be located.",
-    labels: ["Threshold crossing found"],
-  },
-  {
-    term: "Lateral / vertical deviation",
-    text: "At the threshold: the distance from the runway centreline, and from the height of the published glide " +
-      "path.",
-    labels: ["Lateral deviation mean / p95", "Vertical deviation mean / p95", "Lateral deviation (mean)",
-      "Vertical deviation (mean)"],
-  },
-];
-
-function glossaryFor(labels: Set<string>) {
-  return GLOSSARY.filter((entry) => entry.labels.some((label) => labels.has(label)));
-}
-
 function evaluationKind(category: ComparisonCategory): EvaluationKind {
   if (category.key === OBSERVED_CATEGORY_KEY) return "observed";
   // a campaign's flown tracks are judged as tracks wherever Evaluate lists them (the optimizer's test tracks too)
@@ -259,7 +173,6 @@ function passRateAmongSolved(stats: OptimizationStats | null): number | null {
 }
 
 function observedPresentation(report: ObservedEvaluationSummary | null): Presentation {
-  const eventRate = report?.observed?.event_estimated_rate;
   const counts = report?.verdict_counts;
   const total = report?.total;
   // A row whose speed could not be judged composes to indeterminate: it counts against the pass rate and is never a
@@ -276,7 +189,6 @@ function observedPresentation(report: ObservedEvaluationSummary | null): Present
     sections: [{
       title: "At the threshold",
       rows: [
-        row("Threshold crossing found", formatPercent(eventRate ?? null), eventRate != null),
         row("Lateral deviation (mean)", formatMetres(report?.lateral_m?.mean), report?.lateral_m?.mean != null),
         row("Vertical deviation (mean)", formatMetres(report?.vertical_m?.mean_abs),
           report?.vertical_m?.mean_abs != null),
@@ -412,8 +324,11 @@ function predictionPresentation(
 
 export default function EvaluationSummary({
   observedEvaluation = null,
+  shownFlightIds,
 }: {
   observedEvaluation?: ObservedEvaluationSummary | null;
+  /** The flights drawn on the map (flight keys): the Details list shows only these. */
+  shownFlightIds: string[];
 }) {
   const {
     activeAirportCode,
@@ -429,6 +344,7 @@ export default function EvaluationSummary({
       ? `${activeAirportCode}/${category.dir}/${category.key}`
       : null;
 
+  const shownFlightKeys = useMemo(() => new Set(shownFlightIds), [shownFlightIds]);
   const [loaded, setLoaded] = useState<LoadedSummary | null>(null);
   const [cachedReport, setCachedReport] =
     useState<{ key: string; report: EvaluationReport } | null>(null);
@@ -527,8 +443,6 @@ export default function EvaluationSummary({
     currentLoaded?.report ??
     (cachedReport && cachedReport.key === reportKey ? cachedReport.report : null);
   const detailsAvailable = category?.resultSource !== "experiment";
-  const glossary = glossaryFor(new Set(
-    [...presentation.rows, ...presentation.sections.flatMap((section) => section.rows)].map((r) => r.label)));
 
   function openDetails() {
     if (
@@ -585,12 +499,6 @@ export default function EvaluationSummary({
             {loading ? "Loading…" : "Details"}
           </button>
         ) : null}
-        {/* the Learning view's ⓘ, at the head's right end as there (one per block, its notes a list below) */}
-        {glossary.length > 0 ? (
-          <NotesToggle label="What the measures mean">
-            <NotesList items={glossary.map((entry) => ({ key: entry.term, name: entry.term, text: entry.text }))} />
-          </NotesToggle>
-        ) : null}
       </div>
       <SummaryRows rows={presentation.rows} />
       {presentation.sections.map((section) => (
@@ -605,6 +513,7 @@ export default function EvaluationSummary({
           report={report}
           title={presentation.reportTitle}
           subtitle={`${activeAirportCode ?? ""} · ${presentation.reportContext} · ${report.total} trajectories`}
+          shownFlightKeys={shownFlightKeys}
           onClose={() => setOpen(false)}
         />
       ) : null}

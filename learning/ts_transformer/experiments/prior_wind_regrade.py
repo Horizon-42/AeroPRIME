@@ -23,9 +23,9 @@ from pathlib import Path
 
 import torch
 
-from evaluation.cli import DEFAULT_METAR_ROOT
+from data_roots import METAR_ROOT, repo_path
 from judge.wind import load_wind_tables
-from labeller.closed_loop import open_closed_loop
+from ts_transformer.autopilot.closed_loop import open_closed_loop
 from ts_transformer.campaign.free_generation import read_sentences
 from ts_transformer.campaign.wind_regrade import regrade, tally
 from labeller.artefact import closed_loop_sentences, load_signals, load_spec
@@ -34,19 +34,19 @@ from io_utils import utc_now, write_json_atomic
 from ts_transformer.prior import training_files as files
 from ts_transformer.prior.checkpoint import CLAIM_SPENT_BY, holds_written_claim, written_claim
 from ts_transformer.prior.selection import side
-from ts_transformer.repo_layout import REPO_ROOT, git_state, repo_relative, this_checkout
+from ts_transformer.repo_layout import git_state, repo_relative, this_checkout
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     parser.add_argument("--readout", type=Path, required=True, help="a prior_free_generation directory")
     parser.add_argument("--out", type=Path, required=True, help="a new directory")
-    parser.add_argument("--metar-root", type=Path, default=DEFAULT_METAR_ROOT, help="<ICAO>/*.csv ASOS wind archives")
+    parser.add_argument("--metar-root", type=Path, default=METAR_ROOT, help="<ICAO>/*.csv ASOS wind archives")
     parser.add_argument("--chunk", type=int, default=200, help="flights flown again in one loop")
     parser.add_argument("--device", default="cpu", help="the executor's device")
     parser.add_argument("--smoke", action="store_true", help="SMOKE: allowed from a tree with changes; recorded")
     args = parser.parse_args(argv)
-    readout_dir, out = (p if p.is_absolute() else REPO_ROOT / p for p in (args.readout, args.out))
+    readout_dir, out = (repo_path(p) for p in (args.readout, args.out))
     if args.chunk < 1:
         parser.error("--chunk is at least 1")
     if out.exists():

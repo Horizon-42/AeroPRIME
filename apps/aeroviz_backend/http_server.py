@@ -25,10 +25,10 @@ from aeroviz_backend.isolated_backend import IsolatedDynamicsComparisonBackend
 from aeroviz_backend.observed_trajectories import ObservedTrajectoryBackend
 from aeroviz_backend.fly_aircraft import aircraft_catalog
 from aeroviz_backend.simulation_backend import SimulationBackend
+from aeroviz_backend.wind_fields import read_utc_s, wind_days, wind_profile
 from aeroviz_backend.solve.optimizer_jobs import OptimizerJobs
 from aeroviz_backend.solve.optimizer_settings import read_settings
 from aeroviz_backend.solve.service import SolveService
-from aeroviz_backend.traffic_arrivals import TrafficArrivals
 
 #: The Solve view's optimizer jobs: ``/solve/optimize/<id>`` (status) and ``.../cancel``.
 _SOLVE_JOB_ROUTE = re.compile(r"^/solve/optimize/(?P<job>[^/]+)(?P<cancel>/cancel)?$")
@@ -61,7 +61,6 @@ class AeroVizBackendApp:
         dynamics_comparison_backend: IsolatedDynamicsComparisonBackend | None = None,
         observed_trajectory_backend: ObservedTrajectoryBackend | None = None,
         autopilot_segment_backend: Any = None,
-        traffic_arrivals: TrafficArrivals | None = None,
         training_results: Any = None,
         solve: SolveService | None = None,
         optimizer_jobs: OptimizerJobs | None = None,
@@ -86,8 +85,6 @@ class AeroVizBackendApp:
         # the Training sets' results (`training_results.TrainingResults`), opened on first use like the live executor
         self._training_results = training_results
         self._training_results_lock = threading.Lock()
-        # The arrivals of a UTC day from the roster (the scene time of a published M1/M2 category).
-        self.traffic_arrivals = traffic_arrivals or TrafficArrivals()
         # The Solve task's two-tier model: one worker process for each model line, opened on demand (solve/service.py).
         self.solve = solve or SolveService()
         # The Solve task's optimizer: one job at a time, a process of its own (solve/optimizer_jobs.py).
@@ -118,10 +115,12 @@ class AeroVizBackendApp:
             "/training/results": lambda q: self.training_results().answer(  # a Training set's results (§6.2 items 3, 4)
                 *(_query_value(q, name, required=True) for name in ("stage", "airport", "set"))),
             "/simulation/aircraft": lambda q: aircraft_catalog(),
+            # the recorded wind: the days an airport's field knows, its profile at a time (wind_fields)
+            "/wind/days": lambda q: wind_days(_query_value(q, "airport", required=True)),
+            "/wind/profile": lambda q: wind_profile(_query_value(q, "airport", required=True),
+                                                    read_utc_s(_query_value(q, "utcS", required=True))),
             "/dynamics-comparison/history": lambda q: self.dynamics_comparison_backend.history_count(),
             "/trajectories": self.trajectories,
-            "/traffic/arrivals": lambda q: self.traffic_arrivals.arrivals(
-                _query_value(q, "airport", required=True), _query_value(q, "date", required=True)),
             "/solve/lines": lambda q: self.solve.lines(),
             "/solve/scenes": lambda q: self.solve.ask(_query_value(q, "line", required=True), {
                 "op": "scenes", "airport": _query_value(q, "airport", required=True), "spanS": _query_span(q)}),
@@ -146,7 +145,7 @@ class AeroVizBackendApp:
             # the two-tier model flies an edited scene (one request at a time a line)
             "/solve/run": lambda p: self.solve.ask(str(required(p, "line")), {
                 "op": "solve", **{k: required(p, k) for k in ("mode", "anchor", "spanS", "model", "controlled", "edits",
-                                                              "seed")}}),
+                                                              "seed", "windOn")}}),
             # the optimizer flies an edited scene: its line describes it, a job flies it with the page's settings
             "/solve/optimize": self.optimize,
         }

@@ -8,7 +8,7 @@ observed load factor and added the METAR headwind correction, §3.6).
 `simulation/judge/arrival.py` (the crossing state, mass and load factor),
 `simulation/aircraft/reference_speeds.py` + `simulation/aircraft/reference_speeds.json` (the published table),
 `docs/reference_speeds/README.md` (provenance of every number in it),
-`data_pipe/flight_scenarios/build.py` / `data_pipe/trajectory_data_process/harvest/observed.py` (the producers
+`data_pipe/flight_scenarios/build.py` / `data_pipe/observed_evaluation/observed.py` (the producers
 that name the record's aircraft type).
 **Measured results:** `BASELINE_SPEED_GATE_RESULTS.md` (§1–§9 the v6–v8 stall-anchored
 measurements and why they were the window's error; §10 the published-window result).
@@ -301,7 +301,7 @@ slice. The harvest's own `--evaluate-only` evaluation and every evaluation CLI t
 | `V_crossing`, `m` | the interpolated crossing state (`simulation/judge/arrival.py`, `ArrivalDeviation.crossing_speed_ms` / `crossing_mass_kg`) | evaluation |
 | `n` | `controls[-1].load_factor` when the record carries controls; the ADS-B kinematic inversion over the final 20 s on observed baselines; else 1 g declared (`crossing_load_factor` / `_source` / `_window`, §3.5) | evaluation reads, producer writes the controls / the track |
 | wind | `data/metar/<ICAO>/*.csv` (IEM ASOS archive, `fetch_iem_asos`), joined by `source.landing_time_utc` and the context's runway course (§3.6) | evaluation reads at evaluation time |
-| `T` (ICAO type) | `source.dynamics_typecode` — the type the model flew, written by `flight_scenarios.build_scenario` and copied by both computed producers; `source.aircraft_type` — the resolved airframe, written by `harvest/observed.py` (`speed_gate.TYPECODE_KEYS`) | producer |
+| `T` (ICAO type) | `source.dynamics_typecode` — the type the model flew, written by `flight_scenarios.build_scenario` and copied by both computed producers; `source.aircraft_type` — the resolved airframe, written by `observed_evaluation/observed.py` (`speed_gate.TYPECODE_KEYS`) | producer |
 | `V_min`, `V_max`, `MALW`, `m_min` | `simulation/aircraft/reference_speeds.json` (`aircraft.reference_speeds`), one source id per number; documents under `data/reference_speeds/`, index `docs/reference_speeds/README.md` | evaluation policy (the table is curated, not fitted) |
 | +20 kt, the `√(m/MALW)` law, the `n ≥ 1` clamp, the two mass bases | `simulation/judge/speed_gate.py` + `aircraft.reference_speeds.ReferenceSpeed.vref_kt` | evaluation policy |
 
@@ -415,7 +415,7 @@ bucket for both), which is the 737 family's "fast" cluster in one line.
   correctly flagging that a one-size 145 kt V_ref is unrealistically fast for light
   narrow-bodies. The right fix is to feed the optimizer's target the same published
   table (`aircraft.reference_speeds`), recorded as a follow-up in
-  the open items; absorbing it by widening the gate would hide
+  `notes/code-health-followups.md`; absorbing it by widening the gate would hide
   exactly what the gate exists to show.
 - The gate judges the **rollout's** crossing state (same state the other gates use),
   so plan-vs-replay drift shows up here too.

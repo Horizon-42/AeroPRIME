@@ -20,6 +20,7 @@ from ts_transformer.tests.post_support import (
     categories, finals, scene_artefact, straight_in, train_noon, two_tier_windows,
 )
 from ts_transformer.tests.support import INSTRUCTION_STEP_S
+from ts_transformer.post.conformance import census_edges
 
 DELTA = 4.0
 
@@ -129,7 +130,7 @@ def test_window_a_without_opposite_draws_no_flight_landing_against_the_commanded
     for course, drawn in ((270.0, False), (240.0, False), (210.0, True), (180.0, True), (0.0, True), (90.0, True)):
         geometry = replace(scene.geometry, candidates=(runway, replace(runway, ident="X", course_deg=course)))
         flights = [replace(f, runway_index=1) if f.key == "KXXX:far" else f for f in scene.flights]
-        moved = replace(window, scene=Scene(geometry, scene.split, flights, scene.interval_s))
+        moved = replace(window, scene=Scene(geometry, scene.split, flights, scene.interval_s, scene.judge))
         kept = inserted_window(moved, np.random.default_rng(1), landing_shift_s=(-120.0, 120.0), apart_s=3_600.0,
                                opposite_deg=135.0)
         assert (kept is not None) == drawn and (not drawn or kept.moved[0][0] == "KXXX:far" + INSERTED_SUFFIX)
@@ -252,7 +253,7 @@ def test_the_census_runner_writes_its_census_and_the_edge_reference(built, tmp_p
     assert record["schema"] == post_windows.CENSUS_SCHEMA and set(record["splits"]) == {"train", "select"}
     assert record["splits"]["train"]["airports"]["KXXX"]["windows"] == 4
     assert record["splits"]["select"]["airports"]["KXXX"]["windows"] == 1
-    assert record["edges_reference"]["max_difference"] == 0.0 and (out / "conformance" / "edges.npz").is_file()
+    assert record["edges_reference"]["max_difference"] == 0.0 and (census_edges(out)).is_file()
     lost = record["splits"]["train"]["lost_at_first_step"]["KXXX"]
     assert lost["without_runway"] == lost["with_recorded_runway"] == 0          # 120 s apart: no loss
     augmented = record["splits"]["train"]["augmented"]["KXXX"]

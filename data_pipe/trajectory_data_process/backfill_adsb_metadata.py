@@ -66,17 +66,19 @@ if __package__ in (None, ""):  # pragma: no cover - direct script execution
 
     import_roots.install()
 
-from data_roots import ADSB_METADATA_ROOT, HARVEST_ROOT
+from data_roots import ADSB_METADATA_ROOT, HARVEST_ROOT, RUNWAY_THRESHOLDS_CONFIG, tracks_manifest_path
 from trajectory_data_process.acquisition.opensky_history import (
     STATE_VECTOR_COLUMNS,
     install_query_cancel_on_interrupt,
 )
-from trajectory_data_process.geo import bounds_from_radius_km
+from geokit import bounds_from_radius_km
+from io_utils import file_sha256
+from traffic_scene.grid import parse_utc
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_HARVEST_ROOT = HARVEST_ROOT
 DEFAULT_OUTPUT_ROOT = ADSB_METADATA_ROOT
-DEFAULT_CONFIG = REPO_ROOT / "data_pipe/trajectory_data_process/config/runway_thresholds.json"
+DEFAULT_CONFIG = RUNWAY_THRESHOLDS_CONFIG
 
 SCHEMA_ID = "aeroviz.adsb-metadata-backfill.v1"
 # Match the established harvest retry policy: retry only transient transport
@@ -184,11 +186,11 @@ class QueryChunk:
 
     @property
     def start(self) -> datetime:
-        return _parse_utc(self.start_utc)
+        return parse_utc(self.start_utc)
 
     @property
     def stop(self) -> datetime:
-        return _parse_utc(self.stop_utc)
+        return parse_utc(self.stop_utc)
 
 
 @dataclass(frozen=True)
@@ -594,7 +596,7 @@ def execute_airport(
         )
 
     original_hashes = {
-        chunk.source_cache_path: _sha256(chunk.source_cache_path)
+        chunk.source_cache_path: file_sha256(chunk.source_cache_path)
         for chunk in _unique_chunks(plan.chunks)
     }
     state_partitions: list[dict[str, Any]] = []
@@ -679,7 +681,7 @@ def build_airport_plan(
 ) -> AirportPlan:
     """Reconstruct original bbox queries and bind them to existing cache files."""
     code = airport.upper()
-    source_manifest = harvest_root / code / "tracks" / "manifest.json"
+    source_manifest = tracks_manifest_path(code, harvest_root)
     payload = json.loads(source_manifest.read_text(encoding="utf-8"))
     if payload.get("airport") != code:
         raise ValueError(
@@ -725,7 +727,7 @@ def build_airport_plan(
         airport=code,
         harvest_root=harvest_root,
         source_manifest=source_manifest,
-        source_manifest_sha256=_sha256(source_manifest),
+        source_manifest_sha256=file_sha256(source_manifest),
         chunks=chunks,
     )
 
@@ -755,8 +757,8 @@ def _source_windows(
 ) -> list[tuple[datetime, datetime]]:
     if chunk_hours <= 0:
         raise ValueError("chunk_hours must be positive")
-    floor = _parse_utc(str(provenance["scanned_from_utc"]))
-    cursor = _parse_utc(str(provenance["scanned_to_utc"]))
+    floor = parse_utc(str(provenance["scanned_from_utc"]))
+    cursor = parse_utc(str(provenance["scanned_to_utc"]))
     count = int(provenance["chunks_fetched"])
     if count <= 0 or floor >= cursor:
         raise ValueError("invalid download scan range in harvest provenance")
@@ -876,7 +878,7 @@ def _validate_completed_manifest(path: Path, plan: AirportPlan) -> None:
             )
         for row in rows:
             partition = path.parent / str(row["file"])
-            if not partition.is_file() or _sha256(partition) != row.get("sha256"):
+            if not partition.is_file() or file_sha256(partition) != row.get("sha256"):
                 raise ValueError(f"existing output partition failed validation: {partition}")
 
 
@@ -913,7 +915,7 @@ def _partition_summary(path: Path, frame: pd.DataFrame) -> dict[str, Any]:
         "file": str(path.parent.name + "/" + path.name),
         "source_query_digest": path.stem,
         "rows": int(len(frame)),
-        "sha256": _sha256(path),
+        "sha256": file_sha256(path),
     }
     if path.parent.name == "state_vectors":
         summary.update(
@@ -1197,28 +1199,13 @@ def _nearest_existing(path: Path) -> Path:
     return candidate
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        while block := source.read(1024 * 1024):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def _verify_unchanged(path: Path, expected_sha256: str) -> None:
-    actual = _sha256(path)
+    actual = file_sha256(path)
     if actual != expected_sha256:
         raise RuntimeError(
             f"protected input changed during backfill: {path}; expected "
             f"{expected_sha256}, got {actual}"
         )
-
-
-def _parse_utc(value: str) -> datetime:
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
 
 
 def _iso_utc(value: datetime) -> str:

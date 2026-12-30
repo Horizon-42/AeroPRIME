@@ -8,7 +8,8 @@ what a speaking worker runs: its two passes, its groups written to a scratch dir
 0: the stage's start; a later round: the round before's checkpoint, `multi_round.round_model`), in this process, torch
 on one thread as a worker. Timers at its parts:
 
-- ``first_pass``: the window loop of every window (`WindowLoop.run`);
+- ``first_pass``: the window loop of every window: its runs' copy of the started loop (`WindowLoop.runs`: the
+  observed rows, once) and their flight (`WindowLoop.run`);
 - ``second_pass``: the windows spoken again, their rows to the last branch point (`WindowLoop.observe`, `step`);
 - ``continuations``: the copies at each branch point flown to their ends (`WindowLoop.copy`, `finish`);
 - ``samples``: the sentences for the loss of the first pass and of the copies (`WindowLoop.samples`);
@@ -53,19 +54,21 @@ from typing import Any, Callable, Iterator
 
 import torch
 
-from labeller.closed_loop import open_closed_loop
+from ts_transformer.autopilot.closed_loop import open_closed_loop
 from ts_transformer.autopilot.start import Loop
 from ts_transformer.campaign.host_clock import host_info, synchroniser
 from ts_transformer.campaign.multi_process import add_process_arguments, process_of, process_refused, rows_of
 from ts_transformer.campaign.multi_round import round_model, stage_d
-from ts_transformer.campaign.multi_settings import multi_settings_of, span_key
+from ts_transformer.campaign.multi_settings import multi_settings_of
+from traffic_windows.multi import span_key
 from ts_transformer.campaign.round_loop import inputs_here
-from ts_transformer.campaign.round_settings import Context, open_context
+from ts_transformer.campaign.round_settings import CampaignPaths, Context, open_context
 from ts_transformer.campaign.window_loop import WindowLoop
 from io_utils import utc_now, write_json_atomic
 from ts_transformer.prior.model import Prior
 from ts_transformer.prior.speaker import Speaker
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from ts_transformer.repo_layout import git_state
+from data_roots import repo_path
 
 MULTI_SPEED_SCHEMA = "ts-multi-speed-v1"
 #: The parts of a batch (module docstring), in the order a batch enters them.
@@ -74,7 +77,7 @@ PARTS = ("first_pass", "second_pass", "continuations", "samples")
 STEPS = {"speaker": ((Speaker, "say"), (Speaker, "observe")), "executor": ((Loop, "step"), (Loop, "halt"))}
 #: The window loop's methods that open a part, when no part is open: the part (a method called inside an open part
 #: stays in it: `run` calls `observe` and `finish`).
-ENTRIES = {"run": "first_pass", "observe": "second_pass", "step": "second_pass", "copy": "continuations",
+ENTRIES = {"runs": "first_pass", "run": "first_pass", "observe": "second_pass", "step": "second_pass", "copy": "continuations",
            "finish": "continuations", "samples": "samples"}
 #: The functions of a profile written.
 PROFILED_FUNCTIONS = 40
@@ -217,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
     refused = process_refused(args)
     if refused is not None:
         parser.error(refused)
-    campaign, out = (p if p.is_absolute() else REPO_ROOT / p for p in (args.campaign, args.out))
+    campaign, out = (repo_path(p) for p in (args.campaign, args.out))
     if out.exists():
         parser.error(f"{out} exists: the measure writes a new directory")
     record = json.loads((campaign / "campaign.json").read_text(encoding="utf-8"))
@@ -225,13 +228,12 @@ def main(argv: list[str] | None = None) -> int:
     if not 0 <= args.round < settings.rounds:
         parser.error(f"round {args.round}: the campaign has rounds 0 to {settings.rounds - 1}")
     inputs = inputs_here(record["inputs"])
-    open_closed_loop(Path(inputs["instructions"]), Path(inputs["executor"]))
-    edges_reference = Path(inputs["windows"]) / "conformance" / "edges.npz"
+    paths = CampaignPaths.of(inputs)
+    open_closed_loop(paths.instructions, paths.executor)
     torch.set_num_threads(1)                                                    # as a speaking worker (`Speakers`)
     device = torch.device(args.device)
-    context = open_context(Path(inputs["prior"]), Path(inputs["instructions"]), Path(inputs["executor"]),
-                           edges_reference, device, Path(inputs["procedure_root"]),
-                           procedure_rules=settings.procedure_rules, speed_mask=settings.speed_mask,
+    context = open_context(paths, device, masks=settings.masks, variation=settings.executor_variation,
+                           recorded_traffic=settings.recorded_traffic, recorded_losses=settings.recorded_losses,
                            formal=False, data=False, splits=("train",))
     context = replace(context, **process_of(args))
     model = (stage_d().start(context, settings)[0] if args.round == 0

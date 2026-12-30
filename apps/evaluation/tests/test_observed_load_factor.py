@@ -11,7 +11,7 @@ import math
 
 import pytest
 
-from aircraft.aero_params import GRAVITY_M_S2
+from aerodynamic_model.common import GRAVITY_MPS2
 from aircraft.kinematics import load_factor_from_rates
 from aircraft.reference_speeds import reference_speed
 from judge import evaluate_batch, evaluate_record, record_from_dict, speed_gate_bounds
@@ -43,10 +43,10 @@ def test_the_inversion_is_the_point_mass_rotational_equations():
     assert load_factor_from_rates(70.0, -0.05, 0.0, 0.0) == pytest.approx(math.cos(0.05))
     # A level 25 deg coordinated turn: n = 1 / cos(25 deg) = 1.103.
     bank = math.radians(25.0)
-    psi_rate = GRAVITY_M_S2 * math.tan(bank) / 70.0
+    psi_rate = GRAVITY_MPS2 * math.tan(bank) / 70.0
     assert load_factor_from_rates(70.0, 0.0, 0.0, psi_rate) == pytest.approx(1.0 / math.cos(bank))
     # A pull-up at 0.5 m/s^2 of normal acceleration adds 0.051 g.
-    assert load_factor_from_rates(70.0, 0.0, 0.5 / 70.0, 0.0) == pytest.approx(1.0 + 0.5 / GRAVITY_M_S2)
+    assert load_factor_from_rates(70.0, 0.0, 0.5 / 70.0, 0.0) == pytest.approx(1.0 + 0.5 / GRAVITY_MPS2)
 
 
 def test_a_straight_stabilized_final_measures_one_g_and_keeps_the_1g_window():

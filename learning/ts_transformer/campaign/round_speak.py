@@ -2,6 +2,17 @@
 (`speak_batch`, stage C's), the batch's files and record are written, a rule gives the device of each batch, and a
 resumed round reads back the batches that a stopped launch has done.
 
+ROLLOUTS (the user, 2026-11-23: "以后默认保留最新一轮的rollout数据（可以在新一轮开始的时候清空）"). Each batch of stage C
+and D writes ``rollouts_<k>.pt`` beside its groups (`save_rollouts`): every commanded aircraft's end in every run flown
+— its window's place in the round, the run, its states on the 2 s rows, its words and their probabilities, its outcome,
+loss and crossing — plain values and numpy arrays, no class of this code. The windows of the places are the batch's
+record's (``record_<k>.json``, ``windows``). A round's rollouts are kept until the next round starts
+(`round_loop.run_campaign` clears them, `clear_rollouts`): the newest round's are on disk. Their size, estimated from
+the select windows of a stage C departures campaign (11-23, draw 0: 170 state rows and 81 word rows an aircraft on
+average, 8 bytes a value): about 15 KB an aircraft's run, so about 0.5 GB a stage C round (4,000 windows × 8 runs) and
+about 0.55 GB a stage D round of D324's size (1,980 windows, ~36,000 aircraft's runs); a batch holds its runs' ends in
+memory until it returns (512 runs of a stage C batch of 64 windows: ~8 MB).
+
 SHARED SPEAKING (the user, 2026-11-17: a second machine speaks with the campaign's). Under `Context.speaking_holder`
 (None: off, every campaign's before it) a batch is claimed before it is spoken (`claimed`: ``claim_<k>`` created
 exclusively in the round's directory, holding its holder's name), so the campaign's process (`CAMPAIGN_HOLDER`) and
@@ -22,21 +33,23 @@ import os
 import subprocess
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
+import numpy as np
 import torch
 
 from ts_transformer.campaign.round_draw import window_squares
-from ts_transformer.campaign.round_settings import Context, Settings
-from ts_transformer.campaign.grpo_round import sampled_round, stage_c_rules
+from ts_transformer.campaign.round_pass import group_scale
+from ts_transformer.campaign.round_settings import ROWS, Context, Settings
+from ts_transformer.campaign.grpo_round import HEATED, Run, sampled_round, stage_c_rules
+from ts_transformer.post.branches import TERM_VALUES, EasyWindows, Group, gives_samples, row_shortfall, tied_record
 from io_utils import utc_now, write_json_atomic
 from traffic_windows.scene import Window
 from ts_transformer.prior.model import Prior
 from ts_transformer.repo_layout import git_state
 from vocabulary.masks.separation import TIERS
-from vocabulary.masks.speed import LEAST_GAP, IFR_SEPARATION
 
 if TYPE_CHECKING:
     from ts_transformer.campaign.round_loop import Stage
@@ -44,33 +57,172 @@ if TYPE_CHECKING:
 
 
 # ---- the speaking
+def forced_flights(settings: Any, round_: int, batch: Sequence[Window]) -> frozenset[int]:
+    """The commanded flights of ``batch`` (places in the split's signals) drawn for the forced go-around in round
+    ``round_`` (`vocabulary.masks.forced`; stage C's `Settings` or stage D's `MultiSettings`): none without the
+    setting."""
+    forced = settings.forced_go_around
+    if forced is None:
+        return frozenset()
+    return frozenset(i for w in batch for i, record in zip(w.signal_indices, w.commanded_all)
+                     if forced.drawn(round_, record.key))
+
+
+def forced_record(forced: frozenset[int], first: Sequence[Any]) -> dict[str, int]:
+    """A batch's record of the forced go-around: the commanded aircraft drawn, and the rows forced and those where it
+    was due but not permitted of the runs ``first`` (`WindowResult`s: run 0's under rule 103; every run's under rule
+    105, whose run 0 is never forced); counts alone, which a round's record sums (`round_loop.speak_round`)."""
+    return {"drawn": len(forced), "forced_rows": sum(r.forced_go_around_rows[0] for r in first),
+            "not_permitted_rows": sum(r.forced_go_around_rows[1] for r in first)}
+
+
+def tied_read(settings: Settings) -> bool:
+    """Whether a stage C batch records the outcome push and the tied terms' sums (`speak_batch`): with a
+    ``shortfall_margin`` or a ``waste_weight``; without either, the record of every campaign before them."""
+    return bool(settings.shortfall_margin or settings.waste_weight)
+
+
 def speak_batch(model: Prior, context: Context, windows: Sequence[Window], places: Sequence[int], settings: Settings,
                 round_: int, directory: Path, k: int) -> dict[str, Any]:
-    """Batch ``k`` of a round (the windows at ``places``): its runs (`sampled_round`, standard GRPO), its informative
-    groups written to ``groups_<k>.pt``, and its record (the counts of its groups, run 0's ends and the outcomes over
-    all runs)."""
+    """Batch ``k`` of a round (the windows at ``places``): its runs (`sampled_round`, standard GRPO), the groups that
+    give the pass samples (`post.branches.gives_samples`: the informative ones and, with a shortfall or waste weight,
+    those of equal rewards whose margin shortfalls or spacing wastes differ) written to ``groups_<k>.pt``, its rollouts
+    to ``rollouts_<k>.pt`` (`save_rollouts`), and its record (the
+    counts of its groups, run 0's ends and the outcomes over all runs; where `tied_read`, the outcome push and the
+    sums of the waste's groups, and with a ``shortfall_margin`` the shortfall's, at weight 0 too, as stage D's
+    records: the numbers that measure a term's weight; and every tied term's record by kind of group,
+    `post.branches.tied_record`: the shortfall's counted only with a ``shortfall_margin``). With the shortfall credit
+    `ROWS` (D325), the groups written are those with an advantage on some row (`post.branches.row_shortfall`), and the
+    record adds ``shortfall_rows`` (`rows_record`). With ``failed_extra_draws`` (D290) a window failed in every run
+    (with ``failed_extra_landed`` k: one whose commanded aircraft landed in at most k runs) is drawn that many times
+    more at ``failed_extra_temperature`` on the columns ``failed_extra_heated``, the added runs in its group, and the
+    record adds their counts
+    (`SampledRound.extra_record`)."""
     batch = [windows[p] for p in places]
+    setting = settings.forced_go_around
+    mixed = setting is not None and setting.mixed            # rule 105: the last runs of a group forced, weighed
+    forced = forced_flights(settings, round_, batch)
     common = dict(split="train",
                   rules=stage_c_rules(settings.seed, round_),
-                  loop_options={"attention": settings.front_attention})
+                  loop_options={"attention": settings.front_attention, "shortfall_margin": settings.shortfall_margin,
+                                "forced_go_around": forced,
+                                **({"forced_weight": setting.weight} if mixed and forced else {})})
     data = (model, context.start_loop("train", batch), batch, places, context.loop_inputs("train"))
-    found = sampled_round(*data, draws=settings.continuations, **common)
+    found = sampled_round(*data, draws=settings.continuations, waste_margin=settings.waste_margin,
+                          waste_reference=settings.waste_reference, waste_cap=settings.waste_cap,
+                          forced_runs=setting.forced_runs(settings.continuations) if mixed else None,
+                          failed_extra_draws=settings.failed_extra_draws,
+                          failed_extra_temperature=settings.failed_extra_temperature,
+                          failed_extra_heated=HEATED[settings.failed_extra_heated],
+                          failed_extra_landed=settings.failed_extra_landed,
+                          shortfall_scale=settings.shortfall_scale,
+                          **common)
     informative = [g for g in found.groups if g.informative]
-    save_batch_file(informative, directory / f"groups_{k}.pt")
+    wasted = ({id(g): a for g in found.groups if (a := g.waste_advantages(1.0)) is not None}
+              if tied_read(settings) else {})                     # each tied group's wastes less its mean, negated
+    save_batch_file(written_groups(found.groups, settings, 0.0, settings.easy), directory / f"groups_{k}.pt")
+    save_rollouts(found.runs, directory, k)
     return {"groups": len(found.groups), "informative_groups": len(informative),
             "spoken_again": len(found.spoken_again), "differed": list(found.differed),
             "reward_sum": sum(r.reward for r in found.first), "faulty_steps": sum(r.faulty_steps for r in found.first),
             "losses_reading_fault": sum(r.loss_reads_fault for r in found.first),
             "outcomes": dict(Counter(r.outcome for r in found.first)), "draw_outcomes": found.draw_outcomes,
-            **({"speed_mask_rows": sum(r.speed_mask_rows for r in found.first),         # D307: where the mask acted,
-                "speed_mask_held_rows": sum(r.speed_mask_held_rows for r in found.first)}  # those with a held leader
-               if settings.speed_mask == LEAST_GAP else {}),
+            **({"outcome_push": outcome_push(informative, settings.group_weight)} if tied_read(settings) else {}),
+            **shortfall_record(found.groups, settings),
+            **({"waste_groups": len(wasted), "waste_sentences": sum(len(a) for a in wasted.values()),
+                "waste_deviation": float(sum(np.abs(a).sum() for a in wasted.values()))}
+               if tied_read(settings) else {}),
+            "tied_terms": tied_record(found.groups, tuple(TERM_VALUES)),
             **({"speed_mask_rows": sum(r.speed_mask_rows for r in found.first),         # where the mask acted,
                 "separation_tier_rows": [sum(r.separation_tier_rows[i] for r in found.first)    # by tier, fallback
                                          for i in range(len(TIERS))],
                 "final_go_around_rows": [sum(r.final_go_around_rows[i] for r in found.first)  # forced,
                                          for i in range(2)]}                               # not permitted
-               if settings.speed_mask == IFR_SEPARATION else {})}
+               if settings.masks.separation is not None else {}),
+            **({"forced_go_around": forced_record(forced, [r.result for r in found.runs] if mixed else found.first)}
+               if settings.forced_go_around is not None else {}),
+            **(found.extra_record() if settings.failed_extra_draws else {})}
+
+
+def written_groups(groups: Sequence[Group], settings: Any, reversal_weight: float,
+                   easy: EasyWindows | None = None) -> list[Group]:
+    """The groups a batch writes for the pass, the same rule in stages C and D (``settings``: `Settings` or
+    `MultiSettings`; ``reversal_weight`` stage D's, stage C has none): those that give samples
+    (`post.branches.gives_samples`) under the campaign's tied weights and its shortfall credit; with ``easy`` (stage C's
+    `Settings.easy`) every easy window's too."""
+    return [g for g in groups if gives_samples(g, reversal_weight, settings.waste_weight, settings.shortfall_weight,
+                                               settings.shortfall_credit == ROWS, easy)]
+
+
+def outcome_push(informative: Sequence[Group], group_weight: str) -> float:
+    """The outcome's push of a batch's groups whose rewards differ: each sentence's |advantage| times its group's weight
+    (`round_pass.group_scale` under ``group_weight``), summed — what a tied term's weight is measured against."""
+    return float(sum(np.abs(g.advantages()).sum() * group_scale(g, group_weight) for g in informative))
+
+
+def shortfall_record(groups: Sequence[Group], settings: Any) -> dict[str, Any]:
+    """A batch's record of the margin shortfall, the same in stages C and D (``settings``: `Settings` or
+    `MultiSettings`), in the campaign's unit (`Settings.shortfall_scale`): with a ``shortfall_margin`` the tied term's
+    groups, sentences and deviation (at weight 0 too: what the weight's measure reads); with the credit `ROWS`, also
+    ``shortfall_rows`` (`rows_record`). Empty without a ``shortfall_margin``."""
+    if not settings.shortfall_margin:
+        return {}
+    short = {id(g): a for g in groups if (a := g.shortfall_advantages(1.0)) is not None}
+    out: dict[str, Any] = {"shortfall_groups": len(short), "shortfall_sentences": sum(len(a) for a in short.values()),
+                           "shortfall_deviation": float(sum(np.abs(a).sum() for a in short.values()))}
+    if settings.shortfall_credit == ROWS:
+        out["shortfall_rows"] = rows_record(groups, {id(g): row_shortfall(g, settings.shortfall_weight)
+                                                     for g in groups})
+    return out
+
+
+def rows_record(groups: Sequence[Group], rowed: Mapping[int, Any]) -> dict[str, float]:
+    """A batch's record of the margin shortfall row by row (D325; ``rowed``: each group's `post.branches.RowShortfall`
+    by its id), what its weight's measure reads (λ_m = ρ · ``outcome_push`` / ``deviation``, both over the same rows):
+    the groups with a counted row, the rows counted, the deviation Σ|G_r − Ḡ_r| over them, the outcome push over them
+    (each row's |outcome advantage| of a group whose rewards differ, the group weight `EQUAL`), and the rows and groups
+    cut and the sum cut off (0 at weight 0)."""
+    out = {"groups": 0.0, "rows": 0.0, "deviation": 0.0, "outcome_push": 0.0, "cut_rows": 0.0, "cut_groups": 0.0,
+           "cut_sum": 0.0}
+    for g in groups:
+        r = rowed[id(g)]
+        out["groups"] += r.rows > 0
+        out["rows"] += r.rows
+        out["deviation"] += r.deviation
+        out["cut_rows"] += r.cut_rows
+        out["cut_groups"] += r.cut_rows > 0
+        out["cut_sum"] += r.cut_sum
+        if g.informative:
+            out["outcome_push"] += float(np.abs(g.advantages()) @ np.array(r.counted, dtype=np.float64))
+    return out
+
+
+def rollouts_path(directory: Path, k: int) -> Path:
+    """Batch ``k``'s rollouts (module docstring)."""
+    return directory / f"rollouts_{k}.pt"
+
+
+def save_rollouts(runs: Sequence[Run], directory: Path, k: int) -> None:
+    """Batch ``k``'s rollouts (module docstring) written as `save_batch_file` writes a batch's file: one dict per `Run`,
+    in the order flown. Read with ``torch.load(path, weights_only=False)``."""
+    save_batch_file([{"place": r.place, "run": r.run, "member": r.member, "key": r.key,
+                      "flight": r.result.index, "kind": r.result.kind, "outcome": r.result.outcome,
+                      "reward": r.result.reward, "go_arounds": r.result.go_arounds, "given": r.result.given,
+                      "loss": None if r.result.loss is None else asdict(r.result.loss),
+                      "loss_step": r.result.loss_step, "other": r.result.other,
+                      "crossing": None if r.result.crossing is None else dict(r.result.crossing),
+                      "states": r.result.states, "words": r.result.words,
+                      "word_probability": r.result.word_probability,
+                      "reversals": r.result.turns.heading_reversals,
+                      "waste_s": r.waste_s, "shortfall": r.result.shortfall,
+                      "shortfall_rows": r.result.shortfall_rows} for r in runs],
+                     rollouts_path(directory, k))
+
+
+def clear_rollouts(directory: Path) -> None:
+    """A round's rollouts removed (module docstring: when the next round starts)."""
+    for path in directory.glob("rollouts_*.pt"):
+        path.unlink()
 
 
 def save_batch_file(value: Any, path: Path) -> None:

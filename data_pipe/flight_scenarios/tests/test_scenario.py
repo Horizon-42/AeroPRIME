@@ -13,8 +13,6 @@ from flight_scenarios.scenario import (
     FlightScenario,
     aircraft_for_code,
     airframe_refusal,
-    load_scenarios,
-    save_scenarios,
 )
 
 
@@ -54,15 +52,6 @@ def test_to_from_dict_round_trip():
     assert restored.aero == scen.aero
     assert restored.source["id"] == "AFR074"
     assert restored.target is None
-
-
-def test_save_load_round_trip(tmp_path):
-    path = tmp_path / "scenarios.json"
-    save_scenarios([_sample_scenario()], path)
-    loaded = load_scenarios(path)
-    assert len(loaded) == 1
-    assert loaded[0].initial == _sample_scenario().initial
-    assert loaded[0].aircraft is A320
 
 
 def _threshold_scenario(target_speed_ms: float) -> FlightScenario:

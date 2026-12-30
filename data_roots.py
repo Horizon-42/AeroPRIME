@@ -35,12 +35,24 @@ HARVEST_ROOT = DATA / "harvest"
 HELD_OUT_HARVEST_ROOT = DATA / "harvest-heldout"
 #: The ADS-B state metadata downloaded with the tracks, one directory an airport.
 ADSB_METADATA_ROOT = DATA / "adsb-metadata"
-#: The flight scenario sets (`flight_scenarios`), one file per airport and kind.
-SCENARIOS_DIR = DATA / "flight_scenarios"
 #: The frontend's static airport files: airport, runways, procedures, charts, terrain, the observed CZML, landings.
 STATIC_AIRPORTS_ROOT = DATA / "airports"
 #: The FAA minimum vectoring altitude charts, one directory per download date.
 MVA_ROOT = DATA / "MVA"
+#: The MADIS aircraft wind reports near each airport, one file an airport and day (`trajectory_data_process.madis`).
+MADIS_ROOT = DATA / "madis"
+#: The wind field built from them, one file an airport (`trajectory_data_process.madis.build_wind_field`). The v29
+#: line's fields (two-tier3, the user 2026-12-01): built with the day before and after each harvest day
+#: (`fetch_madis_acars.days_with_neighbours`); the fields of ``data/wind_field`` (harvest days only) stay for the v28 line.
+WIND_FIELD_ROOT = DATA / "wind_field_v2"
+#: The FAA CIFP cycle in force: its directory holds `FAACIFP18` (runway records, path points, procedures) and
+#: `IN_CIFP.txt` (the procedure index). One cycle for every reader; a new cycle changes this one line.
+CIFP_ROOT = DATA / "CIFP" / "CIFP_260806"
+CIFP_FILE = CIFP_ROOT / "FAACIFP18"
+#: The METAR reports of each airport, `<ICAO>/*.csv` (`trajectory_data_process.metar.fetch_iem_asos`).
+METAR_ROOT = DATA / "metar"
+#: The runway thresholds configuration of the harvest (the airports and runways it reads).
+RUNWAY_THRESHOLDS_CONFIG = REPO_ROOT / "data_pipe" / "trajectory_data_process" / "config" / "runway_thresholds.json"
 
 #: The learning lane's products: `POOLED/` (every two-tier artefact, campaign and readout) and the one-tier lines'
 #: per-airport directories.
@@ -88,6 +100,13 @@ def renamed(inside: str | PurePosixPath) -> PurePosixPath:
         if len(rest) >= len(following) and all(map(fnmatchcase, rest, following)):
             return PurePosixPath(new, *rest)
     return path
+
+
+def repo_path(path: str | Path) -> Path:
+    """A path a command line gave: an absolute one as given, a relative one the repository's (`REPO_ROOT`); the one
+    form of that rule (architecture review 4.5)."""
+    path = Path(path)
+    return path if path.is_absolute() else REPO_ROOT / path
 
 
 def _from_linked_tree(path: Path, root: Path) -> Path:
@@ -141,3 +160,36 @@ def this_checkout(recorded: str | Path, root: Path = REPO_ROOT, main: Path | Non
     if any(inside.is_relative_to(tree) for tree in LINKED_TREES):
         return root / inside
     return path
+
+
+#: The harvest's layout under a root (moved from `ts_transformer.repo_layout`, architecture review 2.3, 2026-11-20: the
+#: labeller reads it too). A MIRROR of `harvest.store.HarvestPaths.manifest` and `harvest.arrivals.arrival_manifest_path`
+#: (a root module imports no lane), pinned by the harvest's tests/test_layout_mirror.py; every other reader calls these.
+def arrival_manifest_path(airport: str, harvest_root: Path = HARVEST_ROOT) -> Path:
+    """The harvest's arrivals manifest for ``airport`` under ``harvest_root``."""
+    return harvest_root / airport.upper() / "arrivals" / "manifest.json"
+
+
+def tracks_manifest_path(airport: str, harvest_root: Path = HARVEST_ROOT) -> Path:
+    """The harvest's tracks manifest (every outcome) for ``airport`` under ``harvest_root``."""
+    return harvest_root / airport.upper() / "tracks" / "manifest.json"
+
+
+#: The rosters of a harvested airport, by name: its arrivals manifest and its tracks manifest (every outcome).
+ROSTERS = {"arrivals": arrival_manifest_path, "tracks": tracks_manifest_path}
+
+
+def harvested_airports(harvest_root: Path = HARVEST_ROOT, roster: str = "arrivals") -> list[str]:
+    """The airports under ``harvest_root`` that hold the manifest of ``roster`` (`ROSTERS`), sorted: the one rule of
+    "which airports a harvest root has" (harvest is manifest-only; architecture review 4.2). A missing root has none."""
+    manifest_path = ROSTERS[roster]
+    if not harvest_root.exists():
+        return []
+    return sorted(child.name.upper() for child in harvest_root.iterdir()
+                  if child.is_dir() and manifest_path(child.name, harvest_root).exists())
+
+
+def discover_k_airports(harvest_root: Path = HARVEST_ROOT) -> list[str]:
+    """The K-airports with a harvested arrivals manifest under ``harvest_root``, sorted: every default airport list
+    (KAUS is held out by living in another root, root CLAUDE.md)."""
+    return [code for code in harvested_airports(harvest_root, "arrivals") if code.startswith("K")]

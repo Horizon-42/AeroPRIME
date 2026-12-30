@@ -34,7 +34,20 @@ const snapshot = {
     dragCoefficient: 0.03,
     actualLoadFactor: 1.02,
   },
+  utcS: null,
+  wind: {
+    kind: "uniform",
+    eastMps: 10,
+    northMps: 0,
+    fromDeg: 270,
+    speedMps: 10,
+    headwindMps: -5,
+    crosswindMps: 8.66,
+    groundSpeedMps: 128.9,
+    trackDeg: 34.2,
+  },
 };
+const wind = { kind: "uniform", fromDeg: 270, speedMps: 10 } as const;
 
 describe("pilotClient", () => {
   afterEach(() => {
@@ -44,7 +57,7 @@ describe("pilotClient", () => {
   it("posts the reset payload of /simulation/reset and reads the command and the actuators apart", async () => {
     const fetchMock = mockFetch(snapshot);
 
-    const result = await resetPilotSimulation(state, command);
+    const result = await resetPilotSimulation(state, command, wind);
 
     expect(result).toEqual(snapshot);
     expect(fetchMock).toHaveBeenCalledWith(
@@ -52,7 +65,7 @@ describe("pilotClient", () => {
       expect.objectContaining({
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ state, command }),
+        body: JSON.stringify({ state, command, wind }),
       }),
     );
   });
@@ -69,6 +82,22 @@ describe("pilotClient", () => {
         body: JSON.stringify({ command, dtS: 0.2, integratorDtS: 0.1 }),
       }),
     );
+  });
+
+  it("refuses a snapshot without the wind, or with an unknown kind of wind, by name", async () => {
+    const { wind: _wind, ...withoutWind } = snapshot;
+    mockFetch(withoutWind);
+    await expect(stepPilotSimulation(command, 0.2, 0.1)).rejects.toThrow("missing wind");
+    mockFetch({ ...snapshot, wind: { ...snapshot.wind, kind: "gusty" } });
+    await expect(stepPilotSimulation(command, 0.2, 0.1)).rejects.toThrow("invalid wind kind gusty");
+  });
+
+  it("refuses a snapshot without the flight's UTC time (null when it flies no recorded wind)", async () => {
+    const { utcS: _utcS, ...withoutTime } = snapshot;
+    mockFetch(withoutTime);
+    await expect(stepPilotSimulation(command, 0.2, 0.1)).rejects.toThrow("invalid utcS");
+    mockFetch({ ...snapshot, utcS: 1_779_084_000 });
+    expect((await stepPilotSimulation(command, 0.2, 0.1)).utcS).toBe(1_779_084_000);
   });
 
   it("refuses a snapshot without the actuators by name", async () => {

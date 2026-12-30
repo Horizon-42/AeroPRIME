@@ -13,7 +13,6 @@
 
 import {
   parseTrainingAutopilot,
-  TRAINING_AUTOPILOT_CLIENT_ID,
   type TrainingAutopilotRequest,
   type TrainingAutopilotSegment,
   TRAINING_AUTOPILOT_SCHEMA,
@@ -29,16 +28,13 @@ export const TRAINING_PRIOR_AUTOPILOT_SCHEMA = "aeroviz-autopilot-prior-segment-
 /** MIRROR of `prior.py` `CLOSED_LOOP`: the request's sentence that names the flight's closed-loop sentence. */
 export const TRAINING_PRIOR_CLOSED_LOOP = "closedLoop";
 export const TRAINING_PRIOR_AUTOPILOT_PATH = "/autopilot/prior-segment";
-/** This page's prior requests, as the backend knows them: a client id of their own (a request of the same page supersedes an
- *  older one still waiting or flying there), numbered in the order the page makes them, apart from stage A's. */
-export const TRAINING_PRIOR_CLIENT_ID = `${TRAINING_AUTOPILOT_CLIENT_ID}-prior`;
-let requestSeq = 0;
 
 /** The body of the request for the flown flight's pick: the set's flight and the sentence, not the derived flight. */
 export function trainingPriorRequestBody(request: TrainingAutopilotRequest, selection: TrainingSelection): Record<string, unknown> {
   const origin = trainingPriorOriginOf(selection.flight);
   if (origin === undefined) throw new Error(`${selection.flight.flightKey} is not a sentence of a prior set`);
-  return { airport: request.airport, setId: request.setId, flightKey: origin.flightKey, sentence: origin.which, column: request.column, row: request.row };
+  return { airport: request.airport, setId: request.setId, flightKey: origin.flightKey, sentence: origin.which, column: request.column, row: request.row,
+    windOn: request.windOn };
 }
 
 /** The backend's answer against the request and the sentence on screen: refused by name unless it is the schema, the flight
@@ -58,36 +54,4 @@ export function parseTrainingPriorAutopilot(
     return { ...(raw as Record<string, unknown>), schema: TRAINING_AUTOPILOT_SCHEMA, flightKey: request.flightKey };
   });
   return checked.ok ? parseTrainingAutopilot(checked.value, request, selection) : checked;
-}
-
-/** Ask the backend to fly the word's segment of the sentence on screen. Resolves to its answer's JSON (parse it with
- *  `parseTrainingPriorAutopilot`); rejects with the backend's own refusal, or with the reason nothing answered. */
-export async function requestTrainingPriorAutopilot(
-  backendUrl: string, body: Record<string, unknown>, signal?: AbortSignal,
-): Promise<unknown> {
-  const url = `${backendUrl.replace(/\/+$/, "")}${TRAINING_PRIOR_AUTOPILOT_PATH}`;
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...body, clientId: TRAINING_PRIOR_CLIENT_ID, seq: (requestSeq += 1) }), signal,
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new Error(`the backend at ${backendUrl} did not answer (is it running? ./start_app.sh): ${
-      error instanceof Error ? error.message : String(error)}`);
-  }
-  const text = await response.text();
-  let answer: unknown;
-  try {
-    answer = JSON.parse(text);
-  } catch {
-    throw new Error(`the backend at ${backendUrl} answered HTTP ${response.status} with something that is not JSON: ${text.slice(0, 120)}`);
-  }
-  if (!response.ok) {
-    const refusal = typeof answer === "object" && answer !== null && typeof (answer as { error?: unknown }).error === "string"
-      ? (answer as { error: string }).error : `HTTP ${response.status}`;
-    throw new Error(`the backend refused (${response.status}): ${refusal}`);
-  }
-  return answer;
 }

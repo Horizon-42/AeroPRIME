@@ -31,8 +31,11 @@ from io_utils import write_json_atomic
 #: path-rate parameter, no word-clock parameter, no parameter of the decision-altitude check, and no digest of the
 #: executor's or the labeller's code. The laws read the vocabulary's leads; a level word is flown at T + E MSL, E the
 #: airport elevation; the flight ends where the judge ends it; the bank's limits hold from the first cycle; the frame
-#: has its origin at the airport reference.
-EXECUTOR_SPEC_SCHEMA = "ts-executor-spec-v11"
+#: has its origin at the airport reference; the speed law flies only speed words; v13: the altitude law flies the
+#: altitude targets (step targets, one model of the reach, no angle words and no go-around angle; handover
+#: notes/two_tier4_offset_stage_b_handover.zh.md §2.2); v14: a level class's target is captured, levelled off from the
+#: capture acceleration ``capture_accel_mps2`` (a required parameter; the same handover §2.2, the user 2026-12-06).
+EXECUTOR_SPEC_SCHEMA = "ts-executor-spec-v14"
 
 
 def params_to_dict(params: ExecutorParams) -> dict[str, Any]:

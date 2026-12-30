@@ -12,7 +12,8 @@ Pipeline order, and each stage's single responsibility::
       |
     arrivals   assigned + published path + final-entry crop, HAE     (arrivals.py)
       |
-    observed   fitted crossings, MSL, judged                         (observed.py)
+    (observed  fitted crossings, MSL, judged: `observed_evaluation`, a step above this package and
+               `flight_scenarios` since architecture review 2.5; the harvest CLI still runs it)
 
 Two properties this package exists to guarantee:
 

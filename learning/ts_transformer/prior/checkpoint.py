@@ -39,14 +39,21 @@ from ts_transformer.prior.model import Prior, PriorConfig
 from vocabulary.masks.procedure import PROCEDURE_MASKS, opens_under_today
 from labeller.procedure import procedure_digests
 from ts_transformer.prior.source import opened_entries, opening_identity
-from ts_transformer.repo_layout import REPO_ROOT, repo_relative
+from ts_transformer.repo_layout import repo_relative
+from data_roots import repo_path
 
-#: The prior's checkpoint format: five columns (primitives), no airport or row-position embedding, RoPE on seconds,
+#: The prior's checkpoint format: four columns (primitives: runway, heading, altitude, speed; no angle column, v12,
+#: notes/two_tier4_offset_stage_b_handover.zh.md §2.5), no airport or row-position embedding, RoPE on seconds,
 #: candidate tokens of any number; the identity holds the selection of the instruction sequences
 #: (`prior.selection.selection_record`), which leaves out the flights with a faulty observed track and counts them
 #: apart; the offset right of a final's centreline goes in on the glidepath's scale (`inputs.PATH_OFFSET_SCALE_M`); a
-#: candidate vector has no landings. A checkpoint of another format is not opened.
-CHECKPOINT_SCHEMA = "ts-prior-checkpoint-v10"
+#: candidate vector has no landings; every column after the runway says a class and its position in the class's band
+#: (a position head of `PriorConfig.position_mixture` distributions after each such class, the positions in force an
+#: input); v14: the altitude classes doubled (continue, then level; `Words`, THE TWO WAYS) and every position head with
+#: its logit of "a new position is said"; v16 (the user 2026-12-08): each position head a mixture of truncated Gaussians
+#: with a least spread (`model.PositionOutput`), not of Kumaraswamy distributions. A checkpoint of another format is not
+#: opened.
+CHECKPOINT_SCHEMA = "ts-prior-checkpoint-v16"
 
 
 class Checkpoint(NamedTuple):
@@ -226,7 +233,7 @@ def written_claim(prior_dir: Path, reader: str) -> str | None:
     claimed = validation_claim(prior_dir, reader)
     if claimed is None:
         return None
-    where = Path(claimed) if Path(claimed).is_absolute() else REPO_ROOT / claimed
+    where = repo_path(claimed)
     return claimed if (where / CLAIM_SPENT_BY).exists() else None
 
 

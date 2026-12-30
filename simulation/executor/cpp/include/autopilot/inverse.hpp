@@ -8,9 +8,10 @@
 // The laws read the plant's actuators, as a real autopilot measures the bank and the load factor (vocabulary D293).
 //
 // THE LIMITS, applied in this order, each recorded when it binds (the `Limits` flags):
-//   bank_cap    the bank the wing can hold (the load ceiling) and BANK_MAX_RAD, and the bank's error gain
+//   bank_cap    the bank the wing can hold (the load ceiling) and the spec's largest bank, and the bank's error gain
 //   bank_rate   the roll rate p
-//   load_factor [LOAD_FACTOR_MIN, LOAD_FACTOR_MAX] and the stall at the speed the cycle ends at
+//   load_factor [LOAD_FACTOR_MIN, LOAD_FACTOR_MAX], the spec's largest normal acceleration and the stall at the speed
+//               the cycle ends at
 //   thrust_max / thrust_min   the airframe's thrust range
 #pragma once
 
@@ -28,8 +29,13 @@ double load_ceiling(const Kin& kin, double thrust_now, double density, const Aer
                     double cycle_s);
 
 // The bank limit at that ceiling: a coordinated turn at bank phi needs n = cos(gamma) / cos(phi), so the wing holds
-// at most acos(cos(gamma) / ceiling), and never more than BANK_MAX_RAD.
-double bank_limit_rad(double gamma_rad, double ceiling);
+// at most acos(cos(gamma) / ceiling), and never more than `bank_max_rad` (the spec's largest bank).
+double bank_limit_rad(double gamma_rad, double ceiling, double bank_max_rad);
+
+// The bank cap of a cycle (`plan`): the wing's and the spec's (`bank_limit_rad`), the bank of the largest turn rate
+// atan(V omega_max / g) (Config.turn_rate_max_deg_s, 0 = none), and in a go-around's climb (`go_around_climb`)
+// Config.go_around_bank_max_deg (0 = none).
+double bank_cap_rad(const Kin& kin, double ceiling, const Config& config, bool go_around_climb);
 
 // The stopping bank (executor design §6.3): the largest bank from which rolling out at the roll rate p, through the
 // bank's lag, still ends the turn at the word. `error_deg`: the heading error left; `bank_now`: the
@@ -46,14 +52,15 @@ struct BankStep {
 BankStep bank(const Kin& kin, double track_rate_deg_s, double error_deg, double bank_now, double limit_rad,
               const Config& config, double decay_bank);
 
-// The load-factor command for a path-angle rate (`inverse.load`).
+// The load-factor command for a path-angle rate (`inverse.load`). `normal_accel_max_mps2` > 0 holds the path-angle
+// rate within +-a / V first (the spec's largest normal acceleration); 0 is no such limit.
 struct LoadStep {
     double wanted;         // the load factor the cycle should end at, within its limits (the speed law reads it)
     double command;
     bool load_factor;
 };
 LoadStep load(const Kin& kin, double gamma_rate_rad_s, double bank_mean_rad, double load_now, double ceiling,
-              double decay_load);
+              double decay_load, double normal_accel_max_mps2);
 
 // The thrust fraction the speed rate needs at that load factor, before its limits (`inverse.thrust_fraction`).
 double thrust_fraction(const Kin& kin, double accel_mps2, double load, double density, const Aero& aero,

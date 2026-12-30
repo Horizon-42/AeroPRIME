@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Mapping
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
@@ -68,9 +69,14 @@ def track_faults(signals: FlightSignals) -> tuple[Fault, ...]:
 def faulty_flights(directory: Path, split: str) -> dict[int, tuple[Fault, ...]]:
     """The flights of an artefact's ``split`` with a faulty track, by their place in the split's signals (the key a
     closed-loop sentence has), each with its faults."""
+    return faulty_of(dict(enumerate(load_signals(directory, split))))
+
+
+def faulty_of(signals: Mapping[int, FlightSignals]) -> dict[int, tuple[Fault, ...]]:
+    """`faulty_flights` of the flights ``signals`` (by their place in the split's signals) a caller holds already."""
     out = {}
-    for index, signals in enumerate(load_signals(directory, split)):
-        faults = track_faults(signals)
+    for index, flight in signals.items():
+        faults = track_faults(flight)
         if faults:
             out[index] = faults
     return out

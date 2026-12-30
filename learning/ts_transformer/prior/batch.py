@@ -1,7 +1,7 @@
 """One instruction sequence's (sentence's) inputs and targets on its instruction steps (Δ rows), and a batch of them.
 
 `SentenceRows` is what the prior reads of one flight: the inputs of each row (only what a controller knows before the
-step) and the five words drawn at it, one value for each primitive (rwy, hdg, alt, fpa, spd). The input function makes
+step) and the four words drawn at it, one value for each primitive (rwy, hdg, alt, spd). The input function makes
 it from the instruction artefact and the loops make it from the executor's states; the model reads only `RowTensors`, a
 batch of them (`collate`).
 
@@ -17,10 +17,15 @@ labelled instructions before t0, their targets the given words — and asked by 
   heading, which has no index of its own;
 - ``go_around``: G, the go-around state;
 - ``heading_in_force``: the sine and cosine of the heading word in force relative to the course of R, (0, 0) none yet;
-- ``words_in_force``: the altitude, angle and speed words in force (`IN_FORCE_WORDS`), −1 none yet;
+- ``words_in_force``: the altitude and speed classes in force (`IN_FORCE_WORDS`), −1 none yet;
 - ``since``: for each column, log(1 + t / 2 s) / 5 of the time t since it said its word in force (the time since each
   primitive was last updated), as the input function writes it;
-- ``targets``: the five words drawn at the row — `UNCHANGED` (−1), `RUNWAY_GO_AROUND` (−2), a candidate's index, a
+- ``positions_in_force``: the position in its class's band of the word in force of each column of `POSITION_COLUMNS`
+  (heading, altitude, speed; design notes/two_tier4_offset_stage_b_handover.zh.md §2.5), 0 none yet (the words in force
+  say "none yet"); the heading's sine and cosine read the heading the class and its position say;
+- ``target_positions``: the position said at the row in each column of `POSITION_COLUMNS`, NaN where none is said (the
+  position in force holds). Every class has a band, so a row that says a class says its position (grammar);
+- ``targets``: the four words drawn at the row — `UNCHANGED` (−1), `RUNWAY_GO_AROUND` (−2), a candidate's index, a
   word's index. `target_classes` turns them into the heads' classes: in the runway column 0 "unchanged", 1
   "go-around", 2 + k candidate k (`RUNWAY_FIXED_CLASSES` before the candidates, whose number is the airport's own); in
   the other columns 0 "unchanged", 1 + k word k.
@@ -58,12 +63,21 @@ OWN_MOTION_FEATURES = ("ground_speed", "vertical_rate")
 CANDIDATE_FEATURES = ("before_threshold", "right_of_final", "height_above_threshold", "motion_minus_course_sin",
                       "motion_minus_course_cos", "height_above_glidepath")
 CANDIDATE_MOTION_FEATURES = ("motion_minus_course_sin", "motion_minus_course_cos")
-VARIANTS = {"full": CANDIDATE_FEATURES}
+#: The wind at the aircraft in each candidate's frame (design `docs/wind_air_referenced_words.md` W5): the headwind
+#: along the candidate's course and the crosswind from its left (blowing to the right of the course): the heading
+#: words are said relative to the course, so the wind is too. Read from the airport's wind field at the row's UTC time
+#: and MSL height (`prior.inputs.row_winds`).
+WIND_FEATURES = ("headwind", "crosswind")
+#: ``wind`` (W5): ``full`` and the wind; a prior of it reads every flight in its airport's wind field.
+VARIANTS = {"full": CANDIDATE_FEATURES, "wind": CANDIDATE_FEATURES + WIND_FEATURES}
 #: Variants a prior's record may name that are no longer built, with the reason.
 ARCHIVED_VARIANTS = {"constants": "D39's control arm (the runway's length and threshold elevation as inputs), not "
                                   "chosen in B5 and archived 2026-11-04 (code review §5.6)"}
 #: The columns whose word in force is an embedding: the runway is its candidate vector, the heading sine and cosine.
-IN_FORCE_WORDS = ("altitude", "angle", "speed")
+IN_FORCE_WORDS = ("altitude", "speed")
+#: The columns whose words say a position in their class's band: every column after the runway (the user 2026-12-03;
+#: `vocabulary.words.NUMBERED`).
+POSITION_COLUMNS = COLUMNS[RUNWAY + 1:]
 #: The runway head's classes before the candidates: "unchanged", "go-around".
 RUNWAY_UNCHANGED_CLASS, RUNWAY_GO_AROUND_CLASS = 0, 1
 RUNWAY_FIXED_CLASSES = 2
@@ -95,14 +109,18 @@ class SentenceRows:
     heading_in_force: np.ndarray  # [N, 2] float
     words_in_force: np.ndarray    # [N, len(IN_FORCE_WORDS)] int
     since: np.ndarray             # [N, len(COLUMNS)] float
+    positions_in_force: np.ndarray  # [N, len(POSITION_COLUMNS)] float, 0 none yet
     targets: np.ndarray           # [N, len(COLUMNS)] int
+    target_positions: np.ndarray  # [N, len(POSITION_COLUMNS)] float, NaN none said
     given: int = 0                # the given rows from the first predicted step (module docstring), never asked
 
     def __post_init__(self) -> None:
         rows = len(self.time_s)
         shapes = {"own": (rows, len(OWN_FEATURES)), "runway_in_force": (rows,), "go_around": (rows,),
                   "heading_in_force": (rows, 2), "words_in_force": (rows, len(IN_FORCE_WORDS)),
-                  "since": (rows, len(COLUMNS)), "targets": (rows, len(COLUMNS))}
+                  "since": (rows, len(COLUMNS)), "targets": (rows, len(COLUMNS)),
+                  "positions_in_force": (rows, len(POSITION_COLUMNS)),
+                  "target_positions": (rows, len(POSITION_COLUMNS))}
         for name, shape in shapes.items():
             if getattr(self, name).shape != shape:
                 raise ValueError(f"{self.flight_key}: {name} has shape {getattr(self, name).shape}, not {shape}")
@@ -112,7 +130,7 @@ class SentenceRows:
             raise ValueError(f"{self.flight_key}: first predicted step {self.first_step} outside its {rows} rows")
         if not 0 <= self.given < rows - self.first_step:
             raise ValueError(f"{self.flight_key}: {self.given} given rows leave none of its {rows} rows asked")
-        for name in ("time_s", "own", "candidates", "heading_in_force", "since"):
+        for name in ("time_s", "own", "candidates", "heading_in_force", "since", "positions_in_force"):
             if not np.all(np.isfinite(getattr(self, name))):
                 raise ValueError(f"{self.flight_key}: {name} is not finite")
         # the aircraft's own seconds: a UTC time in float32 has a step of 128 s and loses the rows
@@ -146,6 +164,13 @@ class SentenceRows:
         if np.any(first == UNCHANGED) or not 0 <= first[RUNWAY] < slots:
             raise ValueError(f"{self.flight_key}: the first predicted step says {first.tolist()}, not a word in "
                              f"every column and a candidate runway")
+        said = ~np.isnan(self.target_positions)
+        if np.any(said[:self.first_step]) or np.any((self.targets[:, RUNWAY + 1:] != UNCHANGED) & ~said):
+            raise ValueError(f"{self.flight_key}: a position said before the first predicted step, or a class said "
+                             f"without its position")
+        if np.any((self.target_positions[said] < 0.0) | (self.target_positions[said] > 1.0)) or np.any(
+                (self.positions_in_force < 0.0) | (self.positions_in_force > 1.0)):
+            raise ValueError(f"{self.flight_key}: a position outside [0, 1]")
 
     @property
     def rows(self) -> int:
@@ -166,7 +191,7 @@ def require_words(sentences: Sequence[SentenceRows], word_values: Sequence[int])
 
 
 def target_classes(targets: np.ndarray) -> np.ndarray:
-    """The heads' classes of the vocabulary's words ``targets`` [..., 5] (module docstring)."""
+    """The heads' classes of the vocabulary's words ``targets`` [..., 4] (module docstring)."""
     classes = targets.astype(np.int64) + 1
     runway = targets[..., RUNWAY]
     classes[..., RUNWAY] = np.where(runway == UNCHANGED, RUNWAY_UNCHANGED_CLASS,
@@ -185,12 +210,14 @@ class RowTensors(NamedTuple):
     runway_in_force: torch.Tensor  # [B, R] long, −1 none yet
     go_around: torch.Tensor        # [B, R] bool
     heading_in_force: torch.Tensor  # [B, R, 2]
-    words_in_force: torch.Tensor   # [B, R, 3] long, −1 none yet
-    since: torch.Tensor            # [B, R, 5]
+    words_in_force: torch.Tensor   # [B, R, 2] long, −1 none yet
+    since: torch.Tensor            # [B, R, 4]
+    positions_in_force: torch.Tensor  # [B, R, 3]
     present: torch.Tensor          # [B, R] bool: a row of the sentence, not padding
     first: torch.Tensor            # [B, R] bool: the first predicted step
     asked: torch.Tensor            # [B, R] bool: present, at or after the first predicted step
-    targets: torch.Tensor          # [B, R, 5] long, the heads' classes (`target_classes`)
+    targets: torch.Tensor          # [B, R, 4] long, the heads' classes (`target_classes`)
+    target_positions: torch.Tensor  # [B, R, 3] the positions said, NaN none
 
     def between(self, start: int, end: int) -> RowTensors:
         """Rows ``start`` … ``end − 1`` of every sentence (the candidates' validity is the sentence's)."""
@@ -231,30 +258,34 @@ def collate(sentences: Sequence[SentenceRows], device: torch.device, starts: Seq
     heading = np.zeros((count, rows, 2), dtype=np.float32)
     words = np.full((count, rows, len(IN_FORCE_WORDS)), -1, dtype=np.int64)
     since = np.zeros((count, rows, len(COLUMNS)), dtype=np.float32)
+    held = np.zeros((count, rows, len(POSITION_COLUMNS)), dtype=np.float32)
     present = np.zeros((count, rows), dtype=bool)
     first = np.zeros((count, rows), dtype=bool)
     asked = np.zeros((count, rows), dtype=bool)
     targets = np.zeros((count, rows, len(COLUMNS)), dtype=np.int64)
+    positions = np.full((count, rows, len(POSITION_COLUMNS)), np.nan, dtype=np.float32)
     for b, (j, s) in enumerate(zip(starts, sentences)):
         n, k = j + s.rows, s.candidates.shape[1]
         time_s[b, j:n], own[b, j:n], candidates[b, j:n, :k], valid[b, :k] = s.time_s, s.own, s.candidates, True
         runway[b, j:n], go_around[b, j:n], heading[b, j:n] = s.runway_in_force, s.go_around, s.heading_in_force
         words[b, j:n], since[b, j:n], present[b, j:n] = s.words_in_force, s.since, True
+        held[b, j:n], positions[b, j:n] = s.positions_in_force, s.target_positions
         first[b, j + s.first_step], asked[b, j + s.first_step + s.given: n] = True, True
         targets[b, j:n] = target_classes(s.targets)
-    arrays = (time_s, own, candidates, valid, runway, go_around, heading, words, since, present, first, asked, targets)
+    arrays = (time_s, own, candidates, valid, runway, go_around, heading, words, since, held, present, first, asked,
+              targets, positions)
     return RowTensors(*(torch.as_tensor(a, device=device) for a in arrays))
 
 
 def row_tensors(time_s: np.ndarray, own: np.ndarray, candidates: Sequence[np.ndarray], runway_in_force: np.ndarray,
                 go_around: np.ndarray, heading_in_force: np.ndarray, words_in_force: np.ndarray, since: np.ndarray,
-                first: np.ndarray, asked: np.ndarray, device: torch.device, present: np.ndarray | None = None
-                ) -> RowTensors:
+                positions_in_force: np.ndarray, first: np.ndarray, asked: np.ndarray, device: torch.device,
+                present: np.ndarray | None = None) -> RowTensors:
     """One Δ row of a batch of aircraft (``[B, 1]``), as a loop gives a speaker the row it is about to say:
     each aircraft's row inputs (`inputs.state_inputs`, `inputs.Heard.inputs`), its candidates ``[K_b, F]`` padded to the
     most; ``first`` which aircraft are at their first predicted step, ``asked`` which are at or after it; ``present``
     which aircraft's row it is (an aircraft that has not joined its loop yet has none; every aircraft's when not
-    given). It has no targets (the speaker chooses them), so they are 0. `collate` gives a
+    given). It has no targets (the speaker chooses them), so they are 0 (the positions NaN). `collate` gives a
     sentence's rows the same tensors (tested)."""
     count = len(time_s)
     slots, width = max(len(c) for c in candidates), candidates[0].shape[1]
@@ -266,7 +297,9 @@ def row_tensors(time_s: np.ndarray, own: np.ndarray, candidates: Sequence[np.nda
     arrays = (np.asarray(time_s, dtype=np.float32)[:, None], np.asarray(own, dtype=np.float32)[:, None], padded, valid,
               np.asarray(runway_in_force, dtype=np.int64)[:, None], np.asarray(go_around, dtype=bool)[:, None],
               np.asarray(heading_in_force, dtype=np.float32)[:, None], np.asarray(words_in_force, dtype=np.int64)[:, None],
-              np.asarray(since, dtype=np.float32)[:, None], one, np.asarray(first, dtype=bool)[:, None],
+              np.asarray(since, dtype=np.float32)[:, None],
+              np.asarray(positions_in_force, dtype=np.float32)[:, None], one, np.asarray(first, dtype=bool)[:, None],
               np.asarray(asked, dtype=bool)[:, None],
-              np.zeros((count, 1, len(COLUMNS)), dtype=np.int64))
+              np.zeros((count, 1, len(COLUMNS)), dtype=np.int64),
+              np.full((count, 1, len(POSITION_COLUMNS)), np.nan, dtype=np.float32))
     return RowTensors(*(torch.as_tensor(a, device=device) for a in arrays))

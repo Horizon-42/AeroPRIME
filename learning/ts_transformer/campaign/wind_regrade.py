@@ -17,8 +17,9 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 import torch
 
-from judge.wind import WindTable, parse_landing_time
-from judge.landing import TIMEOUT, CrossingWind, outcome_of
+from judge.wind import WindTable
+from traffic_scene.grid import parse_utc
+from landing_judge import TIMEOUT, CrossingWind, outcome_of
 from ts_transformer.autopilot.start import start_moved
 from traffic_windows.motion import NO_MOVE
 from ts_transformer.campaign.free_generation import Stored
@@ -34,7 +35,7 @@ def row0_utc_s(signals: FlightSignals, sentence: ClosedLoopSentence, every: int)
     """The UTC of the executor's state row 0 (the first predicted step), seconds since the epoch: the flight's entry plus
     the time of its 2 s row ``first_row + start · every``."""
     row = sentence.rows.first_row + sentence.rows.start * every
-    entry: datetime = parse_landing_time(signals.entry_time_utc)
+    entry: datetime = parse_utc(signals.entry_time_utc)
     return entry.timestamp() + float(signals.time_s[row])
 
 
@@ -50,7 +51,7 @@ def regrade(instructions: Path, executor: Path, split: str, interval_s: float,
                                  device=device)
     by_index = {s.index: s for s in stored}
     every = interval_rows(interval_s, words.spec.step_s)
-    flown = step_words(loop, [by_index[i].words for i in order])
+    flown = step_words(loop, [by_index[i].words for i in order], [by_index[i].positions for i in order])
     ended = np.ceil((loop.executor.done_cycle.cpu().numpy() + 1) / loop.row_cycles).astype(int)
     out = {}
     for b, index in enumerate(order):

@@ -18,7 +18,7 @@ load factor its actuator's, cut at the flight's time limit, and judged as a base
 (`judge.outcome_of_track`: the executor's events, R the landed runway, G false) with no wind (a replay that ends
 before the limit with no event of the judge — short of the threshold plane, or across it outside the landing screen:
 ``replay_ended``, not landed; the judge alone would read its end as a timeout): the optimizer flies its plant in still air, as the two-tier executor does, so its speed is an airspeed (the user, 2026-11-07, for the two-tier
-model). Its separation from the recorded traffic is judged as a baseline's (`baseline_judge.separation_loss`); a
+model). Its separation from the recorded traffic is judged as a baseline's (`track_judge.separation_loss`); a
 flight not flown has none, so the summary's ``flown`` block gives the separation share over the flown flights too. Each
 row carries its solve's wall and CPU seconds, and a flight not flown the message why (``reason``: the solver's, or the missing flight model's).
 
@@ -56,14 +56,12 @@ from geokit import compass_bearing_to_math_enu_rad
 from ts_transformer.autopilot import replay
 from labeller.flights import rebuild_series
 from executor.frame import ALT, LAT, LON
-from judge.landing import TIMEOUT, outcome_of_track
+from landing_judge import LANDED, TIMEOUT, outcome_of_track
 from ts_transformer.autopilot.start import Start
-from ts_transformer.campaign.baseline_judge import (
-    OPTIMIZER_READOUT_SCHEMA as READOUT_SCHEMA, Judged, build_record, separation_loss, tally,
-)
+from ts_transformer.campaign.baseline_records import OPTIMIZER_READOUT_SCHEMA as READOUT_SCHEMA, build_record, tally
+from track_judge import NO_DYNAMICS, NO_SOLUTION, REPLAY_ENDED, Judged, separation_loss, track_rows
 from ts_transformer.campaign.executor_records import write_batch
 from ts_transformer.campaign.free_generation import read_sentences
-from ts_transformer.campaign.optimizer_tracks import NO_DYNAMICS, NO_SOLUTION, REPLAY_ENDED, track_rows
 from labeller.test_reads import claim_test_read, spend_test_read
 from ts_transformer.campaign.wind_regrade import row0_utc_s
 from aerodynamic_model.coordinate_frames import CoordinateFrame
@@ -80,6 +78,7 @@ from ts_transformer.prior.selection import side
 from ts_transformer.repo_layout import REPO_ROOT, git_state, repo_relative, this_checkout
 from traffic_scene.grid import interval_rows
 import import_roots
+from data_roots import repo_path
 
 #: The record's ``source.predictionOutput`` and ``horizonMode``.
 PREDICTION_OUTPUT = PREDICTION_OPTIMIZER
@@ -171,7 +170,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    recipe_path, like, out = (p if p.is_absolute() else REPO_ROOT / p for p in (args.recipe, args.like, args.out))
+    recipe_path, like, out = (repo_path(p) for p in (args.recipe, args.like, args.out))
     if out.exists():
         raise SystemExit(f"{out} exists; an optimizer readout is written once, into a new directory")
     git = git_state()
@@ -261,7 +260,7 @@ def run(recipe_path: Path, instructions: Path, executor: Path, split: str, inter
         track = np.column_stack([east, north, states[:, ALT]])
         lost = separation_loss(track, end_row, flight.dataset_id, runway, row0_utc_s(flight, sentence, every),
                                scenes[flight.airport], separations[flight.airport], finals[flight.airport], every,
-                               spec.step_s)
+                               spec.step_s, landed=outcome == LANDED)
         record, metric = build_record(series[i], judged, anchor=anchors[i], index=i, predictor="optimizer",
                                       split=split, row_s=spec.step_s, prediction_output=PREDICTION_OUTPUT,
                                       horizon_mode=HORIZON_MODE)

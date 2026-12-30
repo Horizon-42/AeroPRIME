@@ -15,11 +15,12 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 
 from ts_transformer.campaign.flyable import flown_aligned
-from ts_transformer.campaign.multi_settings import MultiSettings, kind_counts, span_counts, span_key
+from ts_transformer.campaign.multi_settings import MultiSettings, kind_counts, span_counts
+from traffic_windows.multi import span_key
 from ts_transformer.campaign.round_draw import batches
 from ts_transformer.campaign.round_settings import Context
 from ts_transformer.campaign.round_speak import SPEAK, batch_kinds
-from ts_transformer.multi.separation import Answering
+from traffic_windows.answering import Answering
 from ts_transformer.prior.speaker import MOST_GO_AROUNDS
 from traffic_windows.kinds import judged_window, kind_window
 from traffic_windows.multi import Anchors, left_out

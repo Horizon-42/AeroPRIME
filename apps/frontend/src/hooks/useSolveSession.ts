@@ -103,8 +103,11 @@ export function controllable(aircraft: SolveAircraft): boolean {
   return aircraft.role !== "takenOver";
 }
 
-/** ``mode`` and ``solver`` are the Solve task's (its header); the model follows the mode by default. */
-export function useSolveSession(airport: string, active: boolean, mode: SolveMode, solver: SolveSolver): SolveSession {
+/** ``mode`` and ``solver`` are the Solve task's (its header); the model follows the mode by default; ``windOn`` the page's
+ *  wind switch, sent with each two-tier run. */
+export function useSolveSession(
+  airport: string, active: boolean, mode: SolveMode, solver: SolveSolver, windOn: boolean,
+): SolveSession {
   const [lines, setLines] = useState<Loadable<SolveLine[]>>({ status: "idle" });
   const [spanS, setSpanS] = useState<SolveSpanS>(DEFAULT_SOLVE_SPAN_S);
   const [scenes, setScenes] = useState<Loadable<SolveSceneSummary[]>>({ status: "idle" });
@@ -289,6 +292,13 @@ export function useSolveSession(airport: string, active: boolean, mode: SolveMod
 
   // another solver: no answer of the other
   useEffect(() => dropAnswer(), [solver, dropAnswer]);
+  // the wind switched: a two-tier answer was flown under the other switch (the optimizer flies no wind: its job and
+  // answer stay)
+  const solverNow = useRef(solver);
+  solverNow.current = solver;
+  useEffect(() => {
+    if (solverNow.current === "twoTier") dropAnswer();
+  }, [windOn, dropAnswer]);
 
   const setModel = useCallback((next: SolveModel) => {
     dropAnswer();
@@ -357,7 +367,7 @@ export function useSolveSession(airport: string, active: boolean, mode: SolveMod
       setRunning(false);
     };
     if (solver === "twoTier") {
-      runSolve({ ...request, model, seed }, abort.signal)
+      runSolve({ ...request, model, seed, windOn }, abort.signal)
         .then((value) => {
           if (solveAbort.current !== abort) return;
           setAnswer(value);
@@ -399,7 +409,7 @@ export function useSolveSession(airport: string, active: boolean, mode: SolveMod
         ask(jobId);
       })
       .catch(ended);
-  }, [sceneValue, lineId, controlled, mode, solver, model, edits, seed, optimizerSettings, dropAnswer, failed]);
+  }, [sceneValue, lineId, controlled, mode, solver, model, edits, seed, windOn, optimizerSettings, dropAnswer, failed]);
 
   const cancel = dropAnswer;
 

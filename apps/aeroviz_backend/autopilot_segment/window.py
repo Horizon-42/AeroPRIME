@@ -21,7 +21,7 @@ given rows was not flown (refused by name). The other aircraft are not flown: th
 (vocabulary §6 item 5). The answer is checked against the export's flown track, written unrounded
 (`fly.apart_from_exported`, prior D127 followed for windows: refused by name past the executor's bound, or at another
 outcome or end cycle). A word after the aircraft's end (its outcome, or the end of the row of its loss of separation)
-has no segment. An aircraft whose flight ended at a loss of separation ends there live too (`fly_window_segment`): no
+has no segment. An aircraft whose flight ended at a loss of separation ends there live too (`fly.fly_segment`): no
 segment runs past its last state, and none is judged — the judge has no outcome for a flight its caller ended
 (post-training D93).
 
@@ -40,30 +40,33 @@ from typing import Any
 import numpy as np
 
 from ts_transformer.autopilot import replay
-from ts_transformer.campaign import training_flights
 from executor.params import ExecutorParams
+from executor.variation import VariationSetting, flown_params
 from ts_transformer.autopilot.start import takeover_of
 from traffic_windows.motion import Move, NO_MOVE, moved_signals
 from ts_transformer.post.reward import LOST_SEPARATION
 from labeller import training_files
+from landing_judge import FlownWind
 from labeller.training_files import rounded
 from vocabulary.words import COLUMNS
 from ts_transformer.post import training_files as post_files
 from traffic_scene.grid import interval_rows
 
-from aeroviz_backend.autopilot_segment.errors import NotListed, RequestRefused, Superseded
-from aeroviz_backend.autopilot_segment.fly import FlownSegment, apart_from_exported, fly_segment, segment_of
+from aeroviz_backend.autopilot_segment.errors import NotListed, RequestRefused
+from aeroviz_backend.autopilot_segment.fly import (
+    FlownSegment, apart_from_exported, compared_with_export, fly_segment, wind_switched,
+)
 from aeroviz_backend.autopilot_segment.payload import segment_payload
 from aeroviz_backend.autopilot_segment.prior import on_words
 from aeroviz_backend.autopilot_segment.request import (Flight, page_request, require_airport, require_split,
-                                                       required_field, whole)
+                                                       required_field, whole, wind_on)
 
 #: MIRROR of `apps/frontend/src/data/trainingWindowAutopilot.ts` (`TRAINING_WINDOW_AUTOPILOT_SCHEMA`); the reader refuses
 #: anything else by name. A name changes with the payload's shape, on both sides, in one change. v1 (C11, 2026-10-05):
 #: stage A's segment answer with the window and the round whose sentence it flew. v2 (frontend D156, 2026-10-07): the
 #: request names the commanded aircraft (``aircraft``), the answer gives it back with the window's end in that round. v3
 #: (frontend F3, 2026-10-08): the request names the stage whose index lists the set (``stage``, C or D). v4 (the user,
-#: 2026-10-12): a crossing's ``evaluation`` (the evaluation's verdict on an approach crossing, `judge.landing_verdict`)
+#: 2026-10-12): a crossing's ``evaluation`` (the evaluation's verdict on an approach crossing, `landing_judge.landing_verdict`)
 #: beside its ``decision`` (the decision-altitude check, a record); the outcomes ``landed`` / ``landing_failed``.
 SCHEMA = "aeroviz-autopilot-window-segment-v4"
 #: Each stage's window sets (frontend §5.7: one format, the stage the index file's).
@@ -141,25 +144,16 @@ def replay_device() -> Any:
     return training_flights.CPU
 
 
-def fly_window_segment(batch: replay.Batch, inputs: Any, j: int, sentence: Any, column: int, row: int, params: Any,
-                       words: Any, superseded: Callable[[], bool], end_cycle: int | None) -> FlownSegment:
-    """`fly.fly_segment` for a window: ``end_cycle`` None, the same (a window the executor ended); else the window
-    ended at a loss of separation at its state ``end_cycle`` (the export's ``track.lastCycle``), and the segment stops
-    there at the latest, unjudged."""
-    if end_cycle is None:
-        return fly_segment(batch, inputs, j, sentence, column, row, params, words, superseded)
-    segment = segment_of(sentence, column, row, batch.row_interval_s, params, words)
-    stop = end_cycle if segment.stop_cycle is None else min(segment.stop_cycle, end_cycle)
-    segment = dataclasses.replace(segment, stop_cycle=stop)
-    started = time.perf_counter()
-    try:
-        flown, stopped = training_flights.fly_single(batch, inputs, j, params, words, stop_cycle=stop,
-                                                     superseded=superseded)
-    except InterruptedError as error:
-        raise Superseded(f"a newer request came in: {error}") from None
-    if not stopped:
-        raise ValueError(f"the window's flight ended before its loss at cycle {end_cycle}: not the export's flight")
-    return FlownSegment(segment, flown, True, None, time.perf_counter() - started, 0.0)
+#: The campaign setting of a set's model (``model.settings``) the executor's values come from: a set exported before the
+#: setting holds no such key and flew every flight at the spec's values (the standing permission of 2026-10-07).
+VARIATION = "executor_variation"
+
+
+def set_variation(sample: dict[str, Any]) -> VariationSetting | None:
+    """The executor variation of a window set's campaign (`executor.variation.VariationSetting`; None: the spec's
+    values), with which the export flew every flight (`round_settings.Context.variation`)."""
+    settings = sample["model"]["settings"]
+    return VariationSetting.of(settings[VARIATION]) if VARIATION in settings else None
 
 
 def is_moved(move: dict[str, float]) -> bool:
@@ -226,6 +220,7 @@ class WindowSegments:
         which = required_field(payload, "round")
         column_name = required_field(payload, "column")
         row = whole(required_field(payload, "row"), "row")
+        switch = wind_on(payload)
         if column_name not in COLUMNS:
             raise RequestRefused(f"column {column_name!r} is none of {COLUMNS}")
         if which != START:
@@ -271,6 +266,7 @@ class WindowSegments:
             flown_set = backend.set_flown(sample, item["split"], interval, instructions, params, words)
             j = flown_set.position[item["datasetId"]]
             batch, inputs, sentence = flown_set.batch, flown_set.inputs, flown_set.sentences[j]
+            compared = compared_with_export(batch, switch)
             grid = np.array(said["words"], dtype=np.int16)
             if given:
                 if is_moved(aircraft["startMove"]):
@@ -285,20 +281,23 @@ class WindowSegments:
             lost = said["outcome"] == LOST_SEPARATION
 
             def answer(result: FlownSegment) -> tuple[dict[str, Any], dict[str, Any]]:
-                apart = apart_from_exported(result, said, batch, j, words.spec.step_s)
+                apart = apart_from_exported(result, said, batch, j, words.spec.step_s, compared=compared)
                 segment = on_sentence_clock(
                     segment_payload(result, batch.geometries[j], float(item["haeMinusMslM"]),
-                                    np.asarray(inputs.aero_params[j].cpu().numpy()), apart),
+                                    np.asarray(inputs.aero_params[j].cpu().numpy()), apart,
+                                    FlownWind.of(wind_switched(batch, switch).flight_winds(), j), wind_on=switch,
+                                    compared=compared),
                     given, row_cycles, params.cycle_s)
                 return ({"airport": airport, "setId": set_id, "window": place, "aircraft": named, "round": which,
                          "datasetId": item["datasetId"], "rowIntervalS": interval},
                         {"reward": said["reward"],
                          "windowEnd": {"losses": ended["losses"], "faultySteps": ended["faultySteps"]}, **segment})
 
+            drawn = flown_params(params, set_variation(sample), item["datasetId"])   # as the export flew it
             return Flight(SCHEMA, instructions, executor, record, params,
-                          lambda superseded: fly_window_segment(batch, inputs, j, sentence, COLUMNS.index(column_name),
-                                                                row - given, params, words, superseded,
-                                                                said["track"]["lastCycle"] if lost else None),
+                          lambda superseded: fly_segment(batch, inputs, j, sentence, COLUMNS.index(column_name), row - given,
+                                                         drawn, words, superseded, wind_on=switch,
+                                                         end_cycle=said["track"]["lastCycle"] if lost else None),
                           answer)
 
         return backend.serve(client, seq, find)

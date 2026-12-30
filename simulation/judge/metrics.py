@@ -30,13 +30,14 @@ from judge.speed_gate import (
     MASS_BASIS_CROSSING,
     MASS_BASIS_TYPE_RANGE,
     COMPUTED_AIRSPEED_ESTIMATE_CRITERION_ID,
+    COMPUTED_FLOWN_AIRSPEED_CRITERION_ID,
     COMPUTED_GROUND_SPEED_CRITERION_ID,
     MIN_BOUND_LOAD_FACTOR,
     NO_CROSSING_REASON,
     NO_MIN_MASS_REASON,
     NO_REFERENCE_SPEED_REASON,
     NO_TYPECODE_REASON,
-    OBSERVED_AIRSPEED_ESTIMATE_CRITERION_ID,
+    OBSERVED_FIELD_AIRSPEED_CRITERION_ID,
     OBSERVED_NO_CROSSING_SPEED_REASON,
     OBSERVED_SPEED_CRITERION_ID,
     OBSERVED_SPEED_POLICY,
@@ -57,15 +58,19 @@ from judge.thresholds import (
     ComponentResult,
     Verdict,
 )
-from judge.wind import WIND_MAX_AGE_S, WIND_SOURCE, WindTable, wind_at_landing
+from judge.field_wind import FIELD_SOURCE, observed_field_airspeed
+from judge.wind import WIND_MAX_AGE_S, WindTable, wind_at_landing
+from wind.field import WindField
 
-REPORT_SCHEMA_VERSION = "terminal-approach-evaluation-v9"
+REPORT_SCHEMA_VERSION = "terminal-approach-evaluation-v10"
 # Versions a consumer that reads only the fields these SHARE (the component results,
 # the geometry deviations) may accept. v7 anchored the speed gate's lower bound on the
 # crossing load factor; v8 measures that load factor on observed baselines from their
-# own ADS-B kinematics and corrects their ground speed by the METAR headwind. Lateral
-# and vertical verdicts are unchanged throughout, which is all the ts
-# lateral-eligibility seam reads.
+# own ADS-B kinematics and corrects their ground speed by the METAR headwind. v10 judges
+# an observed crossing's indicated airspeed in the airport's wind field and records each
+# field's SHA-256 (``wind_fields``); v9 is not read (the user 2026-11-20: its reports are
+# made again as v10). Lateral and vertical verdicts are unchanged throughout, which is
+# all the ts lateral-eligibility seam reads.
 READABLE_REPORT_SCHEMA_VERSIONS = (
     "terminal-approach-evaluation-v6", "terminal-approach-evaluation-v7",
     "terminal-approach-evaluation-v8", REPORT_SCHEMA_VERSION,
@@ -281,20 +286,23 @@ METHODOLOGY: dict[str, Any] = {
             "than the flight; quote proxy-judged rates with this caveat"
         ),
         "observed_wind_correction": {
-            "criterion": OBSERVED_AIRSPEED_ESTIMATE_CRITERION_ID,
+            "criterion": OBSERVED_FIELD_AIRSPEED_CRITERION_ID,
             "source": (
-                WIND_SOURCE + ": the field's ASOS/METAR reports (IEM archive; direction "
-                "degrees true, speed knots), joined to each flight by landing time"
+                FIELD_SOURCE + ": the airport's wind field, the vector mean of the MADIS "
+                "aircraft reports near the airport on a 300 s x 100 m grid, gaps filled "
+                "from nearby (design docs/wind_air_referenced_words.md W2)"
             ),
             "rule": (
-                "airspeed estimate = crossing ground speed + W cos(direction_from - "
-                "runway course), using the report nearest the landing time when it is "
-                f"within {WIND_MAX_AGE_S:g} s and the direction is not variable; "
-                "otherwise the row is judged on the ground-speed proxy and says so"
+                "airspeed estimate = the indicated airspeed of (crossing ground speed "
+                "along the runway course - the field's wind at the landing time and the "
+                "threshold's MSL elevation), the true airspeed converted at that height "
+                "(ISA); where the field knows no wind the row is judged on the "
+                "ground-speed proxy and says so"
             ),
             "limits": (
-                "stated, not modelled: the tower's 10 m wind is not the threshold wind, "
-                "reports are hourly with specials, gusts are not applied"
+                "stated, not modelled: the track is the course (no crab angle), the "
+                "field's estimate differs from a held-out report by 2.4-2.5 m/s RMS, "
+                "a filled node more"
             ),
         },
         "verdict": (
@@ -304,9 +312,11 @@ METHODOLOGY: dict[str, Any] = {
             "speed_indeterminate_reasons counts each cause"
         ),
         "claim_boundary": (
-            "threshold-crossing speed against the type's published landing speed, judged "
-            "in TAS with TAS treated as CAS (<1% at this fleet's threshold elevations, "
-            "all below 200 m); not an operational or certification speed check"
+            "threshold-crossing speed against the type's published landing speed; an "
+            "observed row's field-wind estimate and a computed record flown in the wind "
+            "are indicated airspeeds, every other speed is a TAS treated as CAS (<1% at "
+            "this fleet's threshold elevations, all below 200 m); not an operational or "
+            "certification speed check"
         ),
     },
     # Describes the observed rows' ``crossing_ground_speed_ms`` -- the quantity the
@@ -320,10 +330,11 @@ METHODOLOGY: dict[str, Any] = {
         ),
         "reference": "ground-referenced; wind is unmodelled",
         "use": (
-            "observed subjects only: the input to their speed gate. With a usable METAR "
-            "report it is corrected by the headwind into crossing_airspeed_estimate_ms "
-            "and THAT is judged (criterion " + OBSERVED_AIRSPEED_ESTIMATE_CRITERION_ID
-            + "); without one the raw ground speed is judged as a stated proxy "
+            "observed subjects only: the input to their speed gate. Where the airport's "
+            "wind field knows the wind it is turned into the indicated airspeed "
+            "crossing_airspeed_estimate_ms and THAT is judged (criterion "
+            + OBSERVED_FIELD_AIRSPEED_CRITERION_ID
+            + "); without it the raw ground speed is judged as a stated proxy "
             "(criterion " + OBSERVED_SPEED_CRITERION_ID + "). The batch spread is "
             "reported separately from crossing_speed_ms and the two are never "
             "compared as one quantity"
@@ -411,23 +422,31 @@ def evaluate_record(
     record: TrajectoryRecord,
     *,
     context: AssessmentContext,
-    wind: WindTable | None = None,
+    observed_wind: WindField | None = None,
     ground_speed_wind: WindTable | None = None,
+    flown_airspeed_ms: float | None = None,
 ) -> TrajectoryEvaluation:
     """Evaluate one trajectory at its runway-threshold event.
 
-    ``wind`` is the airport's METAR table (``judge.wind``); it corrects an OBSERVED
-    record's crossing ground speed to an airspeed estimate before the speed gate. Absent
-    (no table for the airport), the ground-speed proxy applies and the row says so.
+    ``observed_wind`` is the airport's wind field (`wind.WindField`); it turns an OBSERVED
+    record's crossing ground speed into the indicated airspeed it flew in the field's wind
+    (`judge.field_wind`, design W7) before the speed gate. Absent (no field for the
+    airport), or where the field knows no wind, the ground-speed proxy applies and the row
+    says so. A computed record refuses it.
 
-    ``ground_speed_wind`` is the same table for a COMPUTED record flown without wind (the
+    ``ground_speed_wind`` is the airport's METAR table (``judge.wind``) for a COMPUTED record flown without wind (the
     two-tier executor, the position-only baselines): its one crossing speed is, in the
     world, a ground speed. Given, the gate judges that speed plus the METAR headwind at
     ``source.landing_time_utc`` (the producer's time of the crossing: the judge writes the
-    crossing's own UTC), with the observed rows' correction and the computed window;
+    crossing's own UTC), headwind = W cos(direction from − runway course), in the computed window;
     with no usable report it judges the ground speed itself, and the criterion id and
     the row's wind block say so. Absent (the default), the crossing speed is judged as an
-    airspeed. An observed record refuses it: ``wind`` corrects an observed record.
+    airspeed. An observed record refuses it: ``observed_wind`` reads an observed record.
+
+    ``flown_airspeed_ms`` is the indicated airspeed a COMPUTED record flown IN the wind flew at its crossing (the
+    two-tier executor under an air-referenced spec, whose state speed is the ground speed; design
+    `docs/wind_air_referenced_words.md` W7): given, the gate judges it in the computed window, and the criterion id
+    says so. It and ``ground_speed_wind`` exclude each other; an observed record refuses it.
     """
     record_id = str(
         record.source.get("id")
@@ -436,7 +455,13 @@ def evaluate_record(
     file = record.path.name if record.path is not None else None
     subject = record.source["subject"]
     if ground_speed_wind is not None and subject == "observed":
-        raise ValueError("ground_speed_wind corrects a computed record; an observed record takes wind")
+        raise ValueError("ground_speed_wind corrects a computed record; an observed record takes observed_wind")
+    if observed_wind is not None and subject != "observed":
+        raise ValueError("observed_wind is an observed record's wind field; a computed record takes "
+                         "ground_speed_wind or flown_airspeed_ms")
+    if flown_airspeed_ms is not None and (subject == "observed" or ground_speed_wind is not None):
+        raise ValueError("flown_airspeed_ms is a computed record's flown airspeed: no observed record, no "
+                         "ground_speed_wind beside it")
     limits = context.limits()
     common = dict(
         record_id=record_id,
@@ -488,7 +513,7 @@ def evaluate_record(
     # Every subject is speed-graded against its type's published window; the two
     # branches differ in WHICH measured quantity is judged and which mass frames the
     # window. Computed subjects: the crossing state's model airspeed at the crossing
-    # mass. Observed subjects: the METAR-corrected airspeed estimate, or the event's
+    # mass. Observed subjects: the indicated airspeed in the airport's wind field, or the event's
     # fitted crossing GROUND speed as a STATED PROXY, over the type's published mass
     # range (declared in the criterion id and METHODOLOGY["terminal_speed"]).
     speed_bounds: SpeedGateBounds | None = None
@@ -501,23 +526,29 @@ def evaluate_record(
     if subject == "observed":
         judged_speed = deviation.crossing_ground_speed_ms
         if judged_speed is not None:
-            # The proxy corrected by the field's wind, when a usable report exists; the
-            # block says which report or why none -- a fallback that is stated per row.
-            if wind is None:
+            # The proxy turned into the indicated airspeed in the field's wind, where the
+            # field knows it; the block says what was used or why not -- a fallback that is
+            # stated per row.
+            if observed_wind is None:
                 wind_block = {
-                    "source": WIND_SOURCE, "status": "unavailable",
-                    "reason": "no METAR table for this airport (evaluation --metar-root)",
+                    "source": FIELD_SOURCE, "status": "unavailable",
+                    "reason": "no wind field for this airport (--wind-field-root)",
                 }
             else:
-                headwind, wind_block = wind_at_landing(
-                    wind, record.source["landing_time_utc"], context.runway_course_deg
+                # the observed arrival already required the MSL elevation (`arrival._authoritative_datum_offset`)
+                indicated, wind_block = observed_field_airspeed(
+                    observed_wind, judged_speed, record.source["landing_time_utc"],
+                    context.runway_course_deg, context.threshold_elevation_msl_m,
                 )
-                if headwind is not None:
-                    airspeed_estimate = judged_speed + headwind
+                if indicated is not None:
+                    airspeed_estimate = indicated
                     judged_speed = airspeed_estimate
-                    speed_criterion = OBSERVED_AIRSPEED_ESTIMATE_CRITERION_ID
+                    speed_criterion = OBSERVED_FIELD_AIRSPEED_CRITERION_ID
     else:
         judged_speed = deviation.crossing_speed_ms
+        if flown_airspeed_ms is not None:
+            judged_speed = flown_airspeed_ms
+            speed_criterion = COMPUTED_FLOWN_AIRSPEED_CRITERION_ID
         if ground_speed_wind is not None:
             speed_criterion = COMPUTED_GROUND_SPEED_CRITERION_ID
             headwind, wind_block = wind_at_landing(
@@ -600,25 +631,28 @@ def evaluate_batch(
     contexts: Mapping[ContextKey, AssessmentContext],
     observed_availability: Mapping[str, Any] | None = None,
     winds: Mapping[str, WindTable] | None = None,
+    wind_fields: Mapping[str, WindField] | None = None,
     computed_speed_is_ground_speed: bool = False,
 ) -> dict[str, Any]:
     """Evaluate a batch and serialize every verdict-changing parameter.
 
-    ``winds`` maps airport code to its METAR table; observed records at an airport
-    without one are judged on the ground-speed proxy, and the report counts both.
+    ``wind_fields`` maps airport code to its wind field (`evaluate_record`'s
+    ``observed_wind``); observed records at an airport without one, or where the field
+    knows no wind, are judged on the ground-speed proxy, and the report counts both.
 
     ``computed_speed_is_ground_speed`` (default off) reads every computed record's
-    crossing speed as a ground speed and corrects it by the same ``winds``
+    crossing speed as a ground speed and corrects it by ``winds``, the METAR tables
     (`evaluate_record`'s ``ground_speed_wind``); a computed record at an airport without
     a table is refused by name. The report says it under ``computed_ground_speed_wind``;
     off, the report is the one it always was.
     """
     observed = _observed_availability(observed_availability) if observed_availability is not None else None
     judged = _judge(
-        records, contexts=contexts, observed=observed, winds=winds,
+        records, contexts=contexts, observed=observed, winds=winds, wind_fields=wind_fields,
         computed_speed_is_ground_speed=computed_speed_is_ground_speed, excluded_by=lambda _record: None,
     )
-    return _report(judged, observed=observed, computed_speed_is_ground_speed=computed_speed_is_ground_speed)
+    return _report(judged, observed=observed, computed_speed_is_ground_speed=computed_speed_is_ground_speed,
+                   wind_fields=wind_fields)
 
 
 def evaluate_batch_and_subset(
@@ -628,7 +662,7 @@ def evaluate_batch_and_subset(
     subset_rule: str,
     contexts: Mapping[ContextKey, AssessmentContext],
     observed_availability: Mapping[str, Any] | None = None,
-    winds: Mapping[str, WindTable] | None = None,
+    wind_fields: Mapping[str, WindField] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """`evaluate_batch`'s report of the whole batch and, from the same pass over ``records``, the report of the
     records ``excluded_by`` keeps (it returns None for a kept record, else the reason it is left out).
@@ -640,7 +674,7 @@ def evaluate_batch_and_subset(
     """
     observed = _observed_availability(observed_availability) if observed_availability is not None else None
     judged = _judge(
-        records, contexts=contexts, observed=observed, winds=winds,
+        records, contexts=contexts, observed=observed, winds=None, wind_fields=wind_fields,
         computed_speed_is_ground_speed=False, excluded_by=excluded_by,
     )
     kept = [item for item in judged if item.excluded is None]
@@ -655,8 +689,9 @@ def evaluate_batch_and_subset(
         "excluded": dict(sorted(excluded.items())),
     }
     return (
-        _report(judged, observed=observed, computed_speed_is_ground_speed=False),
-        _report(kept, observed=observed, computed_speed_is_ground_speed=False, population=population),
+        _report(judged, observed=observed, computed_speed_is_ground_speed=False, wind_fields=wind_fields),
+        _report(kept, observed=observed, computed_speed_is_ground_speed=False, wind_fields=wind_fields,
+                population=population),
     )
 
 
@@ -678,6 +713,7 @@ def _judge(
     contexts: Mapping[ContextKey, AssessmentContext],
     observed: dict[str, Any] | None,
     winds: Mapping[str, WindTable] | None,
+    wind_fields: Mapping[str, WindField] | None,
     computed_speed_is_ground_speed: bool,
     excluded_by: Callable[[TrajectoryRecord], str | None],
 ) -> list[_Judged]:
@@ -698,7 +734,7 @@ def _judge(
             raise ValueError(f"{context.airport}: no METAR table to correct a computed ground speed by")
         evaluation = evaluate_record(
             record, context=context,
-            wind=table,
+            observed_wind=None if computed or wind_fields is None else wind_fields.get(context.airport),
             ground_speed_wind=table if computed_speed_is_ground_speed and computed else None,
         )
         if observed is not None and evaluation.subject != "observed":
@@ -756,10 +792,12 @@ def _report(
     *,
     observed: dict[str, Any] | None,
     computed_speed_is_ground_speed: bool,
+    wind_fields: Mapping[str, WindField] | None,
     population: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The report of the judged records ``judged`` (`evaluate_batch`); ``population``: a subset's block
-    (`evaluate_batch_and_subset`), None for a whole batch."""
+    (`evaluate_batch_and_subset`), None for a whole batch. ``wind_fields``: the fields the batch was given, each
+    recorded by the SHA-256 of its file (`wind.WindField.sha256`; null: a field built in memory)."""
     evaluations = [item.evaluation for item in judged]
     rows = [item.row for item in judged]
     comparisons = [item.comparison for item in judged if item.comparison is not None]
@@ -814,6 +852,10 @@ def _report(
         ),
         **({"observed": observed} if observed is not None else {}),
         **({"population": population} if population is not None else {}),
+        "wind_fields": {
+            code: {"schema": FIELD_SOURCE, "sha256": wind_fields[code].sha256}
+            for code in sorted(wind_fields or {})
+        },
         "total": total,
         "measured": len(measured),
         "solved": len(solved),
@@ -924,7 +966,7 @@ def _observed_availability(value: Mapping[str, Any]) -> dict[str, Any]:
     """Carry the harvest's event-availability block into the report.
 
     Copied verbatim, like ``observed_threshold_event``: the counts are measured
-    upstream from the unfiltered track roster (``harvest.observed
+    upstream from the unfiltered track roster (``observed_evaluation.observed
     .source_event_availability``, which validates that roster and derives them),
     and re-deriving them here from data evaluation cannot see would only be able to
     restate them. What IS checked is the denominator label, because that names the

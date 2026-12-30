@@ -9,13 +9,13 @@ from pathlib import Path
 from collections.abc import Iterator
 from typing import Any, Sequence, TypeVar
 
-from evaluation.cli import add_context_args, contexts_for_input, winds_for_input
+from evaluation.cli import add_context_args, contexts_for_input, wind_fields_for_input
 from judge.context import ContextKey
 from judge.metrics import evaluate_batch
 from judge.records import TrajectoryRecord, iter_records, load_record
 from judge.reference import N_RESAMPLE, horizontal_arc_length_m, load_reference, resample_by_arc_length
 from judge.thresholds import AssessmentContext
-from judge.wind import WindTable
+from wind.field import WindField
 
 DEFAULT_MAX_TRACKS = 30
 T = TypeVar("T")
@@ -32,7 +32,7 @@ def build_payload(
     input_path: str | Path,
     *,
     contexts: dict[ContextKey, AssessmentContext],
-    winds: dict[str, WindTable] | None = None,
+    wind_fields: dict[str, WindField] | None = None,
     max_tracks: int = DEFAULT_MAX_TRACKS,
 ) -> dict[str, Any]:
     """The report plus ``max_tracks`` overlays, in two passes and one record at a time.
@@ -44,7 +44,7 @@ def build_payload(
     this one verdict for verdict was only ever exercised by tests.
     """
     report_records = _CountedStream(iter_records(input_path))
-    report = evaluate_batch(report_records, contexts=contexts, winds=winds)
+    report = evaluate_batch(report_records, contexts=contexts, wind_fields=wind_fields)
     drawable = report_records.drawable
     selected = _sample_evenly(drawable, max_tracks)
     return {
@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     contexts = contexts_for_input(args.input, args)
     payload = build_payload(
-        args.input, contexts=contexts, winds=winds_for_input(contexts, args),
+        args.input, contexts=contexts, wind_fields=wind_fields_for_input(contexts, args),
         max_tracks=args.max_tracks,
     )
     out = Path(args.output)

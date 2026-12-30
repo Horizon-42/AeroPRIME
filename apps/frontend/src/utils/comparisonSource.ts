@@ -6,7 +6,6 @@
  * the backend: `data/comparisonFetch.ts`), the evaluation report.
  */
 
-import type { ComparisonIndex } from "../data/airportData";
 import type { WorkbenchMode } from "../context/AppContext";
 
 export interface ComparisonSource {
@@ -35,18 +34,4 @@ export function comparisonSourceOf(inputs: ComparisonSourceInputs): ComparisonSo
     return { airportCode: activeAirportCode, categoryDir: inputs.trajectoryComparisonCategory };
   }
   return null;
-}
-
-/** M1 windows, drawn ONE at a time: an index of traffic windows (a `traffic` group), not a scene. */
-export function isWindowIndex(index: ComparisonIndex): boolean {
-  return index.scene === undefined && index.groups.some((group) => group.traffic !== undefined);
-}
-
-/**
- * The window a selection asks for: the selected flight's group, or null when the selection is none or none of the groups.
- * Only a group key changes the window drawn — a cleared selection (Reset view) leaves it as it is; the first group is the
- * window drawn until a selection asks for another.
- */
-export function requestedWindow(groupKeys: readonly string[], selectedFlightId: string | null): string | null {
-  return selectedFlightId !== null && groupKeys.includes(selectedFlightId) ? selectedFlightId : null;
 }

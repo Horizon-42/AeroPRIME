@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ts_transformer.data.channels import POSITION_IDX
+from flight_series.channels import POSITION_IDX
 from ts_transformer.geometry.ground import horizontal_distance_m
 
 

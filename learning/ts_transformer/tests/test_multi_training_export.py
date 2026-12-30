@@ -32,10 +32,13 @@ from ts_transformer.tests.test_round_loop import _context
 from ts_transformer.tests.test_window_loop import _with_module, window_setup
 from ts_transformer.tests.test_window_training_export import FIXTURE_BASE, _hae, head_of
 from ts_transformer.campaign.training_procedure import PROCEDURE_FILE
+from vocabulary.masks.contracts import DEFAULT_CONTRACT, MaskContract, contract
+from traffic_windows.traffic_levels import ARRIVALS_ONLY, RecordedTraffic
 
 #: The set the stage D test writes, and the frontend's fixtures of it.
 STAGE_D_SET = "fixture-windows-two"
 FIXTURES = Path(__file__).resolve().parents[3] / "apps" / "frontend" / "src" / "data" / "__tests__" / "fixtures" / "stage_d"
+from ts_transformer.tests.support import WAITS_FOR_FRONTEND
 
 
 @dataclass(frozen=True)
@@ -44,11 +47,17 @@ class _FlyingSettings:
 
     spans_s: list[float]
     batch_rows: list[int]
-    procedure_rules: str
-    speed_mask: str
+    mask_contract: str
     start: dict | None
     kl_weight: float
     gpu_batch_rows: list[int] = field(default_factory=list)
+    recorded_traffic: RecordedTraffic = ARRIVALS_ONLY
+    executor_variation: None = None
+    recorded_losses: str = "by_rules"
+
+    @property
+    def masks(self) -> MaskContract:
+        return contract(self.mask_contract)
 
 def two_window(tmp_path, monkeypatch, joins=(0, 8)):
     """A26's flight's window of two commanded aircraft (`test_post_window_multi._multi`, the copy ``joins[1]`` steps
@@ -88,7 +97,7 @@ def stage_d_set(tmp_path, monkeypatch):
                    "settings": {"start": None, "seed": 2027}}}))
     # stage D's settings as its flying reads them: the window's span alone, a batch of its two aircraft; no start (the
     # base); the KL weight its rounds trained with
-    settings = _FlyingSettings(spans_s=[window.span_s], batch_rows=[2], procedure_rules="final", speed_mask="crossing",
+    settings = _FlyingSettings(spans_s=[window.span_s], batch_rows=[2], mask_contract=DEFAULT_CONTRACT.name,
                                start=None, kl_weight=0.001)
     stage = replace(multi_export.STAGE_D, settings_of=lambda record: settings,
                     windows=lambda *a: ([window], {"pool": 1, "real": 1, "leftOut": {}}),
@@ -101,7 +110,7 @@ def stage_d_set(tmp_path, monkeypatch):
         patch.setattr(export, "open_context", lambda *a, **k: two)
         patch.setattr(export, "split_flights", lambda *a, **k: SplitFlights(
             [{**head_of(s), "datasetId": key} for key in keys], s["geometry"], []))
-        patch.setattr(export, "candidate_hae_minus_msl_m", lambda ends, geometry: _hae(s))
+        patch.setattr(export, "runway_hae_minus_msl_m", lambda ends, geometry: _hae(s))
         patch.setattr(export, "repo_relative", lambda path: f"fixture/{path.name}")
         patch.setattr(export, "git_state", lambda: {"head": "fixture", "dirty": False})
         patch.setattr(stage_a_files, "utc_now", lambda: "fixture")
@@ -124,6 +133,7 @@ def test_the_runner_picks_the_stage_by_the_campaign_s_format():
         export.STAGE_C.campaign_schema: "C", MULTI_CAMPAIGN_SCHEMA: "D"}
 
 
+@WAITS_FOR_FRONTEND
 def test_stage_d_s_set_holds_the_answered_losses_and_every_other_one_dashed(tmp_path, monkeypatch):
     """The set in stage D's index (module docstring): both aircraft in the order they join; the losses the loop's
     aircraft answer cost W; every other loss of a commanded aircraft is answered by none and costs nothing; no (step,
@@ -178,6 +188,7 @@ def test_a_loss_is_written_once_at_the_step_it_starts(monkeypatch):
     assert [x["readsFault"] for x in written if not x["answering"]] == [False, True, False]
 
 
+@WAITS_FOR_FRONTEND
 def test_the_frontend_fixtures_are_what_the_export_writes(tmp_path, monkeypatch):
     """The stage D fixtures the frontend's readers are tested on are the export's output today (as stage C's); a change
     of the export moves them, and this test says so until they are written again (``AEROVIZ_WRITE_FIXTURES=1``)."""
@@ -198,7 +209,7 @@ def test_the_export_flies_a_window_as_the_selection_readout_does(tmp_path, monke
 
     s, two, window, model, keys = two_window(tmp_path, monkeypatch)
     settings = SimpleNamespace(spans_s=[window.span_s], batch_rows=[2], gpu_batch_rows=[], readout_seed=1337,
-                               procedure_rules="final")
+                               masks=DEFAULT_CONTRACT, shortfall_margin=0.0)
     ((ends, _, _, _),) = multi_readout.read_batch(model, two, [window], [0], settings, "train")
     flying = multi_export.STAGE_D.flying(two, settings, multi_export.STAGE_D.drawn_numbers(settings, 1337))
     (said,), _, _ = export.fly_round(model, two, "train", [window], flying)

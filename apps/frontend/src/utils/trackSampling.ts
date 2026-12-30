@@ -86,3 +86,38 @@ export function lerpAngleAt(valuesDeg: ArrayLike<number>, at: Bracket): number {
   return at.fraction === 0 ? wrapDegrees360(valuesDeg[at.index])
     : mixAngleDeg(valuesDeg[at.index], valuesDeg[at.index + 1], at.fraction);
 }
+
+/** A track's places and heights: plan metres and height. */
+export interface PlanLine {
+  eM: number[];
+  nM: number[];
+  altitudeMslM: number[];
+}
+
+/** The largest distance of ``track``'s points from ``line`` on the ground, and their largest height
+ *  difference from it there — in place, not in time: a track that flies the same path later is on it. The line runs on by
+ *  one more last step: its rows may be coarser than the track's, whose end then lies past it. */
+export function farthestFromLine(track: PlanLine, line: PlanLine): { horizontalM: number; verticalM: number } {
+  const runOn = (values: number[]) => [...values, 2 * values[values.length - 1] - values[Math.max(values.length - 2, 0)]];
+  const [e, n, h] = [runOn(line.eM), runOn(line.nM), runOn(line.altitudeMslM)];
+  let horizontalM = 0;
+  let verticalM = 0;
+  track.eM.forEach((pointE, k) => {
+    let nearest = Infinity;
+    let height = 0;
+    for (let i = 0; i + 1 < e.length; i += 1) {
+      const [de, dn] = [e[i + 1] - e[i], n[i + 1] - n[i]];
+      const [fromE, fromN] = [pointE - e[i], track.nM[k] - n[i]];
+      const length2 = de * de + dn * dn;
+      const along = length2 === 0 ? 0 : Math.min(Math.max((fromE * de + fromN * dn) / length2, 0), 1);
+      const distance = Math.hypot(fromE - along * de, fromN - along * dn);
+      if (distance < nearest) {
+        nearest = distance;
+        height = mix(h[i], h[i + 1], along);
+      }
+    }
+    horizontalM = Math.max(horizontalM, nearest);
+    verticalM = Math.max(verticalM, Math.abs(track.altitudeMslM[k] - height));
+  });
+  return { horizontalM, verticalM };
+}

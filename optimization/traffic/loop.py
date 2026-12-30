@@ -22,20 +22,17 @@ from typing import Any
 
 import numpy as np
 
-import scenario_solve as ss
+import optimization.scenario_solve as ss
 from flight_scenarios import FlightScenario
-from scenario_replay import ScenarioOptimization
+from optimization.scenario_replay import ScenarioOptimization
 
-from . import rules
 from .check import Check, Conflict, FlownTrack, Window, check, make_window
-from .rows import extra_rows, row_spec
+from .rows import LANDING_AFTER, extra_rows, row_spec
 from .scene import Traffic
 
-TRAFFIC_RECORD_SCHEMA = "optimization-traffic-v6"     # v6: established on the course outside the FAF (D279, 2026-11-07)
-#: The sidecar of a scenario that has no record (its baseline failed): its reason and its timed solves.
-TRAFFIC_FAILED_SCHEMA = "optimization-traffic-failed-v1"
-SEPARATED_AT_BASELINE, SEPARATED, UNRESOLVED, SOLVE_FAILED, WAKE_AT_FIXED_TIME = (
-    "separated_at_baseline", "separated", "unresolved", "solve_failed", "wake_at_fixed_time")
+from . import TRAFFIC_FAILED_SCHEMA, TRAFFIC_RECORD_SCHEMA
+SEPARATED_AT_BASELINE, SEPARATED, UNRESOLVED, SOLVE_FAILED, WAKE_AT_FIXED_TIME, DECIDED_BEFORE_SOLVE = (
+    "separated_at_baseline", "separated", "unresolved", "solve_failed", "wake_at_fixed_time", "decided_before_solve")
 
 
 class BaselineFailed(ValueError):
@@ -97,7 +94,8 @@ def fly_in_traffic(
     traffic sidecar (outcome, rounds with their rows and losses) and the kept solve itself (its IAF and
     decision vector: the warm start of a joint re-solve, ``traffic.joint``). ``solve_options`` go to
     ``ss.solve_iaf``. M2 passes ``fixed_duration_s`` (a flight to a CTA: every solve is fixed-time, so
-    a wake-at-the-threshold loss cannot be rowed — it ends the window as ``wake_at_fixed_time``) and
+    a loss whose row is the landing time — the wake at the threshold, J14, J15 — cannot be rowed: it ends the window
+    as ``wake_at_fixed_time``) and
     ``warm`` (the ETA solve: the baseline flies its IAF from its solution). Raises
     :class:`BaselineFailed` when the baseline itself fails."""
     started_wall, started_cpu = time.perf_counter(), time.process_time()
@@ -161,10 +159,11 @@ def fly_in_traffic(
     best_kept = None                                     # (counted loss instants, round, record, flown track, solve)
     while True:
         active = [c for c in judged.conflicts if c.responsible and c.t_s >= starts[c.other]]
-        if fixed_duration_s is not None:          # the landing time is fixed: a wake loss is no row
-            active_rowable = [c for c in active if c.kind != rules.AT_THRESHOLD]
-        else:
-            active_rowable = active
+        # a release the record decided before the solve has no row; with the landing time fixed, a landing-time row
+        # is none either
+        specs_now = {id(c): row_spec(c, window, margin=settings.margin) for c in active}
+        active_rowable = [c for c in active if specs_now[id(c)] is not None
+                          and not (fixed_duration_s is not None and specs_now[id(c)].family == LANDING_AFTER)]
         counted = len({c.t_s for c in active})
         # every instant it answers for, MD10 not applied: the census's count of a record (design §10.6), for display
         answered = len({c.t_s for c in judged.conflicts if c.responsible})
@@ -177,7 +176,8 @@ def fly_in_traffic(
             outcome = SEPARATED_AT_BASELINE if len(rounds) == 1 else SEPARATED
             break
         if not active_rowable:
-            outcome = WAKE_AT_FIXED_TIME
+            decided = all(specs_now[id(c)] is None for c in active)
+            outcome = DECIDED_BEFORE_SOLVE if decided else WAKE_AT_FIXED_TIME
             break
         if len(rounds) > settings.max_rounds:
             outcome = UNRESOLVED
@@ -208,7 +208,6 @@ def fly_in_traffic(
         "starts_in_loss": {f.flight_key: (t if t != float("inf") else None)
                            for f, t in zip(window.recorded, starts) if t > 0.0},
         "uncategorised_types": list(window.uncategorised_types),
-        "runways_without_faf": sorted(r.ident for r in window.runways.values() if r.d_faf_m is None),
         "frame_east_error_max": window.frame.east_scale_error(np.concatenate(lats)),
         "solves": solves,
         # the whole window: its solves (an M2 aircraft's ETA solves are not in it), the replays and the judge

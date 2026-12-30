@@ -52,7 +52,7 @@ REPO_ROOT=$(dirname -- "$SCRIPT_DIR")
 REQUESTED_AIRPORT=$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')
 
 # Keep operational settings here instead of exposing a wide CLI surface.
-PYTHON_BIN=${PYTHON_BIN:-python}
+PYTHON_BIN=${PYTHON_BIN:-"$REPO_ROOT/py"}  # this checkout's lanes on the path (airport_data, publishing); a plain interpreter lacks them
 NODE_BIN=${NODE_BIN:-node}
 
 AEROVIZ_ROOT=${AEROVIZ_ROOT:-"$REPO_ROOT/apps/frontend"}
@@ -63,7 +63,7 @@ COMMON_DATA_ROOT=${COMMON_DATA_ROOT:-"$PUBLIC_DATA_ROOT/common"}
 
 AIRPORTS_CSV=${AIRPORTS_CSV:-"$COMMON_DATA_ROOT/airports.csv"}
 RUNWAYS_CSV=${RUNWAYS_CSV:-"$COMMON_DATA_ROOT/runways.csv"}
-CIFP_ROOT=${CIFP_ROOT:-"$REPO_ROOT/data/CIFP/CIFP_260319"}
+CIFP_ROOT=${CIFP_ROOT:-"$("$PYTHON_BIN" -c 'import data_roots; print(data_roots.CIFP_ROOT)')"}  # the cycle in force (data_roots)
 DOF_ROOT=${DOF_ROOT:-"$REPO_ROOT/data/DOF/DOF_260412"}
 RNAV_CHARTS_ROOT=${RNAV_CHARTS_ROOT:-"$REPO_ROOT/data/RNAV_CHARTS"}
 TNM_ELEVATION_ROOT=${TNM_ELEVATION_ROOT:-"$REPO_ROOT/data/usgs_tnm_elevation"}
@@ -293,7 +293,7 @@ require_file "$CIFP_ROOT/IN_CIFP.txt"
 require_dir "$DOF_ROOT"
 require_dir "$AEROVIZ_ROOT"
 require_file "$SCRIPT_DIR/tnm_elevation_downloader/download_tnm_elevation.py"
-require_file "$AEROVIZ_ROOT/python/preprocess_usgs_tnm_terrain.py"
+require_file "$REPO_ROOT/data_pipe/airport_data/preprocess_usgs_tnm_terrain.py"
 require_file "$AEROVIZ_ROOT/scripts/build_local_terrain_heightmap.mjs"
 
 eval "$(resolve_airport_metadata)"
@@ -307,7 +307,7 @@ log "Preprocessing $ICAO - $AIRPORT_NAME"
 mkdir -p "$PUBLIC_AIRPORT_DIR"
 
 log "1/9 Build airport.json, runway.geojson, and airports/index.json"
-run "$PYTHON_BIN" "$AEROVIZ_ROOT/python/preprocess_airports.py" \
+run "$PYTHON_BIN" -m airport_data.preprocess_airports \
   --airport "$ICAO" \
   --airports-csv "$AIRPORTS_CSV" \
   --runways-csv "$RUNWAYS_CSV"
@@ -317,13 +317,13 @@ mkdir -p "$RNAV_CHARTS_ROOT"
 if has_pdf_files "$RNAV_CHARTS_ROOT/$ICAO"; then
   echo "RNAV source charts already exist: $RNAV_CHARTS_ROOT/$ICAO"
 else
-  run "$PYTHON_BIN" "$AEROVIZ_ROOT/python/download_faa_rnav_charts.py" \
+  run "$PYTHON_BIN" -m airport_data.download_faa_rnav_charts \
     "$ICAO" \
     --output-root "$RNAV_CHARTS_ROOT"
 fi
 
 log "3/9 Generate procedures.geojson, procedure-details, and charts/index.json"
-run "$PYTHON_BIN" "$AEROVIZ_ROOT/python/preprocess_procedures.py" \
+run "$PYTHON_BIN" -m airport_data.preprocess_procedures \
   --cifp-root "$CIFP_ROOT" \
   --airport "$ICAO" \
   --include-all-rnav \
@@ -334,7 +334,7 @@ run "$PYTHON_BIN" "$AEROVIZ_ROOT/python/preprocess_procedures.py" \
 log "4/9 Generate obstacles.geojson"
 if DOF_INPUT=$(state_dof_file "$ISO_COUNTRY" "$ISO_REGION"); then
   if [ -f "$DOF_INPUT" ]; then
-    run "$PYTHON_BIN" "$AEROVIZ_ROOT/python/preprocess_obstacles.py" \
+    run "$PYTHON_BIN" -m airport_data.preprocess_obstacles \
       --input "$DOF_INPUT" \
       --airport-code "$ICAO" \
       --airport \
@@ -349,7 +349,7 @@ fi
 
 log "5/9 Generate waypoints.geojson"
 WAYPOINT_SOURCE_URL=${WAYPOINT_SOURCE_URL:-"https://opennav.com/waypoint/$ISO_COUNTRY"}
-run "$PYTHON_BIN" "$AEROVIZ_ROOT/python/preprocess_waypoints.py" \
+run "$PYTHON_BIN" -m airport_data.preprocess_waypoints \
   --airport "$ICAO" \
   --airports-csv "$AIRPORTS_CSV" \
   --source-url "$WAYPOINT_SOURCE_URL" \
@@ -360,7 +360,7 @@ run "$PYTHON_BIN" "$AEROVIZ_ROOT/python/preprocess_waypoints.py" \
 log "6/9 Optional trajectories.czml generation"
 if [ "$GENERATE_TRAJECTORIES" = "1" ]; then
   if CZML_INPUT=$(latest_czml_input "$ICAO"); then
-    run "$PYTHON_BIN" "$AEROVIZ_ROOT/python/generate_czml.py" \
+    run "$PYTHON_BIN" -m publishing.generate_czml \
       --airport "$ICAO" \
       --input "$CZML_INPUT" \
       --output "$PUBLIC_AIRPORT_DIR/trajectories.czml"
@@ -397,14 +397,14 @@ log "8/9 Build airport-local terrain package"
 if has_tnm_terrain_source "$TNM_AIRPORT_SOURCE_DIR"; then
   echo "Terrain source root: $TNM_AIRPORT_SOURCE_DIR"
   if [ "$TERRAIN_STAGE_ONLY" = "1" ]; then
-    run "$PYTHON_BIN" "$AEROVIZ_ROOT/python/preprocess_usgs_tnm_terrain.py" \
+    run "$PYTHON_BIN" -m airport_data.preprocess_usgs_tnm_terrain \
       --airport "$ICAO" \
       --usgs-root "$TNM_ELEVATION_ROOT" \
       --source "$TERRAIN_SOURCE" \
       --publish-source "$TERRAIN_PUBLISH_SOURCE" \
       --stage-only
   else
-    run "$PYTHON_BIN" "$AEROVIZ_ROOT/python/preprocess_usgs_tnm_terrain.py" \
+    run "$PYTHON_BIN" -m airport_data.preprocess_usgs_tnm_terrain \
       --airport "$ICAO" \
       --usgs-root "$TNM_ELEVATION_ROOT" \
       --source "$TERRAIN_SOURCE" \

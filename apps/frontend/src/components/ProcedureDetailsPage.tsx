@@ -21,7 +21,8 @@ import {
   type ProcedureDetailsIndexRunwaySummary,
 } from "../data/procedureDetails";
 import { normalizeProcedurePackage } from "../data/procedurePackageAdapter";
-import { buildProcedureRenderBundle } from "../data/procedureRenderBundle";
+import { buildProcedureRenderBundle, loadAirportWOcs } from "../data/procedureRenderBundle";
+import type { AirportWOcs } from "../data/trainingProcedure";
 import { contextualTerms, groupedTerms, procedureFamilyName } from "../data/procedureTerms";
 import { fetchJson, isMissingJsonAsset } from "../utils/fetchJson";
 import { navigateWithinApp } from "../utils/navigation";
@@ -112,6 +113,8 @@ export default function ProcedureDetailsPage() {
   const [indexManifest, setIndexManifest] = useState<ProcedureDetailsIndexManifest | null>(null);
   const [chartsManifest, setChartsManifest] = useState<ProcedureChartsManifest | null>(null);
   const [procedureDocument, setProcedureDocument] = useState<ProcedureDetailDocument | null>(null);
+  // the airport's exported W OCS by runway (the LPV finals' W surface); null until read
+  const [airportWOcs, setAirportWOcs] = useState<ReadonlyMap<string, AirportWOcs> | null>(null);
   const [isLoadingIndex, setLoadingIndex] = useState(false);
   const [indexError, setIndexError] = useState<string | null>(null);
   const [isMissingIndex, setMissingIndex] = useState(false);
@@ -154,6 +157,11 @@ export default function ProcedureDetailsPage() {
         setIndexError(error instanceof Error ? error.message : String(error));
       })
       .finally(() => setLoadingIndex(false));
+
+    setAirportWOcs(null);
+    loadAirportWOcs(selectedAirportCode)
+      .then((wOcs) => setAirportWOcs(wOcs))
+      .catch((error) => console.error("[ProcedureDetailsPage] Failed to load the procedure file:", error));
 
     fetchJson<ProcedureChartsManifest>(procedureChartsIndexUrl(selectedAirportCode))
       .then((manifest) => setChartsManifest(manifest))
@@ -256,10 +264,10 @@ export default function ProcedureDetailsPage() {
   );
   const procedureRenderBundle = useMemo(
     () =>
-      procedureDocument
-        ? buildProcedureRenderBundle(normalizeProcedurePackage(procedureDocument))
+      procedureDocument && airportWOcs
+        ? buildProcedureRenderBundle(normalizeProcedurePackage(procedureDocument), airportWOcs)
         : null,
-    [procedureDocument],
+    [procedureDocument, airportWOcs],
   );
   const missedSectionMarkers = useMemo(
     () => buildMissedSectionMarkers(procedureDocument, procedureRenderBundle, polylines),

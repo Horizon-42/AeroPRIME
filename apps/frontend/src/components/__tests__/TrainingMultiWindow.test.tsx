@@ -134,6 +134,19 @@ describe("stage D's window view", () => {
     expect(screen.queryByLabelText("Their tracks")).toBeNull();
   });
 
+  it("lists the newest window set first and opens it: the index lists the sets in the order they were written", async () => {
+    const index = stageDIndex();
+    index.sets = [{ ...index.sets.find((set: any) => set.id === TWO_SET_ID), id: "older", file: "older/sample.json" },
+      index.sets.find((set: any) => set.id === TWO_SET_ID)];
+    const files: Record<string, unknown> = { ...D_FILES, "published/airports/KXXX/training/index_multi_v3.json": index };
+    fetchMock.mockImplementation(async (url: string) => (url in files ? json(files[url]) : notFound()));
+    await openStage("multi");
+    const select = (await screen.findByLabelText("Set")) as HTMLSelectElement;
+    expect([...select.options].map((option) => option.value)).toEqual([TWO_SET_ID, "older"]);
+    expect(select.value).toBe(TWO_SET_ID);
+    await screen.findByRole("list", { name: "Windows" });
+  });
+
   it("a window of one commanded aircraft (stage C's) shows no strip", async () => {
     await openStage("window");
     await screen.findByRole("list", { name: "Readouts" });

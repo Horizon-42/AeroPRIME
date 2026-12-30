@@ -1,7 +1,7 @@
 """IAF→runway path assembly and the shortest-path ranking proxy (synthetic procedures)."""
 
-from procedure.constraint import Glidepath, ProcedureConstraint, ProcedureConstraintWaypoint
-from procedure.iaf import concat_to_runway, path_length_m
+from optimization.procedure.constraint import Glidepath, ProcedureConstraint, ProcedureConstraintWaypoint
+from optimization.procedure.iaf import concat_to_runway, path_length_m
 
 
 def _pc(waypoints, *, branch_id="branch:X", nominal_kt=140.0):

@@ -15,7 +15,7 @@ Two consumers share it and must never disagree: the optimizer's constraint bridg
 (``procedure.segments._lpv_spec`` → ``approach_constraints.LpvFinalSpec``,
 where ``lateral.lpv_course_halfwidth`` evaluates the same cone from the GARP/LTP points)
 and the learned model's final-approach corridor
-(``learning/ts_transformer/geometry/final_approach_geometry.py``).  This module lives in the
+(``data_pipe/flight_series/final_approach_geometry.py``).  This module lives in the
 data→modeling seam because both of them import it and neither may import the other.
 Runway length is not carried by the runway target, so every caller uses the 9023 ft floor
 today; the parameter exists so that a caller that knows the length asks for it explicitly.
@@ -32,6 +32,16 @@ FPAP_FLOOR_M = 9023.0 * FT_M          # LTP → FPAP = max(runway length, 9023 f
 GARP_BEYOND_FPAP_M = 1000.0 * FT_M    # FPAP → GARP
 COURSE_WIDTH_FLOOR_M = 350.0 * FT_M   # course half-width at the LTP, never narrower
 COURSE_SPLAY_DEG = 1.5
+
+# "On the final" (a classification, not a regulation: architecture review 3.4, one definition for the ts series'
+# `flight_series.final_approach_geometry` and the scene context): inside MEMBERSHIP_K × the full-scale cone, or within
+# MEMBERSHIP_FLOOR_M of the centreline (the cone's HALF-width is 107 m at the threshold, and a track biased by 250–350 m
+# must still count as on the final), heading within ALIGNMENT_MAX_DEG of the inbound course (the optimizer's intercept
+# limit, `approach_constraints.segments.STANDARD_INTERCEPT_MAX_DEG`; ts tests/test_final_approach_geometry.py asserts
+# they are equal: the optimizer is not imported below it).
+MEMBERSHIP_K = 1.0
+MEMBERSHIP_FLOOR_M = 500.0
+ALIGNMENT_MAX_DEG = 30.0
 
 
 @dataclass(frozen=True)

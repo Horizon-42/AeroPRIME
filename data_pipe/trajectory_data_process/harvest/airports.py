@@ -434,6 +434,23 @@ def _centreline_course_deg(
     ) % 360.0
 
 
+def _nearest_path_point(points: Sequence[PathPoint], lat: float, lon: float) -> PathPoint:
+    """The Path Point nearest (``lat``, ``lon``) on the local chart: whose HAE/MSL pair gives N there."""
+    return min(points, key=lambda candidate: (candidate.latitude - lat) ** 2
+               + ((candidate.longitude - lon) * math.cos(math.radians(lat))) ** 2)
+
+
+def airport_hae_minus_msl_m(airport: Airport, *, cifp_file: Path) -> float:
+    """The airport's HAE minus MSL: N at its reference point, from the CIFP Path Point nearest it — the rule a runway
+    without its own Path Point already takes N by (`_build_runway`). The one datum offset of a track tied to no runway
+    (an ``other`` track of the recorded kinds, `recorded_kinds`); nothing models the geoid."""
+    points = tuple(read_path_points(cifp_file, airport=airport.code).values())
+    if not points:
+        raise ValueError(f"{airport.code}: no CIFP Path Point is available to establish the airport HAE/MSL offset")
+    reference = _nearest_path_point(points, airport.lat, airport.lon)
+    return reference.ltp_ellipsoidal_height_m - reference.ltp_orthometric_height_m
+
+
 def _build_runway(
     code: str,
     threshold: dict,
@@ -476,16 +493,7 @@ def _build_runway(
 
     lat = record.latitude
     lon = record.longitude
-    reference = min(
-        airport_path_points,
-        key=lambda candidate: (
-            (candidate.latitude - lat) ** 2
-            + (
-                (candidate.longitude - lon)
-                * math.cos(math.radians(lat))
-            ) ** 2
-        ),
-    )
+    reference = _nearest_path_point(airport_path_points, lat, lon)
     msl = record.threshold_elevation_msl_m
     hae_minus_msl = (
         reference.ltp_ellipsoidal_height_m

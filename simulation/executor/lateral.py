@@ -39,16 +39,18 @@ from vocabulary.spec import VocabularySpec
 
 
 #: The columns of an airport's runway table (`runway_table`), each a field of `Runways`.
-RUNWAY_FIELDS = ("threshold_e_m", "threshold_n_m", "course_deg", "elevation_m", "landing_limit_m", "on_runway_m")
+RUNWAY_FIELDS = ("threshold_e_m", "threshold_n_m", "course_deg", "elevation_m", "landing_limit_m", "on_runway_m",
+                 "missed_altitude_m")
 
 
 def runway_table(geometry: AirportGeometry, spec: VocabularySpec) -> np.ndarray:
-    """``[C, 6]`` float64: the airport's candidates in the columns `RUNWAY_FIELDS` — threshold e, n, course, elevation,
-    the landing screen's lateral limit and the runway limit. The one table of them: the batch's
+    """``[C, 7]`` float64: the airport's candidates in the columns `RUNWAY_FIELDS` — threshold e, n, course, elevation,
+    the landing screen's lateral limit, the runway limit and the missed approach altitude M (MSL; a go-around climbs
+    under it, `flight.cpp` `go_around_climb`). The one table of them: the batch's
     `Runways` pads it per flight, the single flight (`single.SingleExecutor`) takes it as it is."""
     return np.array([[c.threshold_e_m, c.threshold_n_m, c.course_deg, c.elevation_m,
                       landing_cross_limit_m(geometry, index, spec.landing_cross_limit_m, spec.parallel_course_delta_deg),
-                      runway_lateral_limit_m(geometry, index, spec)]
+                      runway_lateral_limit_m(geometry, index, spec), c.vertical_path.missed_altitude_m]
                      for index, c in enumerate(geometry.candidates)], dtype=np.float64)
 
 
@@ -57,7 +59,7 @@ class Runways:
     """Each flight's candidate runways, padded to the batch's widest airport (NaN): ``[B, C]`` each — the threshold, the
     course, the elevation, how far off the centreline a crossing may lie and be an approach crossing (the landing
     screen's lateral limit, `vocabulary.airport.landing_cross_limit_m`) and how far a crossing of another candidate
-    may lie and end the flight (its runway limit, `ends.runway_lateral_limit_m`)."""
+    may lie and end the flight (its runway limit, `ends.runway_lateral_limit_m`), and the missed approach altitude M."""
 
     threshold_e_m: torch.Tensor
     threshold_n_m: torch.Tensor
@@ -65,6 +67,7 @@ class Runways:
     elevation_m: torch.Tensor
     landing_limit_m: torch.Tensor
     on_runway_m: torch.Tensor
+    missed_altitude_m: torch.Tensor
 
     @classmethod
     def of(cls, geometries: Sequence[AirportGeometry], spec: VocabularySpec, *, dtype: torch.dtype,

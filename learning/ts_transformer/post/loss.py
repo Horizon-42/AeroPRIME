@@ -14,21 +14,38 @@ the KL term another weight too (``kl_weight``; `MultiSettings.kl_weight`, D297);
 
 **The words drawn** are scored under the speaker's records of the permitted words
 (`prior.train.masked_log_probability`): the masked distribution that the speaker drew from, with the traffic module's
-input. A word that a record blocks has no probability.
+input. A word that a record blocks has no probability. A row's words are its four classes and its three position parts
+(`prior.train.DRAWN_TERMS`; the user 2026-12-08: the positions are trained too): a position part is the "said" where it
+was drawn and the position truncated to the part it was drawn in (`prior.model.position_log_probability`), 0 where
+nothing was drawn (its ratio 1 and its pull 0: it adds no gradient, and it is counted as a word).
 
 **The ratio** of a word is its probability under the model over its probability under the model that drew it: a frozen
 copy of the model at the start of the pass (`PassStart`), every sample of a pass drawn by it (one pass over the samples
 of a round). At the parameters that drew it the ratio is 1, within float tolerance. Per word (each column of each row
-is one word, the value of one primitive): ``−min(r·A, clip(r, 1 − ε, 1 + ε)·A)``, A the advantage of its row.
+is one word, the value of one primitive, and each position part of each row another):
+``−min(r·A, clip(r, 1 − ε, 1 + ε)·A)``, A the advantage of its row.
 
 **The pull to the base** (the KL term) is the base's log-probability b and the model's p of each word drawn, under the
-same records: per word ``exp(b − p) − (b − p) − 1`` (≥ 0, an estimate of the KL from the samples). The base has no
-traffic module.
+same records: per word ``exp(b − p) − (b − p) − 1`` (≥ 0, an estimate of the KL from the samples), at most
+`PULL_CAP` (the user 2026-12-09, after a position term of about e³⁷ in round 85 of post_grpo_c_gauss_to96_20261209
+made an update's gradient norm infinite; as verl's ``low_var_kl``): a word whose pull is above the cap adds the cap
+and no gradient.
+The base has no traffic module. A caller may give the pull another model in place of the base (stage C's
+`Settings.kl_reference` `START`: the campaign's start model, with its traffic modules; the user 2026-12-17): a model
+with traffic modules reads each piece whole, with the traffic input (`base_log_probability`).
 
 **Which words count.** A sample's rows carry an advantage and a mark of the rows it applies to (``counted``: the rows
 from the group's first predicted step on). The surrogate and the pull read the counted rows only; a batch's sum over
 its counted words is divided by its counted rows, so every counted row weighs the same (a short run weighs no more for
 each of its words than a long one).
+
+**The record of each kind of term** (`DrawnTally`; the user 2026-12-08, after the method review: a density ratio moves
+more than a class ratio, and a continuous mixture under a binary reward may sharpen without bound). Of each kind
+(`KINDS`: the classes, the "said", the positions) an update counts the terms drawn on its counted rows (a "said" where
+it was free, a position where one was drawn from a part of positive width), those whose ratio left the clip, those
+whose pull is at `PULL_CAP`, the largest ratio and the pull; of each position column the log density of each
+position drawn under the model that drew it, whose mean with the sign changed estimates the entropy of the truncated
+distribution it was drawn from. Read under no gradient: the loss does not change.
 
 **Dropout**: off in the ratio and the pull — the words are scored in eval mode, the distribution they were drawn from —
 and on in the data term (training mode).
@@ -61,7 +78,31 @@ model's log-probability are then read at 1, the model's own distribution, as at 
 by its truncated importance weight ``w = min(π_start,1 / π_start,T, IMPORTANCE_CAP)`` (no gradient), the probability of
 the word under the pass start's distribution at 1 over the one it was drawn from (Yao et al. 2025, truncated importance
 sampling; the clip of the ratio unchanged): ``−w·min(r·A, clip(r, 1 − ε, 1 + ε)·A)``. Words drawn at 1 have no weight
-(w = 1), and their loss is the loss without it. An update's extremes count the words whose weight the cap holds.
+(w = 1), and their loss is the loss without it. An update's extremes count the words whose weight the cap holds. A
+speaker that heats some columns only (`speaker.Speaker.heated`; its records hold them) drew the others at 1: their
+distribution drawn from is read as the speaker drew it, so their weight is 1 to float rounding.
+
+**A forced go-around word** (the mixed forced go-around, mask rule 105, `vocabulary.masks.forced`; the user
+2026-11-25): its record holds the masks before the forcing, so its ratio, the pull and the model's log-probability are
+the model's own as if it had said "go-around" itself; its surrogate is weighed by the record's weight
+(`speaker.Permitted.runway_weight`, the campaign's `ForcedGoAround.weight`; no correction for the forcing, which would
+weigh it by its own small probability), times its importance weight where it has one.
+
+**The success term** (`update_step`'s ``distil_weight`` λ_s above 0; the user 2026-12-17: "成功样本蒸馏", in the
+training, after 16 added runs at temperature 1 did not raise a single draw's landings): a sample's rows may carry a
+second mark (``distil``, within ``counted``): the rows of a landed sentence of a group that landed in few of its runs
+(`post.branches.samples`' ``distil_share``). Of those rows the term is the model's negative log-probability of each word
+drawn, at 1, under the same records as the ratio (eval mode), summed over the marked words and divided by the marked
+rows of the WHOLE update: ``λ_s · (−Σ log p) / marked rows``. It has no ratio and no clip: the surrogate pushes such a
+word only until its ratio leaves 1 + ε, and its sum is divided by every counted row of the update, most of them rows of
+failed runs. An update without a marked row has no such term (its part ``distil`` None). Words drawn at 1 only (the
+caller's settings: no importance weight, no forced word).
+
+**The pull of the easy windows** (`update_step`'s ``kl_easy_weight``; the user 2026-12-30: "按窗口难度设 KL 强度"): a
+sample's rows may carry a third mark (``easy``, within ``counted``): the rows of a window that landed in most of its
+runs (`post.branches.EasyWindows`). Their pull has the weight ``kl_easy_weight`` in place of ``kl_weight``, over the same
+divisor (the update's counted rows). A clean easy window has little or no advantage, so without it only the shared
+parameters' other gradients move its words. None: every row's pull has ``kl_weight``.
 
 **Passes per round** (`passes`): E passes over a round's samples, each drawn in its own order by the caller, the ratio
 of every pass against the same `PassStart` (the model that drew the samples, at the round's start), the clip of the
@@ -82,15 +123,17 @@ from __future__ import annotations
 import copy
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
-from typing import Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
+import numpy as np
 import torch
 
-from ts_transformer.post.traffic_attention import Traffic
-from ts_transformer.prior.batch import RowTensors
+from ts_transformer.post.traffic_attention import Traffic, TrafficAttention
+from ts_transformer.prior.batch import POSITION_COLUMNS, RowTensors
 from ts_transformer.prior.model import Prior
 from ts_transformer.prior.speaker import Permitted
-from ts_transformer.prior.train import RecordMasks, batch_nll, log_probability_under
+from ts_transformer.prior.train import DRAWN_TERMS, RecordMasks, batch_nll, log_probability_under
+from vocabulary.words import COLUMNS, RUNWAY
 
 #: The clip ε of the ratio, the default weight of the KL term and the default weight of the data term.
 #: Thesis: CLIP is ε, KL_WEIGHT is β (phase 2, D298: 0.01); the data term is not in the thesis's loss
@@ -98,8 +141,19 @@ from ts_transformer.prior.train import RecordMasks, batch_nll, log_probability_u
 CLIP = 0.2
 KL_WEIGHT = 0.04
 DATA_WEIGHT = 1.0
+#: The cap of a word's pull to the base (module docstring, "The pull to the base"; the user 2026-12-09).
+PULL_CAP = 10.0
 #: The cap of a word's importance weight (module docstring, "Words drawn at a temperature"; D288: Yao et al. 2025's C).
 IMPORTANCE_CAP = 2.0
+#: How the pass start scores the words drawn (`Settings.start_scores`, `MultiSettings.start_scores`): `START_READ`, by
+#: reading its model again; `START_RECORDED`, by the speaker's own log-probability of each word in the distribution it
+#: drew it from (`Samples.drawn_log_p`), checked once a pass start against a read of the first piece
+#: (`PassStart.scores`, `START_TOLERANCE`).
+START_READ, START_RECORDED = "read", "recorded"
+START_SCORES = (START_READ, START_RECORDED)
+#: The largest difference of a recorded log-probability from the pass start's own read of it (`PassStart.scores`): the
+#: speaker's cached read and the pass's full read differ by float rounding only.
+START_TOLERANCE = 1e-3
 
 
 @dataclass(frozen=True)
@@ -124,7 +178,10 @@ class Samples:
     rows it applies to (``counted`` [B, R] bool, within ``rows.asked``). ``key``: the piece's place in its round's
     written groups (`campaign.round_pass.update_pairs`: the file, the group in it, the piece of the group), the same in
     every pass of the round, so its pass start's and base's scores are read once (`PassStart.scores`); None: read at
-    every use."""
+    every use. ``drawn_log_p`` ([B, R, len(DRAWN_TERMS)] or None): the speaker's log-probability of each word it drew, in the
+    distribution it drew from (`campaign.speaking_loop.SpeakingLoop.word_probability`), on every counted row (NaN
+    elsewhere); of words drawn at temperature 1 it is the pass start's own, so the pass start does not read them again
+    (`PassStart.scores`); None: not recorded, read by the pass start."""
 
     rows: RowTensors
     permitted: Permitted
@@ -132,6 +189,16 @@ class Samples:
     advantage: torch.Tensor
     counted: torch.Tensor
     key: tuple[int, int, int] | None = None
+    drawn_log_p: torch.Tensor | None = None
+    #: the groups file whose recorded log-probabilities this piece checks (its first piece; `PassStart.scores`): each
+    #: file is one kind of window; None: the check of a piece of no file
+    check: int | None = None
+    #: ``[B, R]`` bool, within ``counted``: the rows of the success term (module docstring, "The success term"); None:
+    #: no row marked (no success term asked)
+    distil: torch.Tensor | None = None
+    #: ``[B, R]`` bool, within ``counted``: the rows of the easy windows (module docstring, "The pull of the easy
+    #: windows"); None: no row marked (one weight of the pull)
+    easy: torch.Tensor | None = None
 
     @cached_property
     def records(self) -> RecordMasks:
@@ -155,7 +222,10 @@ class Samples:
                         Traffic(traffic.tokens.to(device), traffic.present.to(device),
                                 None if traffic.windows is None else traffic.windows.to(device),
                                 None if traffic.key is None else traffic.key.to(device)),
-                        self.advantage.to(device), self.counted.to(device), self.key)
+                        self.advantage.to(device), self.counted.to(device), self.key,
+                        None if self.drawn_log_p is None else self.drawn_log_p.to(device), self.check,
+                        None if self.distil is None else self.distil.to(device),
+                        None if self.easy is None else self.easy.to(device))
         if "records" in self.__dict__:
             moved.__dict__["records"] = self.records.on(device)
         if "owners" in self.__dict__:
@@ -168,7 +238,9 @@ class Samples:
         chosen = torch.as_tensor(list(indices), device=self.advantage.device)
         return Samples(RowTensors(*(tensor[chosen] for tensor in self.rows)), self.permitted.select(indices),
                        self.traffic.select(chosen), self.advantage[chosen],
-                       self.counted[chosen])
+                       self.counted[chosen], None, None if self.drawn_log_p is None else self.drawn_log_p[chosen],
+                       distil=None if self.distil is None else self.distil[chosen],
+                       easy=None if self.easy is None else self.easy[chosen])
 
     def trimmed(self) -> Samples:
         """These samples without the rows past the last row any of them has (`RowTensors.between`): a row reads only
@@ -182,7 +254,10 @@ class Samples:
         traffic = self.traffic
         cut = Traffic(traffic.tokens[:, :length], traffic.present[:, :length], traffic.windows, traffic.key[:, :length])
         return Samples(self.rows.between(0, length), self.permitted, cut, self.advantage[:, :length],
-                       self.counted[:, :length], self.key)
+                       self.counted[:, :length], self.key,
+                       None if self.drawn_log_p is None else self.drawn_log_p[:, :length],
+                       distil=None if self.distil is None else self.distil[:, :length],
+                       easy=None if self.easy is None else self.easy[:, :length])
 
     def pieces(self, windows: int = 1) -> list[Samples]:
         """The pieces of these samples for `update_step` (module docstring, "One update in pieces"): of window samples,
@@ -241,6 +316,14 @@ class Samples:
             counts = counts | in_window                   # the other rows of a window count none
         if not counts.all():
             raise ValueError("every sample counts some rows: a sample without one carries no gradient")
+        if self.drawn_log_p is not None and (tuple(self.drawn_log_p.shape) != (*shape, len(DRAWN_TERMS))
+                                             or torch.isnan(self.drawn_log_p[self.counted]).any()):
+            raise ValueError(f"the drawn log-probabilities are [B, R, {len(DRAWN_TERMS)}] = "
+                             f"{(*shape, len(DRAWN_TERMS))}, none NaN on a counted row")
+        for name, marks in (("the success term's", self.distil), ("the easy windows'", self.easy)):
+            if marks is not None and (tuple(marks.shape) != shape or marks.dtype != torch.bool
+                                      or (marks & ~self.counted).any()):
+                raise ValueError(f"{name} rows are [B, R] = {shape} bool, within the counted rows")
 
 
 @dataclass(frozen=True)
@@ -278,6 +361,74 @@ class Tally:
         return int(words), int(clipped), Extremes(ratio, weight, advantage, int(held), int(capped))
 
 
+#: The kinds of drawn terms an update records apart (module docstring, The record of each kind of term), each its slice
+#: of `DRAWN_TERMS`.
+KINDS = {"class": slice(0, len(COLUMNS)),
+         "said": slice(len(COLUMNS), len(COLUMNS) + len(POSITION_COLUMNS)),
+         "position": slice(len(COLUMNS) + len(POSITION_COLUMNS), len(COLUMNS) + 2 * len(POSITION_COLUMNS))}
+#: The terms the taught pass teaches (`taught_step`): the first of `DRAWN_TERMS`, the classes and the "said" terms; the
+#: positions after them are densities.
+TAUGHT_TERMS = KINDS["said"].stop
+
+
+@dataclass(frozen=True)
+class DrawnTally:
+    """A piece's (or an update's) record of each kind of term (module docstring), on the device until `read`: ``counts``
+    [kinds, 3] the terms drawn, those clipped and those whose pull is at `PULL_CAP`, ``ratio_max`` [kinds], ``pull``
+    [kinds] the pull summed, and of each position column the log densities of the positions drawn (under the model
+    that drew them)."""
+
+    counts: torch.Tensor
+    ratio_max: torch.Tensor
+    pull: torch.Tensor
+    log_density: tuple[torch.Tensor, ...]
+
+    def joined(self, other: DrawnTally) -> DrawnTally:
+        return DrawnTally(self.counts + other.counts, torch.maximum(self.ratio_max, other.ratio_max),
+                          self.pull + other.pull, tuple(torch.cat(pair) for pair in zip(self.log_density,
+                                                                                        other.log_density)))
+
+    def read(self) -> DrawnRead:
+        counts, ratio_max, pull = self.counts.cpu().numpy(), self.ratio_max.cpu().numpy(), self.pull.cpu().numpy()
+        return DrawnRead({kind: (int(counts[k, 0]), int(counts[k, 1]), int(counts[k, 2]), float(ratio_max[k]),
+                                 float(pull[k]))
+                          for k, kind in enumerate(KINDS)},
+                         tuple(values.double().cpu().numpy() for values in self.log_density))
+
+
+@dataclass(frozen=True)
+class DrawnRead:
+    """`DrawnTally` read: of each kind (`KINDS`) ``(terms drawn, clipped, pull at the cap, largest ratio, pull
+    summed)``, and of each position column the log densities of its positions drawn."""
+
+    kinds: dict[str, tuple[int, int, int, float, float]]
+    log_density: tuple[np.ndarray, ...]
+
+
+def drawn_tally(piece: Samples, log_p: torch.Tensor, start_log_p: torch.Tensor, base_log_p: torch.Tensor
+                ) -> DrawnTally:
+    """The record of each kind of term of ``piece`` (module docstring), under no gradient."""
+    with torch.no_grad():
+        parts = piece.records.parts()                                       # [B, R, 3, 3]: low, high, free
+        new = ~torch.isnan(piece.rows.target_positions) & (parts[..., 1] > parts[..., 0])
+        classes = torch.ones((*piece.counted.shape, len(COLUMNS)), dtype=torch.bool, device=log_p.device)
+        drawn = torch.cat([classes, parts[..., 2] > 0.5, new], dim=-1) & piece.counted[..., None]
+        ratio = torch.exp(log_p - start_log_p)
+        pull = _pull_words(log_p, base_log_p)
+        zero = torch.zeros_like(ratio)
+        counts, maxima, pulls = [], [], []
+        for part in KINDS.values():
+            d = drawn[..., part]
+            counts.append(torch.stack([d.sum(), (((ratio[..., part] - 1.0).abs() > CLIP) & d).sum(),
+                                       ((pull[..., part] >= PULL_CAP) & d).sum()]))
+            maxima.append(torch.where(d, ratio[..., part], zero[..., part]).max())
+            pulls.append(torch.where(d, pull[..., part], zero[..., part]).sum())
+        positions = KINDS["position"]
+        density = tuple(start_log_p[..., positions][..., k][drawn[..., positions][..., k]]
+                        for k in range(len(POSITION_COLUMNS)))
+        return DrawnTally(torch.stack(counts), torch.stack(maxima), torch.stack(pulls), density)
+
+
 @dataclass(frozen=True)
 class LossParts:
     """One update's loss and its parts (each a scalar tensor), the words counted and those whose ratio left the clip;
@@ -291,6 +442,18 @@ class LossParts:
     words: int
     clipped: int
     extremes: Extremes
+    #: the record of each kind of term (module docstring)
+    drawn: DrawnRead
+    #: the success term before its weight, a marked row's negative log-probability (module docstring); None: no row
+    #: marked in the update, or no success term asked
+    distil: torch.Tensor | None = None
+    #: the update's rows marked for the success term; None: no success term asked
+    distil_rows: int | None = None
+    #: the pull before its weight of a row of the easy windows (module docstring); None: no such row in the update, or
+    #: one weight of the pull
+    kl_easy: torch.Tensor | None = None
+    #: the update's rows of the easy windows; None: one weight of the pull
+    easy_rows: int | None = None
     grad_norm: torch.Tensor | None = None
     grad_clipped: bool = False
 
@@ -299,12 +462,17 @@ class PassStart:
     """A frozen copy of the model at the start of a pass: the model that drew the pass's samples (module docstring).
     Thesis: Θ_old (design symbols.md)."""
 
-    def __init__(self, model: Prior) -> None:
+    def __init__(self, model: Prior, keep: bool = True) -> None:
+        """``keep``: a keyed piece's scores are kept for a later pass (`scores`); False (a round of one pass,
+        `passes`): none is kept, as none would be read again."""
         self.model = copy.deepcopy(model).eval()
+        self.keep = keep
         for parameter in self.model.parameters():
             parameter.grad = None
             parameter.requires_grad_(False)
         self._kept: dict[tuple[int, int, int], tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]] = {}
+        #: the groups files (`Samples.check`) whose recorded piece was checked against this start's read (`scores`)
+        self.checked: set[int | None] = set()
 
     def scores(self, base: Prior, piece: Samples, log_p: torch.Tensor
                ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
@@ -313,17 +481,37 @@ class PassStart:
         weight (module docstring, "Words drawn at a temperature"; None: drawn at 1). The models are frozen, so a keyed
         piece (`Samples.key`) is read once: its counted words' scores are kept, and a later pass of the round gets them
         back at the counted words and ``log_p`` (detached; weight 1) at the others, which no part of the loss reads (so a
-        second pass does not read the models again)."""
+        second pass does not read the models again). A piece with the words' drawn log-probabilities
+        (`Samples.drawn_log_p`, `START_RECORDED`) takes them in place of a read of this start: at temperature 1 as its
+        log-probabilities, at another as those the importance weight divides by; the first such piece of each groups
+        file (`Samples.check`: one kind of window a file) is read too, and a difference past `START_TOLERANCE` on a
+        counted word is refused by name."""
         kept = None if piece.key is None else self._kept.get(piece.key)
         if kept is None:
-            start_log_p = log_probability_under(self.model, piece.rows, piece.records, 1.0, piece.traffic)
+            temperature, heated = piece.permitted.temperature, piece.permitted.heated
+            recorded = piece.drawn_log_p
+            if recorded is not None and piece.check not in self.checked:
+                read = log_probability_under(self.model, piece.rows, piece.records, temperature, piece.traffic,
+                                             heated=heated)
+                worst = float((read - recorded)[piece.counted].abs().max())
+                if not worst <= START_TOLERANCE:
+                    raise ValueError(f"the recorded log-probabilities differ from the pass start's by {worst:g} (more "
+                                     f"than {START_TOLERANCE:g}): the speaker did not draw from the records' masks")
+                self.checked.add(piece.check)
+            if recorded is not None and temperature == 1.0:
+                start_log_p = torch.where(piece.counted[..., None], recorded, log_p.detach())
+            else:
+                start_log_p = log_probability_under(self.model, piece.rows, piece.records, 1.0, piece.traffic)
             base_log_p = base_log_probability(base, piece, log_p)
             weight = None
-            if piece.permitted.temperature != 1.0:
-                drawn = log_probability_under(self.model, piece.rows, piece.records, piece.permitted.temperature,
-                                              piece.traffic)
+            if temperature != 1.0:
+                if recorded is None:
+                    drawn = log_probability_under(self.model, piece.rows, piece.records, temperature, piece.traffic,
+                                                  heated=heated)
+                else:                                   # NaN past the counted words: 1 there, which no part reads
+                    drawn = torch.where(piece.counted[..., None], recorded, start_log_p)
                 weight = torch.exp(start_log_p - drawn).clamp(max=IMPORTANCE_CAP)
-            if piece.key is not None:
+            if piece.key is not None and self.keep:
                 self._kept[piece.key] = (start_log_p[piece.counted], base_log_p[piece.counted],
                                          None if weight is None else weight[piece.counted])
             return start_log_p, base_log_p, weight
@@ -337,15 +525,15 @@ class PassStart:
 
 
 def _counted_sum(values: torch.Tensor, counted: torch.Tensor) -> torch.Tensor:
-    """The batch's sum over its counted words ``values`` [B, R, 5] (a row not counted adds nothing)."""
+    """The batch's sum over its counted words ``values`` [B, R, len(DRAWN_TERMS)] (a row not counted adds nothing)."""
     return torch.where(counted[..., None], values, torch.zeros_like(values)).sum()
 
 
 def _surrogate_words(log_p: torch.Tensor, start_log_p: torch.Tensor, advantage: torch.Tensor, counted: torch.Tensor,
                      clip: float, dual_clip: float | None = None, importance: torch.Tensor | None = None
                      ) -> tuple[torch.Tensor, Tally]:
-    """Each word's clipped-ratio loss [B, R, 5] (the surrogate term of the thesis's GRPO loss; with ``dual_clip``, the
-    dual clip's; with ``importance`` [B, R, 5], each word's loss times its importance weight, D288) and the tally of
+    """Each word's clipped-ratio loss [B, R, len(DRAWN_TERMS)] (the surrogate term of the thesis's GRPO loss; with ``dual_clip``, the
+    dual clip's; with ``importance`` [B, R, len(DRAWN_TERMS)], each word's loss times its importance weight, D288) and the tally of
     its words (`Tally`: the words counted, those clipped and their extremes, module docstring). Every value read is
     0 or more and the batch counts some word, so a word not counted reads 0 and changes no largest value."""
     ratio = torch.exp(log_p - start_log_p)
@@ -375,16 +563,21 @@ def _surrogate_words(log_p: torch.Tensor, start_log_p: torch.Tensor, advantage: 
 
 
 def _pull_words(log_p: torch.Tensor, base_log_p: torch.Tensor) -> torch.Tensor:
-    """Each word's pull to the base [B, R, 5] (the KL term of the thesis's GRPO loss; module docstring). Thesis: the
-    summand of L_KL; ``gap`` is δ (design symbols.md)."""
-    gap = base_log_p - log_p
-    return torch.exp(gap) - gap - 1.0
+    """Each word's pull to the base [B, R, len(DRAWN_TERMS)] (the KL term of the thesis's GRPO loss; module docstring),
+    at most `PULL_CAP`. Thesis: the summand of L_KL; ``gap`` is δ (design symbols.md). The gap is read at most
+    `PULL_CAP` (its pull there is far past the cap): exp stays finite, so a capped word's gradient is 0, never NaN."""
+    gap = (base_log_p - log_p).clamp(max=PULL_CAP)
+    return (torch.exp(gap) - gap - 1.0).clamp(max=PULL_CAP)
 
 
 def base_log_probability(base: Prior, samples: Samples, model_log_p: torch.Tensor) -> torch.Tensor:
     """The base's log-probability of ``samples``' words (`masked_log_probability`, no traffic input), read on the
     sentences with counted rows only (module docstring, window samples); every other sentence gets ``model_log_p``
-    (the model's, detached), so its pull is zero. With every sentence counted (samples alone), every one is read."""
+    (the model's, detached), so its pull is zero. With every sentence counted (samples alone), every one is read.
+    A ``base`` with traffic modules (the pull's other model, module docstring) reads every sentence, with the traffic
+    input: a sentence's words read the other sentences of its window."""
+    if any(isinstance(module, TrafficAttention) for module in base.modules()):
+        return log_probability_under(base, samples.rows, samples.records, 1.0, samples.traffic)
     index = samples.owners
     if index is None:
         return log_probability_under(base, samples.rows, samples.records, 1.0)
@@ -420,7 +613,8 @@ def _data_part(model: Prior, data: RowTensors, data_weight: float) -> torch.Tens
 
 def update_step(model: Prior, start: PassStart, base: Prior, pieces: Sequence[Samples], data: RowTensors | None,
                 data_weight: float = DATA_WEIGHT, dual_clip: float | None = None,
-                kl_weight: float = KL_WEIGHT) -> LossParts:
+                kl_weight: float = KL_WEIGHT, distil_weight: float = 0.0,
+                kl_easy_weight: float | None = None) -> LossParts:
     """One update's loss in pieces (module docstring, "One update in pieces"): for each piece of the update's samples
     its surrogate and pull, summed over its counted words and divided by the counted rows of all the pieces, and their
     backward; then the data term on ``data`` and its backward (None: no data term, the part ``data`` None). The gradients are left in the model's parameters (the
@@ -430,42 +624,81 @@ def update_step(model: Prior, start: PassStart, base: Prior, pieces: Sequence[Sa
     term's weight (at 0 read without a gradient, `_data_part`); ``dual_clip``: the dual clip's c (None: none);
     ``kl_weight``: the pull's weight in the loss and its gradient (the part ``kl`` is the pull before its weight); the
     parts carry the update's extreme words (module docstring). Words drawn at a temperature other than 1 are scored at 1
-    and weighed by their importance (module docstring, D288)."""
+    and weighed by their importance (module docstring, D288). ``distil_weight``: the success term's weight λ_s (module
+    docstring, "The success term"; 0: none, the pieces' marks unread); above 0, every piece carries its marks
+    (`Samples.distil`). ``kl_easy_weight``: the pull's weight on the easy windows' rows (module docstring, "The pull of
+    the easy windows"; every piece then carries its marks, `Samples.easy`); None: ``kl_weight`` there too."""
+    if distil_weight < 0:
+        raise ValueError(f"the success term's weight {distil_weight:g}: 0 or more")
+    if distil_weight > 0 and any(piece.distil is None for piece in pieces):
+        raise ValueError("a success term's weight above 0: every piece with its marked rows (Samples.distil)")
+    if kl_easy_weight is not None and any(piece.easy is None for piece in pieces):
+        raise ValueError("a weight of the easy windows' pull: every piece with its marked rows (Samples.easy)")
     model.eval()
     device = next(model.parameters()).device                   # each piece moved there just before its step
     rows = sum(piece.counted.sum() for piece in pieces).to(device=device, dtype=torch.float32)
+    marked = int(sum(piece.distil.sum() for piece in pieces)) if distil_weight > 0 else 0
+    distil_scale = distil_weight / marked if marked else 0.0
+    easy_rows = None if kl_easy_weight is None else int(sum(piece.easy.sum() for piece in pieces))
+    easy_more = 0.0 if kl_easy_weight is None else kl_easy_weight - kl_weight      # added on the easy windows' rows
     surrogate_sum = torch.zeros((), device=device)
     kl_sum = torch.zeros((), device=device)
-    tally = None
+    distil_sum = torch.zeros((), device=device)
+    easy_sum = torch.zeros((), device=device)
+    tally, kinds = None, None
     for piece in pieces:
-        reward, kl, piece_tally = piece_step(model, start, base, piece.to(device), rows, dual_clip=dual_clip,
-                                             kl_weight=kl_weight)
+        reward, kl, kl_easy, distil, piece_tally, piece_kinds = piece_step(
+            model, start, base, piece.to(device), rows, dual_clip=dual_clip, kl_weight=kl_weight,
+            easy_more=easy_more, distil_scale=distil_scale)
         tally = piece_tally if tally is None else tally.joined(piece_tally)
+        kinds = piece_kinds if kinds is None else kinds.joined(piece_kinds)
         surrogate_sum += reward
         kl_sum += kl
-    words, clipped, extremes = tally.read()                         # the update's one wait for the device
+        easy_sum += kl_easy
+        distil_sum += distil
+    words, clipped, extremes = tally.read()                         # the update's waits for the device: this read
+    drawn = kinds.read()                                            # and the record's
     reward, kl = surrogate_sum / rows, kl_sum / rows
+    distil = distil_sum / marked if marked else None
+    loss = (reward + kl_weight * kl + (distil_weight * distil if marked else 0.0)
+            + (easy_more * easy_sum / rows if easy_rows else 0.0))
+    distil_rows = marked if distil_weight > 0 else None
+    parts = LossParts(loss, reward, kl, None, words, clipped, extremes=extremes, drawn=drawn, distil=distil,
+                      distil_rows=distil_rows, kl_easy=easy_sum / easy_rows if easy_rows else None,
+                      easy_rows=easy_rows)
     if data is None:
-        return LossParts(reward + kl_weight * kl, reward, kl, None, words, clipped, extremes=extremes)
+        return parts
     teacher = _data_part(model, RowTensors(*(tensor.to(device) for tensor in data)), data_weight)
-    return LossParts(reward + kl_weight * kl + data_weight * teacher, reward, kl, teacher, words, clipped,
-                     extremes=extremes)
+    return replace(parts, loss=loss + data_weight * teacher, data=teacher)
 
 
 def piece_step(model: Prior, start: PassStart, base: Prior, piece: Samples, rows: torch.Tensor, *,
-               dual_clip: float | None = None, kl_weight: float = KL_WEIGHT
-               ) -> tuple[torch.Tensor, torch.Tensor, Tally]:
+               dual_clip: float | None = None, kl_weight: float = KL_WEIGHT, easy_more: float = 0.0,
+               distil_scale: float = 0.0
+               ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, Tally, DrawnTally]:
     """One piece of `update_step`: its surrogate and pull summed over its counted words, their sum (the pull at
-    ``kl_weight``) divided by ``rows`` (the update's counted rows) and its backward; the two sums (detached) and the
-    tally of its words (`Tally`, on the device). The model in eval mode (the caller's)."""
+    ``kl_weight``, plus ``easy_more`` on the rows of the easy windows, `Samples.easy`) divided by ``rows`` (the update's
+    counted rows), plus its success term's sum (the negative
+    log-probability of its marked words, `Samples.distil`) times ``distil_scale`` (λ_s over the update's marked rows;
+    0: none), and its backward; the four sums (the surrogate, the pull, the pull on the easy windows' rows: 0 without
+    marks, the success term; detached), the tally of its words (`Tally`) and the record of each kind
+    of term (`DrawnTally`), on the device. The model in eval mode (the caller's)."""
     log_p = log_probability_under(model, piece.rows, piece.records, 1.0, piece.traffic)
     with torch.no_grad():
         start_log_p, base_log_p, importance = start.scores(base, piece, log_p)
+        forced = piece.records.runway_weight()          # the forced go-around words' weight (module docstring)
+        if forced is not None:
+            importance = torch.ones_like(log_p) if importance is None else importance.clone()
+            importance[..., RUNWAY] = importance[..., RUNWAY] * forced
     loss, tally = _surrogate_words(log_p, start_log_p, piece.advantage, piece.counted, CLIP, dual_clip, importance)
     reward = _counted_sum(loss, piece.counted)
-    kl = _counted_sum(_pull_words(log_p, base_log_p), piece.counted)
-    ((reward + kl_weight * kl) / rows).backward()
-    return reward.detach(), kl.detach(), tally
+    pull = _pull_words(log_p, base_log_p)
+    kl = _counted_sum(pull, piece.counted)
+    kl_easy = torch.zeros((), device=log_p.device) if piece.easy is None else _counted_sum(pull, piece.easy)
+    kinds = drawn_tally(piece, log_p, start_log_p, base_log_p)
+    distil = -_counted_sum(log_p, piece.distil) if distil_scale else torch.zeros((), device=log_p.device)
+    ((reward + kl_weight * kl + easy_more * kl_easy) / rows + distil_scale * distil).backward()
+    return reward.detach(), kl.detach(), kl_easy.detach(), distil.detach(), tally, kinds
 
 
 def passes(model: Prior, base: Prior, optimizer: torch.optim.Optimizer,
@@ -477,7 +710,7 @@ def passes(model: Prior, base: Prior, optimizer: torch.optim.Optimizer,
     at a time (a round's samples need not be held at once); one optimizer step for each, its gradient clipped to
     ``clip_norm`` first (None: not clipped). The parts of each pass's updates, detached, each with its gradient's
     norm before the clip."""
-    start = PassStart(model)
+    start = PassStart(model, keep=len(each) > 1)          # one pass reads no piece twice: no score kept
     parameters = [p for group in optimizer.param_groups for p in group["params"]]
     return [_updates(model, start, base, optimizer, parameters, pairs, step, clip_norm) for pairs in each]
 
@@ -493,6 +726,35 @@ def _updates(model: Prior, start: PassStart, base: Prior, optimizer: torch.optim
         norm, clipped = clipped_step(optimizer, parameters, clip_norm)
         out.append(replace(parts, grad_norm=norm, grad_clipped=clipped))
     return out
+
+
+def taught_step(model: Prior, reference: Prior, windows: Sequence[Samples], kl_weight: float
+                ) -> tuple[torch.Tensor, torch.Tensor]:
+    """One update's loss of the taught pass (`campaign.taught_pass`) and its backward, a window a piece: the mean over
+    ``windows`` of each window's mean over its sentences of each sentence's mean over its counted rows of
+
+        −Σ log p of its class and "said" terms + ``kl_weight`` · Σ of the pull to ``reference`` of every term.
+
+    So a window weighs the same however often it landed and however long it is. The positions (continuous) are not
+    taught, only pulled. The words are scored in eval mode, as `update_step`. Returns the two means before
+    ``kl_weight``, detached: the negative log-probability a row and the pull a row."""
+    model.eval()
+    device = next(model.parameters()).device
+    nll_sum, kl_sum = torch.zeros((), device=device), torch.zeros((), device=device)
+    for piece in (window.to(device) for window in windows):
+        log_p = log_probability_under(model, piece.rows, piece.records, 1.0, piece.traffic)
+        with torch.no_grad():
+            reference_log_p = base_log_probability(reference, piece, log_p)
+        rows = piece.counted.sum(dim=1, keepdim=True)
+        weight = (piece.counted / (rows * len(rows) * len(windows)))[..., None]
+        # a term outside the counted rows may be infinite: left out before the weight
+        said = torch.where(piece.counted[..., None], log_p, torch.zeros_like(log_p))
+        pull = torch.where(piece.counted[..., None], _pull_words(log_p, reference_log_p), torch.zeros_like(log_p))
+        nll, kl = -(weight * said[..., :TAUGHT_TERMS]).sum(), (weight * pull).sum()
+        (nll + kl_weight * kl).backward()
+        nll_sum += nll.detach()
+        kl_sum += kl.detach()
+    return nll_sum, kl_sum
 
 
 def clipped_step(optimizer: torch.optim.Optimizer, parameters: Sequence[torch.nn.Parameter], clip_norm: float | None
@@ -511,7 +773,10 @@ def update_row(parts: LossParts) -> dict[str, float | int]:
     """One update of a pass of `update_step` for its log: its gradient's norm before the clip, its counted
     words, its surrogate and pull, and its extreme words (`Extremes`)."""
     return {"grad_norm": float(parts.grad_norm), "words": parts.words, "surrogate": float(parts.surrogate),
-            "kl": float(parts.kl), **asdict(parts.extremes)}
+            "kl": float(parts.kl), **asdict(parts.extremes),
+            **({} if parts.distil is None else {"distil": float(parts.distil), "distil_rows": parts.distil_rows}),
+            **({} if parts.easy_rows is None else {"easy_rows": parts.easy_rows}),
+            **({} if parts.kl_easy is None else {"kl_easy": float(parts.kl_easy)})}
 
 
 def stacked(parts: Sequence[LossParts]) -> dict[str, float]:
@@ -525,4 +790,48 @@ def stacked(parts: Sequence[LossParts]) -> dict[str, float]:
             **({} if parts[0].data is None else {"data": float(torch.stack([p.data for p in parts]).mean())}),
             "words": words, "clipped_share": sum(p.clipped for p in parts) / words,
             "grad_norm_mean": float(norms.mean()), "grad_norm_max": float(norms.max()),
-            "grad_clipped_share": sum(p.grad_clipped for p in parts) / len(parts)}
+            "grad_clipped_share": sum(p.grad_clipped for p in parts) / len(parts),
+            **_distil_record(parts), **_easy_record(parts), **drawn_record([p.drawn for p in parts])}
+
+
+def _distil_record(parts: Sequence[LossParts]) -> dict[str, Any]:
+    """A pass's success term (module docstring): its marked rows, the updates with some, and the term's mean over
+    those updates (none where no update marked a row); nothing where no success term was asked."""
+    if parts[0].distil_rows is None:
+        return {}
+    marked = [p for p in parts if p.distil is not None]
+    return {**({"distil": float(torch.stack([p.distil for p in marked]).mean())} if marked else {}),
+            "distil_rows": sum(p.distil_rows for p in parts), "distil_updates": len(marked)}
+
+
+def _easy_record(parts: Sequence[LossParts]) -> dict[str, Any]:
+    """A pass's pull of the easy windows (module docstring): their rows and the pull a row of them, before its weight
+    (none where no update had such a row); nothing where the pull has one weight."""
+    if parts[0].easy_rows is None:
+        return {}
+    held = [p for p in parts if p.easy_rows]
+    rows = sum(p.easy_rows for p in held)
+    return {**({"kl_easy": sum(float(p.kl_easy) * p.easy_rows for p in held) / rows} if held else {}),
+            "easy_rows": rows}
+
+
+def drawn_record(reads: Sequence[DrawnRead]) -> dict[str, Any]:
+    """The record of each kind of term over a pass's updates (module docstring): of each kind its terms drawn, the
+    share clipped, the share whose pull is at `PULL_CAP`, the largest ratio and the pull a term; of each position
+    column its positions drawn, the entropy estimate (the mean log density with the sign changed) and the log
+    density's 10, 50 and 90 % quantiles and largest value (None where none was drawn)."""
+    kinds = {}
+    for kind in KINDS:
+        terms = sum(r.kinds[kind][0] for r in reads)
+        kinds[kind] = {"terms": terms, "clipped_share": sum(r.kinds[kind][1] for r in reads) / max(terms, 1),
+                       "pull_capped_share": sum(r.kinds[kind][2] for r in reads) / max(terms, 1),
+                       "ratio_max": max(r.kinds[kind][3] for r in reads) if terms else None,
+                       "pull_per_term": sum(r.kinds[kind][4] for r in reads) / max(terms, 1)}
+    positions = {}
+    for k, name in enumerate(POSITION_COLUMNS):
+        values = np.concatenate([r.log_density[k] for r in reads])
+        positions[name] = ({"drawn": 0} if not len(values) else
+                           {"drawn": len(values), "entropy": float(-values.mean()),
+                            **{f"log_density_q{q}": float(np.quantile(values, q / 100)) for q in (10, 50, 90)},
+                            "log_density_max": float(values.max())})
+    return {"kinds": kinds, "positions": positions}

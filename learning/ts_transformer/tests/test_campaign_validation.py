@@ -22,6 +22,7 @@ from traffic_windows.kind_names import REAL
 from ts_transformer.tests.test_grpo_round import _ahead, _round
 from ts_transformer.tests.test_round_loop import _context, _settings  # noqa: F401
 from ts_transformer.tests.test_window_loop import setup  # noqa: F401
+from ts_transformer.post.conformance import census_edges
 
 
 @pytest.fixture
@@ -186,13 +187,14 @@ def test_the_campaign_s_paths_are_read_as_this_checkout_reads_them(campaign, tmp
     opened, split_data = validation.open_context, validation.split_data
     monkeypatch.setattr(validation, "open_closed_loop",
                         lambda *a: (read.append(("opened", *a)), (None, {}, None))[1])
-    monkeypatch.setattr(validation, "open_context", lambda *a, **k: (read.append(("context", *a[:4], a[5])),
+    monkeypatch.setattr(validation, "open_context", lambda *a, **k: (read.append(("context", a[0].prior, a[0].instructions, a[0].executor,
+                                                                                  a[0].edges_reference, a[0].procedure_root)),
                                                                       opened(*a, **k))[1])
     monkeypatch.setattr(validation, "split_data", lambda instructions, split, words, interval_s, geometries, executor: (
         read.append(("split", instructions, executor)),
         split_data(instructions, split, words, interval_s, geometries, tmp_path / "executor"))[1])
     assert validation.main(_argv(out, tmp_path / "smoke", "--smoke")) == 0
-    edges = here["windows"] / "conformance" / "edges.npz"
+    edges = census_edges(here["windows"])
     assert read == [("opened", here["instructions"], here["executor"]),          # no conformance check (11-16)
                     ("context", here["prior"], here["instructions"], here["executor"], edges, here["procedure_root"]),
                     ("split", here["instructions"], here["executor"])]

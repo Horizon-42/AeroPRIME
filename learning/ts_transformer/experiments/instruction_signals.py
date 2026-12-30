@@ -14,7 +14,7 @@ of any two flights at the same step is at the same time. The candidate runways a
 publishes a vertical path — a threshold crossing height, a glidepath and a decision altitude (the landing judge's
 decision-altitude check, `labeller.airport.vertical_path`), each with the evaluation's
 assessment context of its runway end (the judge's landing verdict reads it) — in the configuration and CIFP the
-harvest and the evaluator read by default (`evaluation.cli.DEFAULT_CONFIG`, `DEFAULT_CIFP`), with or without arrivals:
+harvest and the evaluator read by default (`RUNWAY_THRESHOLDS_CONFIG`, `CIFP_FILE`), with or without arrivals:
 no flight decides a candidate. Beside them go every runway end the harvest builds. They go into ``candidates.json``,
 and nothing later reads the CIFP. A flight that landed on a runway end that is no candidate is refused by name and
 counted (``counts.<split>.not_a_candidate``, by runway). Writes ``signals_{train,select,val}.npz``, ``signals.json``
@@ -62,7 +62,7 @@ from typing import Any
 import numpy as np
 
 from aircraft.performance_index import performance_index_identity
-from evaluation.cli import DEFAULT_CIFP, DEFAULT_CONFIG
+from data_roots import CIFP_FILE, repo_path, RUNWAY_THRESHOLDS_CONFIG
 from trajectory_data_process.harvest.airports import load_airport
 from scenes.day_split import (
     DAY_SPLITS,
@@ -73,9 +73,9 @@ from scenes.day_split import (
     pinned_day_split,
 )
 from scenes.held_out_split import PINNED_HELD_OUT_SPLITS, HeldOutSplit, pinned_held_out_split
-from ts_transformer.data.data_provenance import arrival_data_provenance
-from ts_transformer.data.lateral_eligibility import default_lateral_pass_roster_path
-from ts_transformer.data.series_settings import SeriesSettings
+from flight_series.data_provenance import arrival_data_provenance
+from flight_series.lateral_eligibility import default_lateral_pass_roster_path
+from flight_series.series_settings import SeriesSettings
 from ts_transformer.data.splits import (
     FLIGHT_SPLIT_SEED, SPLIT_ASSIGNMENT_METHOD, TEST_FRACTION, VAL_FRACTION, split_name_for_dataset_id,
 )
@@ -95,7 +95,7 @@ from labeller.artefact import (
 from io_utils import file_sha256, utc_now, write_json_atomic
 from data_roots import HELD_OUT_HARVEST_ROOT
 from ts_transformer.repo_layout import (
-    REPO_ROOT, arrival_manifest_path, discover_k_airports, git_state, repo_relative, tracks_manifest_path,
+    arrival_manifest_path, discover_k_airports, git_state, repo_relative, tracks_manifest_path,
 )
 
 CHUNK = 500
@@ -142,8 +142,8 @@ def held_out_keys(provenance: dict[str, Any], operating_days: set[str], deal: He
 
 def runway_ends_from() -> dict[str, str]:
     """The runway configuration and CIFP the candidates and runway ends come from, by path and sha256 (information)."""
-    return {"config": str(DEFAULT_CONFIG), "config_sha256": file_sha256(DEFAULT_CONFIG),
-            "cifp": str(DEFAULT_CIFP), "cifp_sha256": file_sha256(DEFAULT_CIFP)}
+    return {"config": str(RUNWAY_THRESHOLDS_CONFIG), "config_sha256": file_sha256(RUNWAY_THRESHOLDS_CONFIG),
+            "cifp": str(CIFP_FILE), "cifp_sha256": file_sha256(CIFP_FILE)}
 
 
 def candidate_listing(geometries: dict[str, AirportGeometry], arrivals: list[tuple[str, str, str, str]]
@@ -196,7 +196,7 @@ def _build(geometry_data: dict[str, Any], manifest: str, keys: list[str]
     types and the flights without aircraft dynamics counted over the flights that become signals (the build report's
     counts include flights `long_enough` drops), and the usable flights that landed on no candidate, by runway,
     refused."""
-    from ts_transformer.data.series import build_series, load_flight_dicts, on_utc_steps
+    from flight_series.series import build_series, load_flight_dicts, on_utc_steps
     from labeller.signals import signals_from_series
 
     config = SeriesSettings()
@@ -286,11 +286,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="SMOKE TEST ONLY: a random sample of N flights per airport and split, seed LIMIT_SEED "
                              "(recorded in signals.json)")
     args = parser.parse_args(argv)
-    out = args.out if args.out.is_absolute() else REPO_ROOT / args.out
+    out = repo_path(args.out)
     if out.exists():
         parser.error(f"{out} exists; an instruction artefact is never overwritten")
-    source = None if args.open_test is None else (args.open_test if args.open_test.is_absolute()
-                                                  else REPO_ROOT / args.open_test)
+    source = None if args.open_test is None else repo_path(args.open_test)
     if source is not None and (args.list_candidates or args.limit):
         parser.error("--open-test builds the whole test split: no --list-candidates, no --limit (the test days are read "
                      "once a model, so no smoke is made of them)")
@@ -322,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
     # the candidate runways: every runway end the harvest builds that publishes a vertical path — a threshold crossing
     # height, a glidepath and a decision altitude (it goes into candidates.json) — and beside them every runway end
     # (its landing rule's parallel runways)
-    runways = {a: load_airport(a, config_file=DEFAULT_CONFIG, cifp_file=DEFAULT_CIFP).runways for a in airports}
+    runways = {a: load_airport(a, config_file=RUNWAY_THRESHOLDS_CONFIG, cifp_file=CIFP_FILE).runways for a in airports}
     geometries = {a: airport_geometry(a, runways[a]) for a in airports}
     if args.list_candidates:
         listing = candidate_listing(geometries, eligible_arrivals(provenance, manifests, days))

@@ -71,3 +71,13 @@ def test_the_learning_views_compared_rows_read_what_the_export_writes():
     paths = [tuple(re.findall(r'"([a-z_]+)"', path)) for path in re.findall(r"(?:base|campaign): \[([^\]]*)\]", source)]
     assert len(paths) >= 40
     assert [path for path in paths if path[-1] not in known[path[:-1]]] == []
+
+
+def test_the_training_views_traffic_kinds_are_the_exports():
+    """`trainingWindowSample.ts`'s `TRAINING_WINDOW_TRAFFIC_KINDS` (the reader refuses any other kind) mirrors
+    `window_training_export.DRAWN_KINDS`, the kinds the export writes."""
+    from ts_transformer.campaign.window_training_export import DRAWN_KINDS
+
+    source = (REPO_ROOT / "apps" / "frontend" / "src" / "data" / "trainingWindowSample.ts").read_text(encoding="utf-8")
+    match = re.search(r"export const TRAINING_WINDOW_TRAFFIC_KINDS = \[(?P<body>.*?)\]\s*as\s+const", source, re.DOTALL)
+    assert match is not None and tuple(re.findall(r'"([^"]+)"', match.group("body"))) == DRAWN_KINDS

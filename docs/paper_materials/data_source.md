@@ -104,9 +104,11 @@ Sun 2021 里与本文最相关的章节：第 1 章 1.5 节（第 19 页，起�
 
 - **是什么**：FAA 发布的编码仪表飞行程序（Coded Instrument Flight Procedures），ARINC 424 定长记录格式，每 28 天一个 AIRAC 周期。
 - **版本**：
-  - 下载流水线和评估用 **AIRAC 2608**：`data/CIFP/CIFP_260806/FAACIFP18`（默认值在 `apps/evaluation/cli.py` 的 `DEFAULT_CIFP`）。
-  - 可视化的程序图层和航点查询用 2603：`data/CIFP/CIFP_260319/`（含官方说明 `CIFP Readme 2603.pdf`）。
+  - 下载流水线和评估用 **AIRAC 2608**：`data/CIFP/CIFP_260806/FAACIFP18`（唯一的默认值是 `data_roots.CIFP_ROOT`）。
+  - 可视化的程序图层和航点查询：已有的程序文档是 2603（`data/CIFP/CIFP_260319/`，含官方说明 `CIFP Readme 2603.pdf`）生成的；
+    2026-11-20 起它们的默认周期也是 2608，重新生成后才是 2608（没有重建，用户决定）。
   - 格式规范：`data/CIFP/ARINC424-23.pdf`。
+  - 新一期用 `./py -m airport_data.download_cifp --cycle <YYMMDD>` 整包下载解压（2026-11-20 起；2608 当初是手动只解了 `FAACIFP18` 和 Readme，缺 `IN_CIFP.txt`）。
 - **取什么**：
   - **Path Point 记录**（每个 LPV 进近）：着陆阈值点（LTP）位置、HAE 与 MSL 两种高度、下滑角、阈值处横向航道宽度、阈值穿越高度（TCH）。
   - **Runway 记录**：没有 LPV 的跑道端，其 LTP 位置和标高从这里取；每个跑道端的跑道长度和宽度也从这里取（2026-11-04 起）。CIFP 是 ARINC 424-18 格式，宽度在第 78–80 列（按数据反推，与 NASR 30/30 一致）。
@@ -121,7 +123,7 @@ Sun 2021 里与本文最相关的章节：第 1 章 1.5 节（第 19 页，起�
 | Path Point / Runway 记录解码 | `data_pipe/trajectory_data_process/harvest/cifp.py` | `06-harvest-reference.md` TD9、TD21 |
 | 机场与跑道（两种高度基准） | `data_pipe/trajectory_data_process/harvest/airports.py`（`load_airport`） | 同上 |
 | two-tier 的候选跑道 | `simulation/vocabulary/airport.py` | `ts_transformer/CLAUDE.md` |
-| 可视化程序（ARINC 424 子集） | `apps/frontend/python/cifp_parser.py`、`preprocess_procedures.py`、`faa_fix_lookup.py` | `docs/apps/frontend/10-rnav-procedure-parsing-visualization-pipeline.md`、`33-cifp-transition-altitude-misparse-postmortem.md` |
+| 可视化程序（ARINC 424 子集） | `data_pipe/airport_data/cifp_parser.py`、`preprocess_procedures.py`、`faa_fix_lookup.py` | `docs/apps/frontend/10-rnav-procedure-parsing-visualization-pipeline.md`、`33-cifp-transition-altitude-misparse-postmortem.md` |
 | 为什么阈值以 CIFP 为准 | — | 记忆 `project_cifp_threshold_authority` |
 
 Source (EN)：*Federal Aviation Administration, Coded Instrument Flight Procedures (CIFP), AIRAC cycle 2608 (effective 6 August 2026), ARINC 424 format.* Format: *ARINC Specification 424-23, Navigation System Data Base.*（这两条还不在 bib 里。）
@@ -136,7 +138,7 @@ Source (EN)：*Federal Aviation Administration, Coded Instrument Flight Procedur
 
 | 内容 | 代码 / 数据 | 文档 |
 |---|---|---|
-| 下载进近图 | `apps/frontend/python/download_faa_rnav_charts.py` → `data/RNAV_CHARTS/<ICAO>/` | — |
+| 下载进近图 | `data_pipe/airport_data/download_faa_rnav_charts.py` → `data/RNAV_CHARTS/<ICAO>/` | — |
 | 读取最低标准 | `data_pipe/trajectory_data_process/extract_approach_minima.py` | `06-harvest-reference.md` TD20 |
 | 消费方 | `data_pipe/trajectory_data_process/harvest/approach_minima.py` | 同上 |
 | 怎样读 RNAV (GPS) 进近图 | — | `docs/apps/frontend/34-how-to-read-rnav-gps-approach.zh.html` |
@@ -154,7 +156,7 @@ Source (EN)：*Federal Aviation Administration, Digital Terminal Procedures Publ
 |---|---|---|
 | 机场参考点（OurAirports 2026-04-02 的值，固定在配置里，生成脚本 `acquisition/airports.py` 已删除） | `data_pipe/trajectory_data_process/config/runway_thresholds.json` | `06-harvest-reference.md` TD29 |
 | 配置里只剩参考点、跑道名单、最低标准 | `data_pipe/trajectory_data_process/config/runway_thresholds.json` | `06-harvest-reference.md` TD29 |
-| 可视化跑道 | `apps/frontend/python/preprocess_airports.py` | `docs/apps/frontend/02-runway-layer.md` |
+| 可视化跑道 | `data_pipe/airport_data/preprocess_airports.py` | `docs/apps/frontend/02-runway-layer.md` |
 
 Source (EN)：*OurAirports open data (airports.csv, runways.csv), https://ourairports.com/data/, retrieved April 2026.*
 
@@ -187,7 +189,7 @@ Source (EN)：*Iowa Environmental Mesonet (IEM), ASOS/METAR archive, https://mes
 
 | 内容 | 代码 | 文档 |
 |---|---|---|
-| 解析与筛选 | `apps/frontend/python/preprocess_obstacles.py` | `data/DOF/README.md` |
+| 解析与筛选 | `data_pipe/airport_data/preprocess_obstacles.py` | `data/DOF/README.md` |
 
 Source (EN)：*Federal Aviation Administration, Digital Obstacle File (DOF), currency date 12 April 2026.*
 
@@ -197,12 +199,12 @@ Source (EN)：*Federal Aviation Administration, Digital Obstacle File (DOF), cur
   - DEM GeoTIFF（裸地高程），如 KRDU 的 `USGS_13_n36w079_20250507.tif`（1/3 角秒，NAD83，米）。
   - LiDAR 点云（LPC）LAZ 文件，栅格化成 2 m 的地表模型（DSM），Z 从英尺换算到米。
 - **用途**：只用于可视化的机场本地地形。**不进入建模**。
-- **已知问题**：本地地形与飞机 CZML 之间约有 33 m 的高度基准差（见 the open items "Viewer"）。
+- **已知问题**：本地地形与飞机 CZML 之间约有 33 m 的高度基准差（见 `notes/open-items.md` "Viewer"）。
 - Proposal 写过要用 USGS DEM 作评估数据；实际评估没有用。
 
 | 内容 | 代码 | 文档 |
 |---|---|---|
-| 转换为本地高度图 | `apps/frontend/python/preprocess_usgs_tnm_terrain.py` | `docs/apps/frontend/26-usgs-tnm-local-terrain.md`、`24-airport-local-heightmap-terrain.md` |
+| 转换为本地高度图 | `data_pipe/airport_data/preprocess_usgs_tnm_terrain.py` | `docs/apps/frontend/26-usgs-tnm-local-terrain.md`、`24-airport-local-heightmap-terrain.md` |
 
 Source (EN)：*U.S. Geological Survey, The National Map, 1/3 arc-second DEM and Lidar Point Cloud (LPC).*
 
@@ -602,3 +604,67 @@ Source (EN)：
 ### 6.24 Approach duration in the training data (Ch. 6 Baselines, data-driven models; 2026-11-16)
 
 - 工作站 `outputs/learning/POOLED/instruction_language/v24_20261101/signals_train.npz`: 44,703 training trajectories (`offsets`), duration = last − first `time_s` of each. Min 120 s, P10 256, P25 274, median 306, mean 387, P75 516, P90 608 s; 3.1 % ≤ 240 s. Text: "lasts only about 5 min (median 306 s)".
+
+### 6.25 Table dataset-split transposed, Arrivals row added (Ch. 6; 2026-11-18)
+
+- Columns Train / Val / Test / Total; rows Operating days, Arrivals, Closed-loop labeled. The Directly labeled row (6.1) is dropped.
+- Arrivals: the arrival counts of 6.7 (manifest arrivals by operating day, day_split_20260924 seed 1337): train 44,939; val = select 6,945 + val 10,797 = 17,742; test 9,893; total 72,574 (= the 72,574 of the Open Items line).
+- Closed-loop labeled = the Corrected numbers of 6.1 (train 40,527; val 6,199 + 9,748 = 15,947); test sealed, not labeled (---).
+
+### 6.26 Table dataset-airports switched to arrivals (Ch. 6; read 2026-11-18 on 工作站)
+
+- Same method as 6.7 (`data/harvest/<ICAO>/arrivals/manifest.json` records, operating day = landing_time_utc − 9 h, `data_pipe/scenes/day_split_20260924.json`), now for every split. Val = select + val.
+- Train / Val / Test: KMSY 4,899 / 678+1,154 = 1,832 / 965; KRDU 14,689 / 2,372+3,778 = 6,150 / 3,363; KSJC 10,067 / 1,696+2,433 = 4,129 / 2,576; KSMF 5,657 / 892+1,411 = 2,303 / 1,264; KSTL 9,627 / 1,307+2,021 = 3,328 / 1,725. Totals 44,939 / 17,742 / 9,893 (match 6.7 and 6.25).
+- KAUS: 28,879 records of `data/harvest-heldout/KAUS/arrivals/manifest.json` (was 28,455 labelled).
+- Headers "Train/Val/Test arrivals"; the labelled per-airport counts of 6.2 are no longer shown.
+
+### 6.27 Waste trend in Ch. 6 Evolution of the reward (2026-11-18)
+
+- Text: "…, which also decreases." (no number in the text; the trend below)
+- Source: thesis-writing repo `scripts/06-experiment/data/grpo_chain_v24/chain.json`, key `val_waste` (the data of Figure grpo-chain, Waste panel), rounds 45–57 on the nine validation days: 38.42, 38.25, 38.14, 38.05, 37.96, 37.95, 38.03, 38.19, 38.00, 37.96, 38.00, 37.68, 37.53 s. Not monotonic; minimum at round 57.
+
+### 6.28 Multi-aircraft results and module ablation switched to D309 round 7 on the test windows (Table multi-aircraft, Ch. 6 text, Section Ablation study, abstract EN + DE; read 2026-11-18 on 工作站)
+
+- Report: code repo `docs/paper_materials/results/d309_r7_test.md` (工作站, commit 105f0074). Model `multi_d309_least_gap_from_d308_r11_20261115` round 7 (checkpoint c08ed8d0…), speed mask least-gap, procedure rules final, no separation mask. Reads in `outputs/learning/POOLED/multi/test_reads_d309_r7_20261118/{real,augmented,real_traffic_off,real_joint_off}/` (real/augmented at 84cecde8, the two switched-off reads at 3117d074 with `campaign_test --switched-off`; shares recomputed at 79d9b7e5).
+- New denominator (the user, 2026-11-18): the aircraft taken over. 18 aircraft-windows per set are not taken over (15 `said_rows_end`, 3 `go_around_in_force`); they fly their records.
+- Recomputed independently from each `windows.jsonl` (2026-11-18, inline; outcomes starting with `not_flown` left out): real 6,124 aircraft, landed 5,936 (96.930 %), lost separation 156 (2.547 %); augmented 6,701, 6,263 (93.464 %), 385 (5.745 %); Traffic Attention off 5,271 (86.071 %), 838 (13.684 %); Joint Control off 5,919 (96.653 %), 181 (2.956 %). All match the report.
+- Baselines on the same aircraft (their `windows.jsonl`, matched by window place and aircraft key, no rerun): Optimization real 3,254 (53.135 %) / 348 (5.683 %), no solution 570; augmented 3,252 (48.530 %) / 606 (9.043 %), no solution 714. MAiFormer real 192 (3.135 %) / 1,112 (18.158 %); augmented 198 (2.955 %) / 1,745 (26.041 %). MAiFormer + runway real 560 (9.144 %) / 1,126 (18.387 %); augmented 537 (8.014 %) / 1,757 (26.220 %). Baseline times unchanged (whole reads).
+- AeroPRIME time: wall clock / 1,500 from `chain.log`: real 183 s → 0.122 s, augmented 228 s → 0.152 s (GPU not shared; the r10 read had other GPU work).
+- Ch. 6 text: vs optimization, landed +43.8 (96.930 − 53.135) and +44.9 (93.464 − 48.530); lost sep −3.1 (5.683 − 2.547) and −3.3 (9.043 − 5.745); time 20.49 / 0.122 ≈ 168 → "about 170", 30.02 / 0.152 ≈ 197 → "about 200".
+- Ablation (Table ablation-modules, one decimal since 2026-11-18 like every share in the thesis, Δ from the unrounded shares): Traffic Attention off −10.86 / +11.14 → −10.9 / +11.1; Joint Control off −0.28 / +0.41 → −0.3 / +0.4 (shown 96.7 − 96.9 = −0.2, hence "computed before rounding" in the caption). Table observed-gates also rounded to one decimal (96.07 → 96.1 etc., counts unchanged). Text: −10.9, 2.5 % → 13.7 %; −0.3, +0.4. Replaces the validation-window ablations of Tables ablation-traffic-module and ablation-joint-module (other models; `multi_modules.tex` is still used by paper.tex).
+- Abstract EN + DE: 96.9 % vs 53.1 %, loss of separation 5.7 % → 2.5 %. "43 to 98" kept: 43 = 43.8 rounded down; other gaps 44.9 (augmented) and 45.7 (single aircraft, still D309 round 10 until the r7 single-aircraft read).
+- Still D309 round 10 (not switched): Table baselines-landing post-trained row, KAUS 92.8 %, procedure-mask table.
+
+### 6.29 KAUS landing rate switched to D309 round 7 (Ch. 6 Generalization, abstract EN + DE; read 2026-11-18 on 工作站)
+
+- Report: code repo `docs/paper_materials/results/d309_r7_test.md`, section KAUS (工作站, commit 4884badb). Read `outputs/learning/POOLED/multi/test_reads_d309_r7_20261118/kaus_real/` (format ts-multi-test-v2, new denominator at read time), same 1,500 KAUS real windows as round 10 (`test_windows_kaus_real1500_v24_20261115`), rules final, code 42868fd1 (worktree run-kaus-r7), 2026-11-18 14:18:14–14:25:14 UTC (`kaus.log`).
+- Recomputed independently from `windows.jsonl` (2026-11-18): 8,530 commanded aircraft, 43 not taken over (40 said_rows_end, 3 go_around_in_force), 8,487 flown; landed 7,916 = 93.272 % → "93.3 %"; lost separation 488 = 5.750 % (not in the text); old denominator 92.802 % (the former "92.8 %"). Matches the report.
+- Text: "reaches a landing rate of 93.3 % on the 8,487 aircraft it takes over"; abstract EN "93.3%", DE "93,3 %". Replaces 6.19.
+
+### 6.30 Single-aircraft post-trained row switched to D309 round 7 (Table baselines-landing, Ch. 6 Single-aircraft control, abstract check comment; read 2026-11-18 on 工作站)
+
+- Reads: `outputs/learning/POOLED/multi/test_reads_d309_r7_20261118/single1000` (prior_free_generation --campaign, round 7, rules final, the same 1,000 test flights and order as the baselines, seed 1337, CPU; code 84cecde8, 13:54:01–13:54:34 UTC) and `track_end_single1000` (R88 track_end_readout). Report: code repo `docs/paper_materials/results/d309_r7_test.md`, section 单机.
+- Recomputed 2026-11-18 inline from `track_end_single1000/rows.jsonl` (1,000 tracks): landed 998 (landing_failed 2) → 99.8 %; |·| mean / median: gate 0.0 / 0.0, along 0.0 / 0.0, cross 7.0 / 6.4, vertical 3.2 / 2.6 m → "0 / 0, 0 / 0, 7 / 6, 3 / 3"; ArcADE median 517.9 → 518 m; 2-min ADE mean 721.0 m over 999 tracks; landings on another runway than the observed one 277, of them parallel (same runway number) 183. The same computation on the round 10 rows reproduces the old row (2/0, 2/0, 8/7, 3/3, 513, 722), so the method matches table.py.
+- Text: 99.8 %; mean cross-track 7 m, "about a seventh" of 48 m (48 / 7 ≈ 6.9); ArcADE 518 m, 2-min ADE 721 m; "277 of its 998 landings". Abstract "98" unchanged (99.8 − 1.5 = 98.3); check comment 99.8 %, single-aircraft gap to the optimization 99.8 − 54.0 = 45.8. Replaces 6.20/6.22.
+- Still round 10: Table ablation-procedure (6.21).
+
+### 6.31 Figure grpo_chain extended to round 116 (Ch. 6, Multi-aircraft post-training; read 2026-11-18 on 工作站)
+
+- Chain and rules as 6.9; rounds 58–116 added: 58–93 = D303 第 12–47 轮，94–96 = D306 `multi_d306_a_without_opposite_from_d303_r47_20261114` 第 0–2 轮，97–108 = D308 `multi_d308_least_gap_from_d306_r2_20261115` 第 0–11 轮，109–116 = D309 `multi_d309_least_gap_from_d308_r11_20261115` 第 0–7 轮（KL 0.001 throughout）。Extracted inline from `round.json` (full precision); D303 r0–11 re-extracted identical to `chain.json`; every value equals the tables of `docs/paper_materials/post_training/grpo_chain_d270_d309.zh.md` §3–4. KL 0.308 → 0.714; validation landing 96.67 %, loss of separation 2.87 % at round 116.
+- Waste / buffer entries, drawn every other round, rounds 62–116 only: `multi/waste_buffer_{d303,d306,d308,d309}_20261118/summary.json` `models.<r>.all` `waste_mean_s` / `buffer_entries` (runner `waste_buffer_read` 98578dd0, draw 0, 5,847 commanded aircraft): waste 37.00 → 34.22 s, buffer entries 3.44–5.30 %. The old-code read of 6.9 (rounds 45–57) stays in `chain.json` but is no longer drawn (different code, not comparable: D303 r12 37.63 s / 4.28 % old vs 36.92 s / 4.40 % new, zh.md §5.3).
+- Data: thesis repo `scripts/06-experiment/data/grpo_chain_v24/chain.json` (new keys `shortfall`, `val_*_new`); plot `scripts/06-experiment/plot_grpo_chain.py`.
+
+### 6.32 Table ablation-separation and Figure separation-trajectories (Ch. 6 Ablation, Separation mask, thesis file chapters/06-experiment/separation_mask.tex; read 2026-11-18 on 工作站)
+
+- D309 round 7 (campaign `multi/multi_d309_least_gap_from_d308_r11_20261115`, checkpoint c08ed8d0…) on `multi/test_windows_v24_20261115`, window tracks `multi/test_tracks_d309_r7_20261118/` (`docs/paper_materials/results/d309_r7_masks.md`). Row "Off" (named "Speed" until the same day): `real/`, `augmented/` (no separation mask; speed mask least-gap and procedure rules final, the campaign's own). Row "On" (earlier "Every primitive"): `real_separation/`, `augmented_separation/` (speed mask ifr-separation, procedure rules final-intercept-missed).
+- Landed and total lost separation: `readout.json` test/all/all/all `landed_share`, `lost_separation_share` (denominator `flown`). Real 6,124 flown: landed 96.93 / 96.78 %, lost 2.55 / 2.22 %. Augmented 6,701 flown: 93.46 / 91.96 %, 5.75 / 6.24 %.
+- Split and go-arounds from `aircraft.jsonl` via `evaluation.windows.tracks.read_tracks`: an aircraft with `loss_kind` counts as "commanded" when its `other` is a flown aircraft of the same window, else "recorded"; "went around" = `go_arounds` > 0. Real: commanded 76 / 88, recorded 80 / 48, went around 6 / 176 (72 landed). Augmented: commanded 151 / 251, recorded 234 / 167, went around 5 / 393 (122 landed).
+- Figure: `scripts/06-experiment/data/separation_d309_r7/separation_tracks.json` (thesis repo) by `extract.py` in the same folder, KRDU windows of 300 s on the real list: 100 windows, 338 aircraft; off 319 landed, 17 lost separation, 1 went around; on 318, 14, 19.
+
+### 6.33 Table grpo-hyperparameters, KL weight corrected (Ch. 6; 2026-11-18)
+
+- KL weight $\beta$: "0.01 (0.001)" → "0.04 (0.001)". The table was wrong; the post-training starts at 0.04 (user confirmed 2026-11-18), as in the Ch. 6 text (Model and training configuration, Tuning the KL weight) and Figure grpo_chain (0.04 → 0.01 at round 12 → 0.001 at round 36; chain of 6.9 / 6.31). Value in parentheses unchanged: 0.001 in the final rounds (6.31, "KL 0.001 throughout" for D306–D309).
+
+### 6.34 Abstract EN + DE, lower bound of the landing-rate gain (2026-11-18)
+
+- "43 to 98" → "44 to 98" (DE "43 bis 98" → "44 bis 98"): the lower bound 43.8 (multi-aircraft, real windows, 96.9 − 53.1; 6.28) is now rounded like the upper bound 98.3 (single aircraft, 99.8 − 1.5; 6.30), not truncated.

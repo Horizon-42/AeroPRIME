@@ -23,12 +23,15 @@ integration share one polar and nothing here is tuned.
 THE LIMITS, physical or an existing model value only, each on the quantity it bounds and recorded when it binds:
 
 1. bank — the BANK the aircraft can turn at and still hold its path: ``φ_phys = min(arccos(cos γ / n_up), φ_env)`` with
-   ``n_up = min(n_max, n_stall(V_end))`` (``φ_env`` the flyability envelope's 45°, the grader's; ``V_end`` the
+   ``n_up = min(n_max, n_stall(V_end))`` (``φ_env`` the spec's largest bank, `ExecutorParams.bank_max_deg`, at most the
+   command box's 45°, `BANK_MAX_RAD`; ``V_end`` the
    airspeed the cycle ends at, predicted from the thrust now, `load_ceiling`: the load factor is steered to its value at
    the cycle's END, so the stall it must stay under is the end's); the actual bank rolls
    at most ``p`` (the command is ``φ + τ_φ ρ``, ρ the wanted roll rate within ±p), and the bank is no more than
    the bank that can still be rolled out before the heading word's error is used up (`stop_bank_rad`);
-2. load factor — ``n* ∈ [n_min, n_max]`` (the grader's band) and not above ``n_stall(V_end)``;
+2. load factor — ``n* ∈ [n_min, n_max]`` (the command box's band), not above ``n_stall(V_end)``, and, under the spec's largest
+   normal acceleration ``a_n`` (`ExecutorParams.normal_accel_max_mps2`), ``|n* cos φ̄ − cos γ| ≤ a_n / g``: the path
+   angle changes at most at ``a_n / V``;
 3. thrust — the thrust-fraction contract's floor and, under the executor spec's airframe, its ceiling (`thrust_range`:
    the box of `aerodynamic_model.actuators`, or OpenAP's ceiling falling with speed and height); what a limited thrust costs is
    speed rate.
@@ -41,13 +44,10 @@ Design: vocabulary.md §5.3.
 
 from __future__ import annotations
 
-from dataclasses import fields
+from aerodynamic_model.actuators import LOAD_FACTOR_BAND, MAX_BANK_RAD
 
-from dynamics.flyability import Envelope
-
-_GRADER = {field.name: field.default for field in fields(Envelope)}
-LOAD_FACTOR_MIN = float(_GRADER["min_load_factor"])
-LOAD_FACTOR_MAX = float(_GRADER["max_load_factor"])
-BANK_MAX_RAD = float(_GRADER["max_bank_rad"])
+#: The command box of `aerodynamic_model.actuators` (the optimizer's too; architecture review 1.9).
+LOAD_FACTOR_MIN, LOAD_FACTOR_MAX = (float(n) for n in LOAD_FACTOR_BAND)
+BANK_MAX_RAD = float(MAX_BANK_RAD)
 #: The actuators, in the order of a command row.
 THRUST, BANK, LOAD = range(3)

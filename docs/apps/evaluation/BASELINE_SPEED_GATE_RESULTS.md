@@ -376,7 +376,7 @@ the mass assumption.
   other configuration. Rule A keeps the FAA value (`docs/reference_speeds/README.md`
   "Where the three sources disagree"); a PUBLISHED reduced-flap V_ref for these types
   would move their upper edges and is the one open source item
-  (the open items #21).
+  (`notes/code-health-followups.md` #21).
 - **C172 (63 rows, 16 fast + 4 slow)** is GA training traffic on a 62 kt anchor: the
   window is 51–82 kt CAS, so the ±5–10 kt the tower wind and the 25 ft altitude quantum
   put on a 65 kt crossing is a quarter of the window. Quote it separately.
@@ -407,7 +407,7 @@ resolves (it used to require OpenAP dynamics for a states mass the gate never re
 9,056 rows lost their type to that), and the published table grew from 40 to 172 types
 (63 with a published minimum mass; `docs/reference_speeds/README.md`). The rebuild also
 brought the two LNAV/VNAV runways into the observed batch (KRDU 32 +1,604 rows of mostly
-GA traffic, KSMF 35R +259 — see the KSMF 35R threshold item in the open items:
+GA traffic, KSMF 35R +259 — see the KSMF 35R threshold item in `notes/open-items.md`:
 those 259 lateral fails are a configured-threshold error, not the flights').
 
 | airport | rows | speed graded | speed pass | speed indeterminate | composite pass / total | of decided | indeterminate share |

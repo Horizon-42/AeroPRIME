@@ -1,14 +1,16 @@
 import math
 from dataclasses import dataclass
 
+from aerodynamic_model.common import GRAVITY_MPS2
+from aerodynamic_model.isa import ISA_RHO0_KG_M3
+
 from .aircraft_sets import Aircraft
 
-# The one gravity/density pair the stall model is defined with. Sea-level ISA density is
-# deliberate even though thresholds sit up to ~190 m: V here is TAS and the operational
-# reference speeds it is compared against are CAS, and at this fleet's threshold
-# elevations TAS/CAS differ by <1% — the consumers that care state that approximation.
-GRAVITY_M_S2 = 9.81
-RHO0_KG_M3 = 1.225
+
+
+#: An airframe's aero row, in the order every reader of a row takes it (the executor's plant and `executor.inputs.AeroRow`,
+#: the casadi and torch dynamics, `dynamics.inverse`); `AeroParams.row` writes it (architecture review, 2026-11-20).
+AERO_ROW_FIELDS = ("S", "Cl_max", "Cd0", "k", "stall_threshold", "k_stall")
 
 
 @dataclass
@@ -19,6 +21,10 @@ class AeroParams:
     k: float = 0.04
     stall_threshold: float = 0.9
     k_stall: float = 0.1
+
+    def row(self) -> list[float]:
+        """The aero row, in `AERO_ROW_FIELDS`' order."""
+        return [getattr(self, name) for name in AERO_ROW_FIELDS]
 
 
 # Landing-configuration Cl_max for the A320 family, replacing the generic
@@ -71,7 +77,9 @@ def stall_speed_ms(
     construction. ``cl_max`` is the LANDING-configuration value
     (:func:`aero_params_for_aircraft`).
     """
+    # Sea-level ISA density on purpose although thresholds sit up to ~190 m: V here is TAS, the reference speeds it
+    # is compared against are CAS, and at this fleet's threshold elevations they differ by <1 %.
     return math.sqrt(
-        2.0 * load_factor * mass_kg * GRAVITY_M_S2
-        / (RHO0_KG_M3 * wing_area_m2 * cl_max)
+        2.0 * load_factor * mass_kg * GRAVITY_MPS2
+        / (ISA_RHO0_KG_M3 * wing_area_m2 * cl_max)
     )

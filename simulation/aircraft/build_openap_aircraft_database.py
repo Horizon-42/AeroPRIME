@@ -16,7 +16,6 @@ Outputs:
 from __future__ import annotations
 
 import csv
-import hashlib
 import importlib.metadata
 import json
 import math
@@ -29,6 +28,7 @@ from typing import Any
 
 from aircraft.identity import OPENSKY_LOOKUP_SCHEMA
 from aircraft.query_aircraft_parameters import OPENAP_PARAMETERS_SCHEMA
+from io_utils import file_sha256
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -79,14 +79,6 @@ def source_path(path: Path) -> str:
         return str(resolved)
 
 
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def iter_aircraft_rows(csv_path: Path):
     with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
         yield from csv.DictReader(handle)
@@ -121,7 +113,7 @@ def scan_aircraft_database(csv_path: Path) -> tuple[dict[str, dict[str, Any]], d
         "generated_at_utc": now_utc(),
         "source": {
             "aircraft_database_csv": source_path(csv_path),
-            "aircraft_database_sha256": sha256_file(csv_path),
+            "aircraft_database_sha256": file_sha256(csv_path),
             "primary_adsb_identifier": "icao24",
             "note": "OpenSky/ADS-B state vectors normally use ICAO24; registrations are included for convenience.",
         },
@@ -335,7 +327,7 @@ def build_parameter_database(csv_path: Path) -> tuple[dict[str, Any], dict[str, 
         "generated_at_utc": now_utc(),
         "source": {
             "aircraft_database_csv": source_path(csv_path),
-            "aircraft_database_sha256": sha256_file(csv_path),
+            "aircraft_database_sha256": file_sha256(csv_path),
             "openap_version": package_version("openap"),
             "openap_synonyms_enabled": True,
             "openap_direct_typecode_count": len(direct_typecodes),

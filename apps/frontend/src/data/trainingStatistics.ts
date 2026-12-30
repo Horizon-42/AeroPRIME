@@ -150,7 +150,7 @@ function setCells(sample: TrainingWindowSample, place: number): TrainingStatsCel
 /** Stage D (frontend §5.6): a row for each round, a sentence each commanded aircraft; the readout each round's cell at
  *  the set's airport (its ``all`` span and kind; the start, stage C's round, has none: why, in a note); and a note for
  *  each round with the windows that have a loss of separation of each kind, once a kind a window as the readout counts
- *  them — on the set (between commanded aircraft, and with a recorded one) and on the readout (`multi.separation.PAIRS`). */
+ *  them — on the set (between commanded aircraft, and with a recorded one) and on the readout (`traffic_windows.answering.PAIRS`). */
 function multiStatistics(sample: TrainingWindowSample, results: TrainingSetResults | null): TrainingStatsTable {
   const section = results !== null && results.stage === "D" ? results.rounds : null;
   const value = section !== null && section.ok ? section.value : null;

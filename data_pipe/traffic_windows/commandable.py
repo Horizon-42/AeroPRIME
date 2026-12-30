@@ -75,7 +75,13 @@ def not_commandable(signals: Sequence[FlightSignals], labeller_refusals: Mapping
     return reasons
 
 
-def split_not_commandable(directory: Path, split: str, signals: Sequence[FlightSignals]) -> dict[str, str]:
+def split_not_commandable(directory: Path, split: str, signals: Sequence[FlightSignals], *, whole: bool = True
+                          ) -> dict[str, str]:
     """`not_commandable` of the split's ``signals`` (`labeller.artefact.load_signals`) of the instruction artefact
-    ``directory``, with the labeller's refusals read from it (`labeller.artefact.labeller_refusals`)."""
-    return not_commandable(signals, labeller_refusals(directory, split))
+    ``directory``, with the labeller's refusals read from it (`labeller.artefact.labeller_refusals`). ``whole`` False:
+    ``signals`` are some of the split's flights (a held scene's, `scene.Held`), the refusals of the others left out."""
+    refusals = labeller_refusals(directory, split)
+    if not whole:
+        held = {s.dataset_id for s in signals}
+        refusals = {key: why for key, why in refusals.items() if key in held}
+    return not_commandable(signals, refusals)

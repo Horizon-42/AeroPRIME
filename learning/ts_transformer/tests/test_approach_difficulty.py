@@ -22,9 +22,9 @@ from ts_transformer.data.approach_difficulty import (  # noqa: E402
     approach_difficulty,
     difficulty_block,
 )
-from ts_transformer.data.channels import target_chart_position  # noqa: E402
+from flight_series.channels import target_chart_position  # noqa: E402
 from aerodynamic_model.coordinate_frames import AirportENUFrame, ENUFrame  # noqa: E402
-from ts_transformer.data.series import FlightSeries  # noqa: E402
+from flight_series.series import FlightSeries  # noqa: E402
 
 THRESHOLD_LAT, THRESHOLD_LON, THRESHOLD_ALT = 35.8745, -78.802, 132.0
 APPROACH_COURSE_RAD = math.radians(30.0)   # math-ENU, deliberately not axis-aligned

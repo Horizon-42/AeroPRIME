@@ -22,7 +22,7 @@ factor's to read, not a bank. The fit spreads a manoeuvre shorter than its windo
 bank, turn rate and load factor read lower than a row-to-row difference reads them. The vertical rate is V sin γ. No wind is known to a track: V is the speed over the
 ground, read as the true airspeed (the two-tier model and the optimizer fly without wind; a baseline's positions are
 flown through it). The speed limits are indicated airspeeds: V is held against them as the equivalent airspeed
-V √(ρ(h) / ρ0), the ISA density of the dynamics (`aerodynamic_model.common.Atmosphere.get_ISA_density`) at the row's
+V √(ρ(h) / ρ0), the ISA density of the dynamics (`aerodynamic_model.isa.ias_from_tas_mps`) at the row's
 height MSL; the calibrated airspeed differs from it by the compressibility, under 1 % below 250 kt and 10,000 ft.
 
 THE LIMITS (`CHECKS`), each a row test; a track breaks a limit when one of its rows does:
@@ -61,8 +61,8 @@ from typing import Any, Callable, Sequence
 
 import numpy as np
 
-from aerodynamic_model.common import Atmosphere
-from aircraft.aero_params import GRAVITY_M_S2
+from aerodynamic_model.isa import ias_from_tas_mps
+from aerodynamic_model.common import GRAVITY_MPS2
 from aircraft.kinematics import load_factor_components
 from aircraft.openap_performance import VREF_OVER_VSR
 from aircraft.reference_speeds import reference_speed
@@ -137,9 +137,7 @@ def kinematics(track: Track, window_s: float = DEFAULT_WINDOW_S) -> Kinematics:
     if reference is None:
         raise SystemExit(f"{track.key}: no published approach speed for type {track.typecode}")
     stall = np.array([kt_to_ms(reference.vref_kt(float(m), edge="low")) for m in track.mass]) / VREF_OVER_VSR
-    air = Atmosphere()
-    density = np.array([air.get_ISA_density(float(h)) for h in track.alt]) / air.rho0
-    return Kinematics(speed=speed, equivalent_speed=speed * np.sqrt(density), vertical_rate=up, turn_rate=turn_rate, bank=np.arctan(across / np.cos(gamma)),
+    return Kinematics(speed=speed, equivalent_speed=ias_from_tas_mps(speed, track.alt), vertical_rate=up, turn_rate=turn_rate, bank=np.arctan(across / np.cos(gamma)),
                       load_factor=np.copysign(np.hypot(normal, across), normal), stall_speed=stall,
                       height_above_threshold=track.alt - track.threshold_m, alt=track.alt)
 
@@ -216,7 +214,7 @@ def limits(window_s: float) -> dict[str, Any]:
             "bank_limits_deg": list(BANK_LIMITS_DEG), "turn_rate_limit_deg_s": TURN_RATE_LIMIT_DEG_S,
             "stable_sink_ms": STABLE_SINK_MS, "stable_below_m": STABLE_BELOW_M,
             "load_factor_limits": list(LOAD_FACTOR_LIMITS), "vref_over_vsr": VREF_OVER_VSR,
-            "gravity_ms2": GRAVITY_M_S2}
+            "gravity_ms2": GRAVITY_MPS2}
 
 
 def parsed_methods(given: Sequence[str]) -> dict[str, Path]:

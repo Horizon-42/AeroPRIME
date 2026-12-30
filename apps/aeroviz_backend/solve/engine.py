@@ -27,20 +27,20 @@ import json
 import math
 import time
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 import numpy as np
 import torch
 
-import aeroviz_backend.paths  # noqa: F401  (puts the optimizer's directory on the path: `traffic.layer_window`)
-from optimization_run_config import DEFAULT_MAX_DURATION_S
-from traffic.layer_window import optimizer_window, runway_targets
+import aeroviz_backend.paths  # noqa: F401  (puts the repository root and the lanes on the path)
+from optimization.optimization_run_config import DEFAULT_MAX_DURATION_S
+from optimization.traffic.layer_window import optimizer_window, runway_targets
 from geokit import METRES_PER_DEG_LAT, math_enu_to_compass_deg
+from labeller.air import AirportWinds
 from traffic_windows.motion import Move, NO_MOVE, turned_about_reference
 from aerodynamic_model.coordinate_frames import ENUFrame
 from ts_transformer.campaign import multi_draw, multi_round, multi_settings, round_loop
-from ts_transformer.campaign.round_settings import open_context
+from ts_transformer.campaign.round_settings import INPUT_PATHS, CampaignPaths, open_context
 from traffic_windows.kinds import B_HEIGHT_M, B_SPEED_SCALE, B_TURN_DEG, D_SHIFT_S
 from ts_transformer.campaign.training_attitude import ATTITUDE_FIELDS, attitude_payload, observed_attitudes
 from ts_transformer.campaign.training_sets import candidate_hae_minus_msl_m
@@ -48,9 +48,10 @@ from ts_transformer.campaign.window_loop import WindowLoop
 from ts_transformer.campaign.window_result import WindowResult
 from ts_transformer.campaign.window_training_export import sentence_payload
 from ts_transformer.repo_layout import this_checkout
+from vocabulary.masks.contracts import Rule
 from vocabulary.words import RUNWAY
 from ts_transformer.campaign.flyable import flown_aligned
-from traffic_windows.multi import Anchors
+from traffic_windows.multi import SPANS_S, Anchors
 from traffic_windows.scene import MovedScene, Scene, Window
 from ts_transformer.post.traffic_attention import TrafficConfig
 from ts_transformer.prior.speaker import MOST_GO_AROUNDS
@@ -64,8 +65,6 @@ MODELS = ("base", "singleControl", "multiControl")
 DEFAULT_MODEL = {"single": "base", "multiOne": "singleControl", "multiAll": "multiControl"}
 #: The answer's ``solver`` (the optimizer's is `optimizer_job.SOLVER`; the page's `SolveSolver` mirrors both).
 SOLVER = "twoTier"
-#: The spans of a scene (stage D's spans, s).
-SPANS_S = (300.0, 600.0, 1200.0)
 #: The trained range of an edit (C2): window B's move (post-training D123) and window D's shift (D103).
 TRAINED_RANGE = {"turnDeg": B_TURN_DEG, "heightM": B_HEIGHT_M, "speedScale": B_SPEED_SCALE,
                  "entryShiftS": max(abs(s) for s in D_SHIFT_S)}
@@ -125,19 +124,19 @@ class Line:
         campaigns = {name: this_checkout(item["campaign"]) for name, item in (("single", single), ("multi", multi))}
         records = {name: json.loads((c / "campaign.json").read_text(encoding="utf-8")) for name, c in campaigns.items()}
         inputs = {name: round_loop.inputs_here(r["inputs"]) for name, r in records.items()}
-        shared = ("prior", "instructions", "executor", "windows", "procedure_root")
-        if any(inputs["single"][k] != inputs["multi"][k] for k in shared):
-            raise ValueError(f"line {self.id}: its two campaigns read other inputs ({shared})")
-        given = inputs["single"]
+        paths = CampaignPaths.of(inputs["single"])
+        if CampaignPaths.of(inputs["multi"]) != paths:
+            raise ValueError(f"line {self.id}: its two campaigns read other inputs ({INPUT_PATHS})")
         c_settings = round_loop.settings_of(records["single"])
         d_settings = multi_settings.multi_settings_of(records["multi"])
-        if c_settings.procedure_rules != d_settings.procedure_rules:
-            raise ValueError(f"line {self.id}: its two campaigns fly under other procedure rules (procedure_rules)")
-        self.instructions = Path(given["instructions"])
-        edges = Path(given["windows"]) / "conformance" / "edges.npz"
-        self.context = open_context(Path(given["prior"]), self.instructions, Path(given["executor"]), edges, device,
-                                    Path(given["procedure_root"]), formal=False,
-                                    procedure_rules=d_settings.procedure_rules, speed_mask=d_settings.speed_mask,
+        separation = {Rule.SEPARATION, Rule.SEPARATION_AS_JUDGED}
+        if set(c_settings.masks.rules) - separation != set(d_settings.masks.rules) - separation:
+            raise ValueError(f"line {self.id}: its two campaigns fly under other masks but the separation mask "
+                             f"(contracts {c_settings.mask_contract}, {d_settings.mask_contract})")
+        self.instructions = paths.instructions
+        self.context = open_context(paths, device, formal=False,
+                                    masks=d_settings.masks, variation=d_settings.executor_variation,
+                                    recorded_losses=d_settings.recorded_losses,
                                     data=False, splits=(SPLIT,))    # no check of the code here (D73, A43)
         context = self.context
         base = round_loop.traffic_model(context, c_settings.seed,
@@ -161,6 +160,8 @@ class Line:
         #: each flight's observed attitude on its signal rows (`training_attitude.observed_attitudes`), by its key in
         #: the signals (a scene key: the dataset id)
         self._observed_attitude: dict[str, dict[str, np.ndarray | None]] = {}
+        #: the speaker's wind fields made calm, for the wind switch off (`_calm_winds`)
+        self._calm: AirportWinds | None = None
 
     # ---- the scenes
     @property
@@ -223,10 +224,13 @@ class Line:
 
     # ---- the solve
     def solve(self, mode: str, anchor: str, span_s: float, model: str, edits: Mapping[str, Edit], *,
-              controlled: str | None = None, seed: int = 0) -> dict[str, Any]:
+              controlled: str | None = None, seed: int = 0, wind_on: bool) -> dict[str, Any]:
         """Fly the scene of ``anchor`` and ``span_s`` in ``mode`` with ``model`` (module docstring). ``controlled``
         names the aircraft of modes `single` and `multiOne` (the anchor when None); ``edits`` by flight key; ``seed``
-        the random numbers' seed. The answer: each aircraft's flown track and outcome, and the recorded traffic."""
+        the random numbers' seed; ``wind_on`` the page's wind switch (the user 2026-11-21): off, a line of an
+        air-referenced artefact flies in no wind — the executor and the masks given 0 m/s, and the model's wind inputs
+        (`prior.inputs.wind_components`) 0 (each field made calm, `WindField.calm`); a ground-referenced line reads no
+        wind either way. The answer: each aircraft's flown track and outcome, and the recorded traffic."""
         if mode not in MODES:
             raise SolveRefused(f"a mode is one of {MODES}, not {mode!r}")
         if model not in MODELS:
@@ -242,8 +246,11 @@ class Line:
         moves = {i: edits.get(k, NO_EDIT).move for i, k in zip(indices, keys)}
         pinned = {i: edits[k].runway for i, k in zip(indices, keys) if k in edits and edits[k].runway is not None}
         started = time.perf_counter()
-        loop = WindowLoop.started(self.models[model], self._start_loop(window, moves), [window],
-                                  self.context.loop_inputs(SPLIT), pinned_runways=pinned, **self._options(model, mode))
+        inputs = self.context.loop_inputs(SPLIT)
+        if not wind_on and inputs.winds is not None:
+            inputs = replace(inputs, winds=self._calm_winds(inputs.winds))
+        loop = WindowLoop.started(self.models[model], self._start_loop(window, moves, calm_wind=not wind_on),
+                                  [window], inputs, pinned_runways=pinned, **self._options(model, mode))
         numbers = [np.random.default_rng([seed, int(i)]) for i in loop.order]
         results = loop.run(numbers)
         compute_s = round(time.perf_counter() - started, 3)     # the model's work: the drawn tracks below are not
@@ -264,8 +271,8 @@ class Line:
                     if f.key not in commanded]
         return {"airport": geometry.code, "mode": mode, "solver": SOLVER, "model": model, "line": self.id,
                 "anchor": anchor,
-                "spanS": span_s, "seed": seed, "t0Utc": window.first_step_s, "step0Utc": window.step0_s,
-                "computeS": compute_s, "aircraft": flown, "recorded": recorded}
+                "spanS": span_s, "seed": seed, "windOn": wind_on, "t0Utc": window.first_step_s,
+                "step0Utc": window.step0_s, "computeS": compute_s, "aircraft": flown, "recorded": recorded}
 
     def optimizer_scene(self, mode: str, anchor: str, span_s: float, edits: Mapping[str, Edit], *,
                         controlled: str | None = None) -> dict[str, Any]:
@@ -379,8 +386,15 @@ class Line:
             joined.append(replace(item, record=record, shift_s=shift))
         return replace(scene, scene=MovedScene(base, replaced=replaced), joined=tuple(joined))
 
-    def _start_loop(self, window: Window, moves: Mapping[int, Move]):
-        """The window's start (`Context.start_loop` with each aircraft's own move)."""
+    def _calm_winds(self, winds: AirportWinds) -> AirportWinds:
+        """The speaker's wind fields made calm (`AirportWinds.calm`), made once."""
+        if self._calm is None:
+            self._calm = winds.calm()
+        return self._calm
+
+    def _start_loop(self, window: Window, moves: Mapping[int, Move], *, calm_wind: bool = False):
+        """The window's start (`Context.start_loop` with each aircraft's own move); ``calm_wind``: flown in no wind
+        (`Start.moved`)."""
         start, sentences = self.data["start"], self.data["sentences"]
         joins = {i: int(step) for i, step in zip(window.signal_indices, window.join_steps())}
         given = {i: int(k) for i, k in zip(window.signal_indices, window.given_rows())}
@@ -391,7 +405,8 @@ class Line:
             if taken:
                 ticks["given"] = {i: given[i] for i in flights}
             return start.moved({i: sentences[i] for i in flights}, {i: moves[i] for i in flights},
-                               most_go_arounds=MOST_GO_AROUNDS, device=self.context.device, **ticks)
+                               most_go_arounds=MOST_GO_AROUNDS, device=self.context.device, calm_wind=calm_wind,
+                               variation=self.context.variation, **ticks)
 
         return started
 

@@ -54,7 +54,10 @@ def split_counts(split: str, interval_s: int, summary: dict, words: Words) -> di
     if n != summary["sentences"] or landed != summary["outcomes"]["landed"]:
         raise SystemExit(f"{split} {interval_s} s: the arrays do not give the summary's sentences or landings")
     altitude = np.concatenate([in_force(grid[offsets[k]:offsets[k + 1]])[:, ALTITUDE] for k in range(n)])
-    tolerance = {"lateral": lateral_tolerance_m(words, altitude), "vertical": vertical_tolerance_m(words, altitude)}
+    if not words.has_no_level_off:
+        raise SystemExit("an artefact with positions: its final rows are the labeller's (`Reading.final_rows`), not stored")
+    final = altitude == words.altitude_no_level_off     # this artefact's vocabulary: its final descent says "no level-off"
+    tolerance = {"lateral": lateral_tolerance_m(words, final), "vertical": vertical_tolerance_m(words, final)}
     outside = {}
     for name, e in errors.items():
         measured = np.isfinite(e)

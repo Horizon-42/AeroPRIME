@@ -30,7 +30,9 @@ reads the recorded paths of the campaign as this checkout
 reads them (`inputs_here`). It needs a clean tree unless ``--smoke``, and writes into a new directory.
 ``--temperature`` (D287) is the speakers' temperature of every draw (1, the default: the model's own distribution; away
 from 1 draw 0 is not the round's readout and is not checked). ``--speak-workers`` reads the batches in worker processes (`Speakers.read`). The ends are the same as in one process,
-and each batch runs on the device that the stage's readout uses (`Stage.readout_devices`). Stage D's readout is read by
+and each batch runs on the device that the stage's readout uses (`Stage.readout_devices`). Stage C's is its speak
+device: ``--device`` is refused unless it is the one the campaign's rounds recorded (``round.json`` ``speak_device``;
+`ceiling.speak_device_refused`; another device can end a borderline window otherwise). Stage D's readout is read by
 its rule (D249): its workers are sized from the campaign's profiles as the campaign's are (``--profile``, and
 ``--cpu-profile`` where the rule gives the CPU batches; `multi_process.profiled_speakers`), the fit in ``config.json``.
 
@@ -68,7 +70,7 @@ from ts_transformer.campaign.multi_settings import MULTI_CAMPAIGN_SCHEMA, multi_
 from ts_transformer.campaign.round_loop import STAGE_C, round_model, settings_of
 from ts_transformer.campaign.round_readout import counted_ends
 from ts_transformer.campaign.round_settings import CAMPAIGN_SCHEMA
-from ts_transformer.repo_layout import REPO_ROOT
+from data_roots import repo_path
 
 
 def _stage_d_model(context: Any, settings: Any, campaign: Path, round_: int | None) -> Any:
@@ -79,18 +81,19 @@ def _stage_d_model(context: Any, settings: Any, campaign: Path, round_: int | No
 
 
 def _here(path: Path | None) -> Path | None:
-    return None if path is None else path if path.is_absolute() else REPO_ROOT / path
+    return None if path is None else repo_path(path)
 
 
-#: Stage C's workers: on the speak device alone (`ceiling.SPEAK_DEVICE_WORKERS`); the profiles are stage D's.
-STAGE_C_WORKERS = replace(SPEAK_DEVICE_WORKERS, refused=lambda args, settings: (
+#: Stage C's workers: on the campaign's speak device alone (`ceiling.SPEAK_DEVICE_WORKERS`); the profiles are stage D's.
+STAGE_C_WORKERS = replace(SPEAK_DEVICE_WORKERS, refused=lambda args, settings, campaign, done: (
     "--profile and --cpu-profile size stage D's workers: a campaign of stage C has none"
-    if args.profile is not None or args.cpu_profile is not None else None))
+    if args.profile is not None or args.cpu_profile is not None
+    else SPEAK_DEVICE_WORKERS.refused(args, settings, campaign, done)))
 #: Stage D's workers: its readout is read by the rule (D249), by workers sized from the campaign's profiles as the
 #: campaign's are (`multi_process.profiled_speakers`), refused as the campaign's (`multi_process.workers_refused`).
 STAGE_D_WORKERS = CeilingWorkers(
-    refused=lambda args, settings: workers_refused(args.speak_workers, settings.cpu_batches, args.profile,
-                                                   args.cpu_profile, torch.device(args.device)),
+    refused=lambda args, settings, campaign, done: workers_refused(
+        args.speak_workers, settings.cpu_batches, args.profile, args.cpu_profile, torch.device(args.device)),
     forked=lambda args: True,
     open=lambda context, settings, inputs, stage, args, device: profiled_speakers(
         context, settings, inputs, stage, args.speak_workers, device, device, _here(args.profile),

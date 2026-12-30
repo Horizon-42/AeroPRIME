@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from procedure.constraint import (
+from optimization.procedure.constraint import (
     AltitudeWindow,
     ProcedureConstraint,
     altitude_window_from_cifp,
@@ -153,57 +153,6 @@ class TestProcedureConstraintFromDetailDocument(unittest.TestCase):
         idents = [wp.ident for wp in constraint.waypoints]
         self.assertEqual(idents, ["SCHOO", "WEPAS", "RW05L"])   # MISSD (post-MAPt) dropped
         self.assertEqual(constraint.waypoints[-1].role, "MAPt")
-
-
-class TestProcedureConstraintRoundTrip(unittest.TestCase):
-    """The frontend builds the constraint and ships JSON; the optimizer side parses the
-    same shape. Round-tripping it through the wire payload must be lossless on
-    the fields the optimizer reads."""
-
-    def test_from_payload_round_trips_waypoints(self):
-        built = ProcedureConstraint.from_detail_document(R05LY_DOCUMENT)
-
-        payload = {
-            "procedureUid": built.procedure_uid,
-            "airportIcao": built.airport_icao,
-            "runwayIdent": built.runway_ident,
-            "branchId": built.branch_id,
-            "approachCourseDeg": built.approach_course_deg,
-            "glidepath": {"angleDeg": built.glidepath.angle_deg, "tchFt": built.glidepath.tch_ft},
-            "nominalSpeedKt": built.nominal_speed_kt,
-            "waypoints": [
-                {
-                    "fixId": wp.fix_id,
-                    "ident": wp.ident,
-                    "role": wp.role,
-                    "legType": wp.leg_type,
-                    "lonDeg": wp.lon_deg,
-                    "latDeg": wp.lat_deg,
-                    "altitude": wp.altitude.to_payload() if wp.altitude else None,
-                    "altitudeRefFt": wp.altitude_ref_ft,
-                    "geometryAltFt": wp.geometry_alt_ft,
-                    "speedMaxKt": wp.speed_max_kt,
-                    "distanceFromStartM": wp.distance_from_start_m,
-                }
-                for wp in built.waypoints
-            ],
-        }
-        # JSON serialisability is part of the contract.
-        parsed = ProcedureConstraint.from_payload(json.loads(json.dumps(payload)))
-
-        self.assertEqual(
-            [wp.ident for wp in parsed.waypoints],
-            [wp.ident for wp in built.waypoints],
-        )
-        self.assertEqual(
-            [wp.altitude_ref_ft for wp in parsed.waypoints],
-            [wp.altitude_ref_ft for wp in built.waypoints],
-        )
-        self.assertEqual(parsed.summary(), built.summary())
-
-    def test_from_payload_rejects_empty(self):
-        self.assertIsNone(ProcedureConstraint.from_payload(None))
-        self.assertIsNone(ProcedureConstraint.from_payload({"waypoints": []}))
 
 
 if __name__ == "__main__":

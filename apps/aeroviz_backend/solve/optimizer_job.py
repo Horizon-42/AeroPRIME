@@ -42,13 +42,12 @@ from typing import Any, Callable, Mapping, Sequence
 
 # own, not `aeroviz_backend.paths`: importing that puts the lanes first on sys.path, before this job sets its own
 REPO_ROOT = Path(__file__).resolve().parents[3]
-OPTIMIZATION = REPO_ROOT / "optimization"
 PROGRESS_FILE, STATE_FILE = "progress.json", "state.json"
 STATE_DONE, STATE_FAILED = "done", "failed"
 #: The answer's ``solver`` (`engine.SOLVER` is the two-tier model's; the page's `SolveSolver` mirrors both).
 SOLVER = "optimizer"
 #: The outcome of a flown aircraft by the evaluation's verdict on its replay's threshold crossing — the two-tier judge's
-#: outcome names (`simulation/judge/landing.py`); the optimizer flies to the threshold by construction (no go-around, no other end).
+#: outcome names (`simulation/landing_judge.py`); the optimizer flies to the threshold by construction (no go-around, no other end).
 OUTCOMES = {"pass": "landed", "fail": "landing_failed"}
 
 
@@ -58,14 +57,12 @@ def _paths() -> None:
     import import_roots
 
     import_roots.install()
-    if str(OPTIMIZATION) not in sys.path:
-        sys.path.insert(0, str(OPTIMIZATION))
 
 
 def landing(evaluation_record: dict[str, Any], contexts: dict) -> tuple[str, tuple[str, float] | None]:
     """``(outcome, (runway, crossing time s) or None)`` of a flown aircraft: the evaluation's verdict on its replay record
     (`ScenarioOptimization.evaluation`) on the runway's context from ``contexts`` (`trajectory_data_process.harvest.assessment_context.contexts_for_airport`), no
-    wind — as the two-tier answer is graded (`judge.landing.landing_verdict`). A replay that does not reach the
+    wind — as the two-tier answer is graded (`landing_judge.landing_verdict`). A replay that does not reach the
     threshold plane fails without a crossing (None, as the two-tier answer's ``landing`` null). A verdict other than pass
     or fail is refused by name."""
     from judge.context import resolve_context
@@ -150,7 +147,7 @@ def drawn_attitude(states: Sequence[Any], controls: Sequence[Mapping[str, float]
     return attitude_payload(attitude(
         np.array([[s.lat, s.lon, s.alt, s.V, s.psi, s.gamma, s.m] for s in states]),
         np.array([c["bank_rad"] for c in controls]), np.array([c["load_factor"] for c in controls]),
-        np.array(AeroRow(polar.S, polar.Cl_max, polar.Cd0, polar.k, polar.stall_threshold, polar.k_stall))))
+        np.array(AeroRow(*polar.row()))))
 
 
 def run(spec: dict[str, Any], progress: Progress) -> dict[str, Any]:
@@ -158,14 +155,14 @@ def run(spec: dict[str, Any], progress: Progress) -> dict[str, Any]:
     _paths()
     import numpy as np
 
-    from optimization_run_config import DEFAULT_MAX_DURATION_S, DEFAULT_ROLLOUT_DT_S
-    from scenario_solve import DEFAULT_PROCEDURE_ROOT
-    from traffic import rules
-    from traffic.block import block_checks, fly_block
-    from traffic.layer_window import OptimizerWindow
-    from traffic.loop import BaselineFailed, LoopSettings, fly_in_traffic
+    from optimization.optimization_run_config import DEFAULT_MAX_DURATION_S, DEFAULT_ROLLOUT_DT_S
+    from optimization.scenario_solve import DEFAULT_PROCEDURE_ROOT
+    from optimization.traffic import rules
+    from optimization.traffic.block import block_checks, fly_block
+    from optimization.traffic.layer_window import OptimizerWindow
+    from optimization.traffic.loop import BaselineFailed, LoopSettings, fly_in_traffic
     from aerodynamic_model.common import GeodeticState
-    from evaluation.cli import DEFAULT_CIFP, DEFAULT_CONFIG
+    from data_roots import CIFP_FILE, RUNWAY_THRESHOLDS_CONFIG
     from trajectory_data_process.harvest.assessment_context import contexts_for_airport
     from geokit import compass_bearing_to_math_enu_rad
     from trajectory_data_process.harvest.airports import load_airport
@@ -233,9 +230,9 @@ def run(spec: dict[str, Any], progress: Progress) -> dict[str, Any]:
     def key_of(flight: str) -> str:
         return window.scene_keys[flight]
 
-    # graded as the two-tier answer is graded (`judge.landing.landing_verdict`): the evaluation on the runway's
+    # graded as the two-tier answer is graded (`landing_judge.landing_verdict`): the evaluation on the runway's
     # context, no wind
-    contexts = contexts_for_airport(load_airport(airport, config_file=DEFAULT_CONFIG, cifp_file=DEFAULT_CIFP))
+    contexts = contexts_for_airport(load_airport(airport, config_file=RUNWAY_THRESHOLDS_CONFIG, cifp_file=CIFP_FILE))
     checks = {} if mode == "single" else block_checks(
         [(s, flown[name(s)]) for _a, s in scenarios if name(s) in flown], traffic,
         procedure_root=DEFAULT_PROCEDURE_ROOT, step_s=settings.step_s, max_duration=DEFAULT_MAX_DURATION_S)

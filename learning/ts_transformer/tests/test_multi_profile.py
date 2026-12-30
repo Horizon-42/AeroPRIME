@@ -108,8 +108,8 @@ def test_the_runner_measures_its_worker_on_the_speaking_device(tmp_path, monkeyp
                                                                                 "checkpoint_sha256": "0" * 64})
     monkeypatch.setattr(multi_profile, "git_state", lambda: {"head": "x", "dirty": False})
     monkeypatch.setattr(multi_profile, "open_closed_loop", lambda i, e: (None, {}, None))
-    monkeypatch.setattr(multi_profile, "open_context", lambda *a, data, **k: (calls.append(("context", a[4].type, data)),
-                                                                        FakeContext(a[4], base))[1])
+    monkeypatch.setattr(multi_profile, "open_context", lambda *a, data, **k: (calls.append(("context", a[1].type, data)),
+                                                                        FakeContext(a[1], base))[1])
     monkeypatch.setattr(multi_profile, "stage_d", lambda: SimpleNamespace(start=lambda c, s: None))
 
     class FakeSpeakers:

@@ -49,19 +49,19 @@ import import_roots  # noqa: E402
 import_roots.install()
 
 import evaluation.visualize as evaluation_visualize  # noqa: E402
-from evaluation.cli import DEFAULT_CIFP, DEFAULT_CONFIG, DEFAULT_METAR_ROOT  # noqa: E402
+from evaluation.cli import DEFAULT_CIFP, DEFAULT_CONFIG  # noqa: E402
 from trajectory_data_process.harvest.assessment_context import contexts_for_airport  # noqa: E402
-from data_roots import HARVEST_ROOT, PUBLISHED_AIRPORTS_ROOT  # noqa: E402
-from judge.wind import load_wind_tables  # noqa: E402
+from data_roots import HARVEST_ROOT, PUBLISHED_AIRPORTS_ROOT, WIND_FIELD_ROOT, harvested_airports  # noqa: E402
+from judge.field_wind import load_wind_fields  # noqa: E402
 from trajectory_data_process.harvest.airports import load_airport  # noqa: E402
-from trajectory_data_process.harvest.observed import (  # noqa: E402
+from observed_evaluation.observed import (  # noqa: E402
     FLYABLE_REPORT_NAME,
     REPORT_NAME,
     SUMMARY_NAME,
     evaluate_observed as evaluate_observed_reports,
     write_observed_reports,
 )
-from trajectory_data_process.harvest.publish import publish_observed_report  # noqa: E402
+from observed_evaluation.publish import publish_observed_report  # noqa: E402
 from trajectory_data_process.harvest.store import HarvestPaths  # noqa: E402
 
 HTML_NAME = "evaluation_report.html"
@@ -70,7 +70,7 @@ HTML_NAME = "evaluation_report.html"
 def discover(airports: list[str] | None) -> list[str]:
     """Every airport whose observed batch (``approach/``) has a summary.json, in the requested slice."""
     if airports is None:
-        airports = sorted(p.name for p in HARVEST_ROOT.iterdir() if p.is_dir()) if HARVEST_ROOT.is_dir() else []
+        airports = harvested_airports(HARVEST_ROOT, "arrivals")
     return [code for code in airports if (HarvestPaths(HARVEST_ROOT, code).approach / SUMMARY_NAME).is_file()]
 
 
@@ -80,8 +80,8 @@ def evaluate_observed(airport: str, *, html: bool) -> None:
     # The same authoritative data the generic CLI resolves, so both sweep paths
     # grade against identical contexts (evaluation.cli owns the defaults).
     contexts = contexts_for_airport(load_airport(airport, config_file=DEFAULT_CONFIG, cifp_file=DEFAULT_CIFP))
-    winds = load_wind_tables(DEFAULT_METAR_ROOT)
-    report, flyable = evaluate_observed_reports(paths, contexts=contexts, winds=winds)
+    wind_fields = load_wind_fields(WIND_FIELD_ROOT, [airport])
+    report, flyable = evaluate_observed_reports(paths, contexts=contexts, wind_fields=wind_fields)
     for each in (report, flyable):
         each["input"] = str(paths.approach)
     write_observed_reports(paths, report, flyable)
@@ -98,7 +98,7 @@ def evaluate_observed(airport: str, *, html: bool) -> None:
     print(f"  published     -> {published}")
     if html:
         payload = evaluation_visualize.build_payload(
-            paths.approach, contexts=contexts, winds=winds
+            paths.approach, contexts=contexts, wind_fields=wind_fields
         )
         (paths.approach / HTML_NAME).write_text(
             evaluation_visualize.render_html(

@@ -43,11 +43,11 @@ from io_utils import utc_now
 #: where the judge ends it, the flights drawn from the closed-loop files and checked against the stored outcome; a flown
 #: sentence as the one block of every stage (`experiments.training_export.flown_sentence`), its track unrounded; the
 #: vocabulary's ``angleLeadS`` and ``speedLeadS``, a tube and a speed span from their ``firstRow`` (where the word
-#: arrives); a crossing's ``evaluation`` (the evaluation's verdict on an approach crossing, `judge.landing_verdict`)
+#: arrives); a crossing's ``evaluation`` (the evaluation's verdict on an approach crossing, `landing_judge.landing_verdict`)
 #: beside its ``decision`` (the decision-altitude check, a record); the outcomes ``landed`` / ``landing_failed``.
 INDEX_SCHEMA = "aeroviz-training-index-v3"
 INDEX_FILE = "index_v5.json"
-SAMPLE_SCHEMA = "aeroviz-training-sample-v13"
+SAMPLE_SCHEMA = "aeroviz-training-sample-v14"
 SAMPLE_FILE = "sample.json"
 SET_KIND = "closed-loop-readback"
 #: The splits a set draws from: the splits a readout reads.
@@ -188,14 +188,12 @@ class TrainingFiles:
     definition the three stages share; each stage gives only its constants (stage A: `FILES`;
     `prior.training_files.FILES`; `post.training_files.FILES`). A set or its index entry is never overwritten, and the
     index is rewritten only while it is still what the run read at its start (`require_index_unchanged`). A set is
-    written as ``sample_schema``; one written before it as one of ``earlier_sample_schemas`` (the user's choice for each
-    name, given where the stage's constants are) is still read."""
+    written and read as ``sample_schema`` only."""
 
     index_schema: str
     index_file: str
     sample_schema: str
     set_kind: str
-    earlier_sample_schemas: tuple[str, ...] = ()
 
     def index_sets(self, payload: dict[str, Any], path: Path, airport: str) -> list[dict[str, Any]]:
         """The sets an airport's index lists; refused when it is another schema's or another airport's."""
@@ -206,9 +204,8 @@ class TrainingFiles:
         return payload["sets"]
 
     def listed_set(self, training: Path, airport: str, set_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Set ``set_id``'s index entry and its sample, refused unless the sample is this schema's (or an earlier one
-        still read), this kind's and this reading's, and is the set and airport it is listed as (`NotListed` when the
-        index does not list it)."""
+        """Set ``set_id``'s index entry and its sample, refused unless the sample is this schema's, this kind's and this
+        reading's, and is the set and airport it is listed as (`NotListed` when the index does not list it)."""
         path = training / self.index_file
         if not path.exists():
             raise NotListed(f"{path} does not exist")
@@ -221,11 +218,11 @@ class TrainingFiles:
         entry = listed[0]
         file = training / entry["file"]
         sample = json.loads(file.read_text(encoding="utf-8"))
-        if (sample["schema"] not in (self.sample_schema, *self.earlier_sample_schemas)
+        if (sample["schema"] != self.sample_schema
                 or (entry["kind"], entry["readingRule"]) != (self.set_kind, READING_RULE)):
             raise ValueError(f"set {set_id} at {airport} is a {entry['kind']} set of {entry['readingRule']} in a "
                              f"{sample['schema']} file, not a {self.set_kind} set of {READING_RULE} in a "
-                             f"{' or '.join((self.sample_schema, *self.earlier_sample_schemas))} file")
+                             f"{self.sample_schema} file")
         if (sample["setId"], sample["airport"], sample["readingRule"]) != (set_id, airport, READING_RULE):
             raise ValueError(f"{file} holds set {sample['setId']} at {sample['airport']}, not {set_id} at {airport}")
         return entry, sample

@@ -75,9 +75,10 @@ def recorded_flights(window: Any, last_s: float) -> list[Recorded]:
     """A window's recorded aircraft: the flights of its scene (as the scene replays them: moved in a moved or compressed
     window) but its commanded ones, in the air at a step of the window, from its row 0 to ``last_s`` (its last landing,
     in the loop or on a record), in the scene's order. (The scene holds every day of the split: a flight of another day
-    is never one.)"""
+    is never one.) Arrivals only: a departure or ``other`` aircraft has no landing."""
     commanded = {record.key for record in window.commanded_all}
-    return [flight for flight in window.scene.between(window.step0_s, last_s) if flight.key not in commanded]
+    return [flight for flight in window.scene.between(window.step0_s, last_s)
+            if flight.key not in commanded and flight.arrival]
 
 
 def recorded_landings(window: Any, last_s: float) -> list[tuple[int, float, bool]]:

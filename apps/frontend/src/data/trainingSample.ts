@@ -75,12 +75,12 @@ export const TRAINING_SPLITS = ["train", "select"] as const satisfies readonly T
 /** MIRROR of `training_export.STRATA`. */
 export const TRAINING_STRATA = ["straight-in", "vectored"] as const;
 export type TrainingStratum = (typeof TRAINING_STRATA)[number];
-/** MIRROR of `judge.landing.OUTCOMES`: how a flown flight ended. */
+/** MIRROR of `landing_judge.OUTCOMES`: how a flown flight ended. */
 export const TRAINING_OUTCOMES = [
   "landed", "landing_failed", "crossed_other_runway", "ground_contact", "timeout", "dynamics_failure",
 ] as const;
 export type TrainingOutcome = (typeof TRAINING_OUTCOMES)[number];
-/** MIRROR of `judge.landing.LANDING_GATES`: the gates of the evaluation's landing verdict, as its violations name
+/** MIRROR of `landing_judge.LANDING_GATES`: the gates of the evaluation's landing verdict, as its violations name
  *  them. */
 export const TRAINING_LANDING_GATES = ["lateral", "vertical", "speed"] as const;
 export type TrainingLandingGate = (typeof TRAINING_LANDING_GATES)[number];
@@ -139,9 +139,15 @@ export interface TrainingAngleClass {
   highDeg: number;
 }
 
+/** What the heading and speed words mean (the spec's `words_frame`): the track and the ground speed (`ground`), or the
+ *  heading and the indicated airspeed in the flight's wind (`air`). */
+export type TrainingWordsFrame = "ground" | "air";
+
 /** What the words mean, as numbers for the details page and the tolerances the charts name. */
 export interface TrainingVocabulary {
   readingRule: string;
+  /** A set written before the field has none: the spec then had no setting, and its words are `ground`. */
+  wordsFrame: TrainingWordsFrame;
   /** The row step of the 2 s grid every track and envelope is on. */
   stepS: number;
   headingStepDeg: number;
@@ -183,12 +189,20 @@ export interface TrainingCandidate {
 export type TrainingSays =
   | { column: "runway"; goAround: false; runway: string; runwayIndex: number }
   | { column: "runway"; goAround: true }
+  /** Under `ground` the compass track the word says, under `air` the compass heading. */
   | { column: "heading"; relativeDeg: number; trackDeg: number }
+  | { column: "heading"; relativeDeg: number; headingDeg: number }
   | { column: "altitude"; noLevelOff: true }
   | { column: "altitude"; noLevelOff: false; levelM: number; mslM: number }
   | { column: "angle"; angleDeg: number; climb: boolean; level: boolean }
-  /** null: speed left to the pilot. */
-  | { column: "speed"; speedMps: number | null };
+  /** null: speed left to the pilot. Under `ground` a ground speed, under `air` an indicated airspeed. */
+  | { column: "speed"; speedMps: number | null }
+  | { column: "speed"; iasMps: number | null };
+
+/** The speed a speed word says, in its frame (null: left to the pilot). */
+export function saidSpeedMps(says: Extract<TrainingSays, { column: "speed" }>): number | null {
+  return "iasMps" in says ? says.iasMps : says.speedMps;
+}
 
 /** One word of a sentence: the row it is said at, its column (`TRAINING_COLUMNS` order), its value, whether the
  *  closed-loop reading added it, and what it says. */
@@ -224,6 +238,29 @@ export interface TrainingTrack {
   groundSpeedMps: number[];
   verticalRateMps: number[];
   attitude: TrainingAttitude;
+  /** What the heading words are judged on, continuous for a chart: `trackPlotDeg` under `ground`, the heading (the ground
+   *  velocity less the wind) under `air`, on the branch of the track. */
+  wordHeadingPlotDeg: number[];
+  /** What the speed words are judged on: the ground speed under `ground`, the indicated airspeed under `air`. */
+  wordSpeedMps: number[];
+  /** The wind at each point (m/s, towards east and north) of an `air` set; null under `ground`. */
+  wind: { eastMps: number[]; northMps: number[] } | null;
+}
+
+/** The words' frame of a track (`TrainingTrack`'s last three fields): under `air` its `air` block — heading, indicated
+ *  airspeed and wind at each point — under `ground` its track and ground speed. */
+export function wordFrameOf(
+  reader: Reader, frame: TrainingWordsFrame, rows: number, trackPlotDeg: number[], groundSpeedMps: number[],
+): Pick<TrainingTrack, "wordHeadingPlotDeg" | "wordSpeedMps" | "wind"> {
+  if (frame === "ground") return { wordHeadingPlotDeg: trackPlotDeg, wordSpeedMps: groundSpeedMps, wind: null };
+  const air = reader.child("air");
+  const headingDeg = air.numbers("headingDeg", rows);
+  return {
+    // the heading within ±180° of the track at the same point: one branch for both lines on the chart
+    wordHeadingPlotDeg: headingDeg.map((value, i) => trackPlotDeg[i] + ((((value - trackPlotDeg[i]) % 360) + 540) % 360) - 180),
+    wordSpeedMps: air.numbers("iasMps", rows),
+    wind: { eastMps: air.numbers("windEastMps", rows), northMps: air.numbers("windNorthMps", rows) },
+  };
 }
 
 /** A heading word's band: its target ± the tolerance over the rows it is judged on, and each judged row's verdict. Rows
@@ -313,7 +350,7 @@ export interface TrainingDecision {
   passed: boolean;
 }
 
-/** The evaluation's verdict on an approach crossing (`judge.landing_verdict`; the user, 2026-10-12: a landing is the
+/** The evaluation's verdict on an approach crossing (`landing_judge.landing_verdict`; the user, 2026-10-12: a landing is the
  *  evaluation package's verdict): pass or fail, the gates it failed, each value with its bounds. */
 export interface TrainingLandingEvaluation {
   passed: boolean;
@@ -619,7 +656,7 @@ export function trainingBandLabel(says: TrainingSays): string {
       if (says.level) return "level";
       return says.climb ? `climb ${Math.abs(says.angleDeg).toFixed(1)}°` : `${says.angleDeg.toFixed(1)}°`;
     case "speed":
-      return says.speedMps === null ? "unspecified" : `${says.speedMps.toFixed(0)} m/s`;
+      return saidSpeedMps(says) === null ? "unspecified" : `${saidSpeedMps(says)!.toFixed(0)} m/s`;
   }
 }
 
@@ -629,14 +666,17 @@ export function trainingWordLabel(says: TrainingSays): string {
     case "runway":
       return says.goAround ? "go-around" : `runway ${says.runway}`;
     case "heading":
-      return `heading ${signedDegrees(says.relativeDeg)} from the course (track ${says.trackDeg.toFixed(0).padStart(3, "0")}°)`;
+      return "headingDeg" in says
+        ? `heading ${signedDegrees(says.relativeDeg)} from the course (heading ${says.headingDeg.toFixed(0).padStart(3, "0")}°)`
+        : `heading ${signedDegrees(says.relativeDeg)} from the course (track ${says.trackDeg.toFixed(0).padStart(3, "0")}°)`;
     case "altitude":
       return says.noLevelOff ? "no level-off" : `${says.levelM.toFixed(0)} m above the airport (${says.mslM.toFixed(0)} m MSL)`;
     case "angle":
       if (says.level) return "level flight";
       return says.climb ? `climb ${Math.abs(says.angleDeg).toFixed(1)}°` : `descent ${says.angleDeg.toFixed(1)}°`;
     case "speed":
-      return says.speedMps === null ? "speed unspecified (the pilot's own)" : `${says.speedMps.toFixed(0)} m/s ground speed`;
+      if (saidSpeedMps(says) === null) return "speed unspecified (the pilot's own)";
+      return `${saidSpeedMps(says)!.toFixed(0)} m/s ${"iasMps" in says ? "indicated airspeed" : "ground speed"}`;
   }
 }
 
@@ -761,8 +801,10 @@ export function parseVocabulary(reader: Reader): TrainingVocabulary {
   const speed = reader.child("speed");
   const rowIntervalsS = reader.numbers("rowIntervalsS");
   if (rowIntervalsS.length === 0) reader.fail("rowIntervalsS is empty: there is no closed-loop sentence to read");
+  // the spec's own rule: a ground-referenced spec writes no `words_frame`, and its block none
+  const wordsFrame = reader.raw("wordsFrame") === undefined ? "ground" : reader.oneOf("wordsFrame", ["air"] as const);
   return {
-    readingRule: TRAINING_READING_RULE, stepS: reader.number("stepS"), headingStepDeg: reader.number("headingStepDeg"),
+    readingRule: TRAINING_READING_RULE, wordsFrame, stepS: reader.number("stepS"), headingStepDeg: reader.number("headingStepDeg"),
     headingLeadS: reader.number("headingLeadS"), angleLeadS: reader.number("angleLeadS"),
     speedLeadS: reader.number("speedLeadS"),
     headingToleranceDeg: reader.number("headingToleranceDeg"),
@@ -827,7 +869,7 @@ export function parseWordProbability(reader: Reader, words: number[][]): Trainin
   });
 }
 
-function parseSays(reader: Reader, column: number, value: number, candidates: TrainingCandidate[]): TrainingSays {
+function parseSays(reader: Reader, column: number, value: number, candidates: TrainingCandidate[], frame: TrainingWordsFrame): TrainingSays {
   switch (TRAINING_COLUMNS[column]) {
     case "runway": {
       if (reader.raw("goAround") !== undefined) {
@@ -840,7 +882,9 @@ function parseSays(reader: Reader, column: number, value: number, candidates: Tr
       return { column: "runway", goAround: false, runway, runwayIndex };
     }
     case "heading":
-      return { column: "heading", relativeDeg: reader.number("relativeDeg"), trackDeg: reader.number("trackDeg") };
+      return frame === "air"
+        ? { column: "heading", relativeDeg: reader.number("relativeDeg"), headingDeg: reader.number("headingDeg") }
+        : { column: "heading", relativeDeg: reader.number("relativeDeg"), trackDeg: reader.number("trackDeg") };
     case "altitude":
       return reader.boolean("noLevelOff")
         ? { column: "altitude", noLevelOff: true }
@@ -848,19 +892,23 @@ function parseSays(reader: Reader, column: number, value: number, candidates: Tr
     case "angle":
       return { column: "angle", angleDeg: reader.number("angleDeg"), climb: reader.boolean("climb"), level: reader.boolean("level") };
     case "speed":
-      return { column: "speed", speedMps: reader.nullableNumber("speedMps") };
+      return frame === "air"
+        ? { column: "speed", iasMps: reader.nullableNumber("iasMps") }
+        : { column: "speed", speedMps: reader.nullableNumber("speedMps") };
   }
   return reader.fail(`column ${column} (value ${value}) is none of the five`);
 }
 
 /** A sentence's events, checked to be exactly the words of its grid, in (row, column) order. */
-export function parseEvents(reader: Reader, grid: number[][], candidates: TrainingCandidate[], corrections: boolean): TrainingEvent[] {
+export function parseEvents(
+  reader: Reader, grid: number[][], candidates: TrainingCandidate[], corrections: boolean, frame: TrainingWordsFrame,
+): TrainingEvent[] {
   const events = reader.children("events").map((event) => {
     const column = event.integer("column", 0, TRAINING_COLUMNS.length - 1);
     const value = event.integer("value", TRAINING_RUNWAY_GO_AROUND, Number.MAX_SAFE_INTEGER);
     const correction = event.boolean("correction");
     if (correction && !corrections) event.fail("correction is true in the open-loop sentence, which no reading adds words to");
-    const says = parseSays(event.child("says"), column, value, candidates);
+    const says = parseSays(event.child("says"), column, value, candidates, frame);
     if ((says.column === "runway" && says.goAround) !== (value === TRAINING_RUNWAY_GO_AROUND)) {
       event.fail(`value ${value} and what it says disagree about the go-around`);
     }
@@ -880,7 +928,7 @@ export function parseAttitudeOf(reader: Reader, rows: number): TrainingAttitude 
 }
 
 /** The observed track on its 2 s rows, which must be the vocabulary's grid from flight time 0. */
-function parseObserved(reader: Reader, stepS: number, haeMinusMslM: number): TrainingTrack {
+function parseObserved(reader: Reader, stepS: number, haeMinusMslM: number, frame: TrainingWordsFrame): TrainingTrack {
   const rows = reader.count("rows", 2);
   const tS = reader.numbers("timeS", rows);
   for (let row = 0; row < rows; row += 1) {
@@ -888,11 +936,14 @@ function parseObserved(reader: Reader, stepS: number, haeMinusMslM: number): Tra
   }
   const altitudeMslM = reader.numbers("altitudeMslM", rows);
   const trackDeg = reader.numbers("trackDeg", rows);
+  const trackPlotDeg = unwrapDegrees(trackDeg);
+  const groundSpeedMps = reader.numbers("groundSpeedMps", rows);
   return {
     tS, eM: reader.numbers("eM", rows), nM: reader.numbers("nM", rows), lat: reader.numbers("latDeg", rows),
     lon: reader.numbers("lonDeg", rows), altitudeMslM, altitudeHaeM: altitudeMslM.map((value) => value + haeMinusMslM),
-    trackDeg, trackPlotDeg: unwrapDegrees(trackDeg), groundSpeedMps: reader.numbers("groundSpeedMps", rows),
+    trackDeg, trackPlotDeg, groundSpeedMps,
     verticalRateMps: reader.numbers("verticalRateMps", rows), attitude: parseAttitudeOf(reader, rows),
+    ...wordFrameOf(reader, frame, rows, trackPlotDeg, groundSpeedMps),
   };
 }
 
@@ -951,11 +1002,13 @@ function parseEnvelopes(reader: Reader): TrainingEnvelopes {
   };
 }
 
-function parseOpenLoop(reader: Reader, observedRows: number, candidates: TrainingCandidate[]): TrainingOpenLoop {
+function parseOpenLoop(
+  reader: Reader, observedRows: number, candidates: TrainingCandidate[], frame: TrainingWordsFrame,
+): TrainingOpenLoop {
   const rows = reader.count("rows", 1);
   if (rows !== observedRows) reader.fail(`rows is ${rows}, but the observed track has ${observedRows}`);
   const words = parseGrid(reader, "words", rows);
-  const events = parseEvents(reader, words, candidates, false);
+  const events = parseEvents(reader, words, candidates, false, frame);
   const envelopes = parseEnvelopes(reader.child("envelopes"));
   requireWithin(reader.child("envelopes"), envelopes, observedRows, "the observed track");
   const kinds = reader.children("kinds").map((item) => ({
@@ -1042,7 +1095,7 @@ export interface TrainingFlownBlock {
  *  ``observed`` the flight's observed track (the flown track's compass track is plotted on its branch). */
 export function parseFlownBlock(
   reader: Reader, outcomes: readonly TrainingFlownEnd[], candidates: TrainingCandidate[], cycleS: number, stepS: number,
-  startIndex: number, haeMinusMslM: number, observed: TrainingTrack,
+  startIndex: number, haeMinusMslM: number, observed: TrainingTrack, frame: TrainingWordsFrame,
 ): TrainingFlownBlock {
   const outcome = reader.oneOf("outcome", outcomes);
   const endCycle = reader.count("endCycle");
@@ -1061,14 +1114,16 @@ export function parseFlownBlock(
   if (judged !== null) requireWithin(envelopes!, judged, rows, "the flown track (track)");
   const heightMslM = track.numbers("heightMslM", rows);
   const trackDeg = track.numbers("trackDeg", rows);
+  const trackPlotDeg = unwrapDegrees(trackDeg, observed.trackPlotDeg[Math.min(startIndex, observed.tS.length - 1)]);
+  const groundSpeedMps = track.numbers("groundSpeedMps", rows);
   const flown: TrainingTrack = {
     tS: Array.from({ length: rows }, (_, i) => (startIndex + i) * stepS),
     eM: track.numbers("eM", rows), nM: track.numbers("nM", rows), lat: track.numbers("latDeg", rows),
     lon: track.numbers("lonDeg", rows), altitudeMslM: heightMslM, altitudeHaeM: heightMslM.map((value) => value + haeMinusMslM),
-    trackDeg, trackPlotDeg: unwrapDegrees(trackDeg, observed.trackPlotDeg[Math.min(startIndex, observed.tS.length - 1)]),
-    groundSpeedMps: track.numbers("groundSpeedMps", rows), verticalRateMps: track.numbers("verticalRateMps", rows),
+    trackDeg, trackPlotDeg, groundSpeedMps, verticalRateMps: track.numbers("verticalRateMps", rows),
     // `attitude` is on the rows of `track`
     attitude: parseAttitudeOf(reader, rows),
+    ...wordFrameOf(track, frame, rows, trackPlotDeg, groundSpeedMps),
   };
   return { outcome, endCycle, crossing: crossing === null ? null : readCrossing(crossing, candidates.length), flown, envelopes: judged };
 }
@@ -1087,7 +1142,7 @@ function parseClosedLoop(
   const flownFromRow = reader.count("flownFromRow");
   if (flownFromRow !== startRow * every) reader.fail(`flownFromRow is ${flownFromRow}, but Δ row ${startRow} is state row ${startRow * every}`);
   const words = parseGrid(reader, "words");
-  const events = parseEvents(reader, words, candidates, true);
+  const events = parseEvents(reader, words, candidates, true, vocabulary.wordsFrame);
   const states = reader.child("states");
   // one word covers the start state only: a flight whose executor failed in its first word has flownFromRow + 1 rows
   const stateRows = states.count("rows");
@@ -1111,7 +1166,8 @@ function parseClosedLoop(
   const startIndex = firstRow + flownFromRow;
   const startS = startIndex * stepS;
   const replayReader = reader.child("replay");
-  const block = parseFlownBlock(replayReader, TRAINING_OUTCOMES, candidates, cycleS, stepS, startIndex, haeMinusMslM, observed);
+  const block = parseFlownBlock(replayReader, TRAINING_OUTCOMES, candidates, cycleS, stepS, startIndex, haeMinusMslM, observed,
+    vocabulary.wordsFrame);
   const flown = block.flown;
   // the stored states are the flown flight on the rows both have, to the states' written rounding
   for (let i = 0; i < Math.min(flown.eM.length, stateRows - flownFromRow); i += 1) {
@@ -1144,7 +1200,7 @@ export function parseFlight(
     reader.fail(`haeMinusMslM is ${haeMinusMslM}, but runway ${runway}'s is ${candidates[runwayIndex].haeMinusMslM}`);
   }
   const flightKey = reader.string("flightKey");
-  const observed = parseObserved(reader.child("observed"), vocabulary.stepS, haeMinusMslM);
+  const observed = parseObserved(reader.child("observed"), vocabulary.stepS, haeMinusMslM, vocabulary.wordsFrame);
   const closedReader = reader.child("closedLoop");
   const expected = closedIntervals.map(String);
   const found = Object.keys(reader.raw("closedLoop") as Record<string, unknown>);
@@ -1157,7 +1213,7 @@ export function parseFlight(
     datasetId: reader.string("datasetId"), flightKey, callsign: callsignOfKey(flightKey), split: reader.oneOf("split", splits),
     stratum: reader.oneOf("stratum", TRAINING_STRATA), kind: reader.string("kind"), typecode: reader.nullableString("typecode"),
     group: reader.string("group"), runway, runwayIndex, entryTimeUtc: reader.string("entryTimeUtc"), haeMinusMslM, observed,
-    openLoop: parseOpenLoop(reader.child("openLoop"), observed.tS.length, candidates), closedLoop,
+    openLoop: parseOpenLoop(reader.child("openLoop"), observed.tS.length, candidates, vocabulary.wordsFrame), closedLoop,
   };
 }
 

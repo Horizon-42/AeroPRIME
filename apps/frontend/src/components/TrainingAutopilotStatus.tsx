@@ -2,9 +2,10 @@
  * TrainingAutopilotStatus.tsx
  * ---------------------------
  * The live executor's answer for the picked word (`trainingAutopilot`, `data/trainingAutopilot.ts`), in the sentence bar:
- * one short line, sharing the header's row with its buttons — how the segment ended (a segment end, or the judge's outcome
- * when the word was flown on to the flight's end), "N s flown · computed M ms"; the word only once the selection has moved
- * off it (else it is the selected band); the word and the full reading are its tooltip.
+ * one short line (a refusal with its reason, `autopilotFailureText`), sharing the header's row with its buttons — how the
+ * segment ended (a segment end, or the judge's outcome when the word was flown on to the flight's end), "N s flown ·
+ * computed M ms", and where it left the drawn flown path (in the segment's colour; always with the wind off); the word
+ * only once the selection has moved off it (else it is the selected band); the word and the full reading are its tooltip.
  *
  * Every number is the backend's. The word named is the one flown (`autopilotWord`), whichever the views have selected
  * since.
@@ -19,7 +20,9 @@ import { useEffect, useState } from "react";
 import { TRAINING_OUTSIDE_COLOR } from "../utils/trainingWordColors";
 import { autopilotColour, autopilotWord, type TrainingAutopilotView } from "../data/trainingAutopilot";
 import type { TrainingSelection } from "../data/trainingSample";
-import { autopilotStatusText, formatElapsed, segmentEndText } from "../data/trainingText";
+import {
+  autopilotFailureDetail, autopilotFailureText, autopilotPathText, autopilotStatusText, autopilotStoredText, formatElapsed, segmentEndText,
+} from "../data/trainingText";
 
 /** How long a request flies before the line says that the backend is opening the set. */
 export const OPENING_NOTE_AFTER_MS = 2000;
@@ -55,21 +58,27 @@ export function TrainingAutopilotStatus({ view, selection, named }: {
   }
   if (view.status === "failed") {
     return (
-      <span className="training-sentence-autopilot" role="alert" title={`${word} not flown — ${view.problem}`}
+      <span className="training-sentence-autopilot" role="alert" title={`${word} not flown — ${autopilotFailureDetail(view.failure)}`}
         style={{ color: TRAINING_OUTSIDE_COLOR }}>
-        {head} · not flown
+        {head} · not flown: {autopilotFailureText(view.failure)}
       </span>
     );
   }
   const { segment } = view;
   const flown = formatElapsed(segment.track.tS[segment.track.tS.length - 1] - segment.track.tS[0]);
   const computed = formatElapsed(segment.timing.computeS);
+  const pathTold = segment.path.kind !== "on" || !segment.wind.comparedWithExport;
   return (
     <span className="training-sentence-autopilot"
       title={`${word}${segment.segment.correction ? " (a correction)" : ""}: the flight ${segmentEndText(segment)}; ${flown} flown, ` +
-        `computed ${computed}; ${segment.stored.horizontalM.toFixed(3)} m horizontally and ${segment.stored.verticalM.toFixed(3)} m ` +
-        "vertically from the exported flown states"}>
-      {head} · <strong style={{ color: autopilotColour(segment) }}>{autopilotStatusText(view)}</strong> · {flown} flown · computed {computed}
+        `computed ${computed}; ${autopilotStoredText(segment)}`}>
+      {head} · <strong>{autopilotStatusText(view)}</strong> · {flown} flown · computed {computed}
+      {pathTold ? (
+        <>
+          {segment.wind.comparedWithExport ? " · " : " · wind off: "}
+          <strong style={{ color: autopilotColour(segment) }}>{autopilotPathText(segment)}</strong>
+        </>
+      ) : null}
     </span>
   );
 }

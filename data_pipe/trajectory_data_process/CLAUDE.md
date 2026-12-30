@@ -47,6 +47,11 @@ finish its write — confirm the process is gone (`kill -0`) before rebuilding d
 - An arrival segment must not BEGIN on the ground: `arrival_segment` returns `"takeoff"`,
   rostered as `takeoff_in_segment` (75 flights, 64 at KSJC). The test is ALTITUDE ONLY and applies
   to the segment the ring cut produced, not the raw track (TD6).
+- **The recorded kinds** (design `docs/data_pipe/traffic_windows/recorded_traffic_kinds.md`): `harvest.recorded_kinds`
+  rosters `departures/` (a `not_landing` track assigned `departed`, from its lift-off ESTIMATED by `harvest.liftoff` →
+  ring exit: the stored track starts at the ground flag's turn, mid-roll; S10) and `other/` (every other
+  track off the arrival roster, each run inside the ring) under a root of the caller's, never the harvest root;
+  manifest-only, SHA-256 per source (TD31).
 - A landing ends at a sustained ON-GROUND run and a spatial crop keeps only the final contiguous
   run; `_complete()` requires BOTH dep and arr airports (TD7).
 

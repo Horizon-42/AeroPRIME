@@ -7,8 +7,8 @@ rows up to it as the first history, rolled 8 rows a step (`baselines/rollout.py`
 for its time limit (`autopilot.replay.time_limit_s`: its observed time left × the executor spec's timeout factor; a
 track says no go-around, so no go-around time is added), to the last 2 s row within it. The rolled track is judged by
 the executor's events with the evaluation package's landing verdict, the speed read as a ground speed plus the METAR
-headwind at the crossing's UTC (`campaign/baseline_judge.py`). Its separation from the recorded traffic is judged
-at each Δ step as stage C judges a commanded aircraft (`baseline_judge.separation_loss`; every model, so that MAIFormer's
+headwind at the crossing's UTC (`data_pipe/track_judge.py`). Its separation from the recorded traffic is judged
+at each Δ step as stage C judges a commanded aircraft (`track_judge.separation_loss`; every model, so that MAIFormer's
 reading of the traffic has the single-aircraft models beside it). The baseline is deterministic: one track a flight,
 where the readout has its samples.
 
@@ -19,7 +19,7 @@ checkpoint's own (the sha256 of its ``signals.json``), or a test artefact of it 
 (`labeller.test_reads`), never a smoke.
 
 Writes into ``--out`` (new): ``config.json``; ``rows.jsonl`` (a row a flight: outcome, end row, crossing, side,
-airport, stratum, ADE / FDE, the first loss of separation); ``summary.json`` (`baseline_judge.tally`: by the prior's
+airport, stratum, ADE / FDE, the first loss of separation); ``summary.json`` (`baseline_records.tally`: by the prior's
 selection's sides, airport and stratum); ``records/`` (the record set, `executor_records.write_batch`) and its evaluation report
 ``records/evaluation_report.json`` (``./py -m evaluation --computed-speed-is-ground-speed``: the records' wind is read
 at their source's landing time, the observed flight's; the landing share quoted is the judge's, at the crossing's UTC;
@@ -39,18 +39,17 @@ from pathlib import Path
 
 import numpy as np
 
-from evaluation.cli import DEFAULT_METAR_ROOT
+from data_roots import METAR_ROOT, repo_path
 from judge.wind import load_wind_tables
 from ts_transformer.autopilot import replay
 from labeller.flights import rebuild_series
-from judge.landing import CrossingWind
+from landing_judge import LANDED, CrossingWind
 from ts_transformer.autopilot.start import Start, start_row
 from ts_transformer.baselines.rollout import Subject, Traffic, roll
 from ts_transformer.baselines.tracks import load_tracks, runway_table, same_data
 from ts_transformer.baselines.training import load_checkpoint, resolve_device
-from ts_transformer.campaign.baseline_judge import (
-    HORIZON_MODE, PREDICTION_OUTPUT, READOUT_SCHEMA, build_record, judge_track, separation_loss, tally,
-)
+from ts_transformer.campaign.baseline_records import HORIZON_MODE, PREDICTION_OUTPUT, READOUT_SCHEMA, build_record, tally
+from track_judge import judge_track, separation_loss
 from ts_transformer.campaign.executor_records import write_batch
 from ts_transformer.campaign.free_generation import read_sentences
 from ts_transformer.campaign.wind_regrade import row0_utc_s
@@ -74,7 +73,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--like", type=Path, required=True, help="a prior_free_generation directory")
     parser.add_argument("--out", type=Path, required=True, help="a new directory")
-    parser.add_argument("--metar-root", type=Path, default=DEFAULT_METAR_ROOT, help="<ICAO>/*.csv ASOS wind archives")
+    parser.add_argument("--metar-root", type=Path, default=METAR_ROOT, help="<ICAO>/*.csv ASOS wind archives")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--smoke", action="store_true", help="SMOKE: allowed from a tree with changes; recorded")
     return parser.parse_args(argv)
@@ -82,7 +81,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    like, out = (p if p.is_absolute() else REPO_ROOT / p for p in (args.like, args.out))
+    like, out = (repo_path(p) for p in (args.like, args.out))
     if out.exists():
         raise SystemExit(f"{out} exists; a rollout readout is written once, into a new directory")
     git = git_state()
@@ -170,7 +169,7 @@ def run(checkpoint: Path, instructions: Path, executor: Path, split: str, interv
                              CrossingWind(tables[flight.airport], start_utc))
         lost = separation_loss(track, judged.end_row, flight.dataset_id, sentence.withheld.runway_index, start_utc,
                                scenes[flight.airport], separations[flight.airport], finals[flight.airport], every,
-                               spec.step_s)
+                               spec.step_s, landed=judged.outcome == LANDED)
         recorded = not (judged.outcome == "dynamics_failure" and judged.end_row <= 1)
         error = {"ade_m": None, "fde_m": None}
         if recorded:

@@ -28,7 +28,7 @@ RULES = ("all", "landed")
 #: Why a rule leaves a sentence out, in the order it is asked: a faulty observed track, then the outcome.
 FAULT, OUTCOME = "fault", "outcome"
 REASONS = (FAULT, OUTCOME)
-#: The landing judge's name of a landing. MIRROR of the first of `judge.landing.OUTCOMES`, which
+#: The landing judge's name of a landing. MIRROR of the first of `landing_judge.OUTCOMES`, which
 #: `prior/` cannot import (it reads no `autopilot/`); `tests/test_prior_inputs.py` pins it there.
 LANDING = "landed"
 

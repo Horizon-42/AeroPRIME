@@ -5,7 +5,8 @@ aircraft.
 From each aircraft's kinematic states on the data's 2 s rows (`labeller.artefact.STATE_COLUMNS`: the state at the
 row and the 2 s row before it) and the speaker's instructions in force (`inputs.Heard`), `LoopRows` gives the inputs
 of the row (`batch.RowTensors`, through the prior's one input function, `inputs.state_inputs`; no landings) and the
-position the procedure masks read (`speaker.Position`, the height above the airport elevation E). An instruction
+position the procedure masks and the reach of a step read (`speaker.Position`, the height above the airport elevation E,
+the path angle). An instruction
 sequence of the artefact gives the same rows through `inputs.sentence_rows` (the tests compare them bit for bit).
 
 **Join ticks.** The aircraft of a loop may join it at their own ticks (a tick is one Δ step of the closed loop on the
@@ -30,28 +31,44 @@ import torch
 from vocabulary.airport import AirportGeometry
 from labeller.artefact import STATE_COLUMNS
 from ts_transformer.prior.batch import RowTensors, row_tensors
-from ts_transformer.prior.inputs import Heard, state_inputs
+from ts_transformer.prior.inputs import Heard, reads_wind, row_winds, state_inputs
+from wind.field import WindField
 from ts_transformer.prior.speaker import Position
 
 #: The columns of a state row that the inputs read: the position and the MSL height.
 POSITION = [STATE_COLUMNS.index(name) for name in ("e_m", "n_m", "height_m")]
 #: The column of a state row that the procedure masks' rule 4 reads besides the position: the ground speed.
 GROUND_SPEED = STATE_COLUMNS.index("ground_speed_mps")
+TRACK = STATE_COLUMNS.index("track_deg")
+#: The vertical rate: with the ground speed, the path angle the reach of a step reads (`speaker.Reach`).
+VERTICAL_RATE = STATE_COLUMNS.index("vertical_rate_mps")
 
 
 class LoopRows:
     """The inputs of each Δ row of a batch of aircraft in a loop (module docstring). For each aircraft: its airport's
     geometry; ``start`` the first predicted step's Δ row of each aircraft's own rows, one for the batch; ``join_ticks``
     each aircraft's join tick (module docstring), every aircraft's 0 when not given; ``given`` each aircraft's given
-    rows K (module docstring), every aircraft's 0 when not given. A row's state inputs are computed for the aircraft of
+    rows K (module docstring), every aircraft's 0 when not given; ``winds`` and ``row0_utc_s``, given exactly when the
+    variant reads the wind (`inputs.reads_wind`): each aircraft's airport's wind field and the UTC epoch of its own row 0
+    (a row reads the wind of its own recorded time, `inputs.row_winds`; a row before the aircraft joins, not present,
+    reads its row 0's). A row's state inputs are computed for the aircraft of
     each airport at once (`state_inputs` on several rows, one each); each row's numbers are those of the row alone
     (elementwise numpy, the same bits for one row as for many: the tests compare them)."""
 
     def __init__(self, geometries: Sequence[AirportGeometry], start: int, *, variant: str, interval_s: float,
                  step_s: float, device: torch.device, join_ticks: np.ndarray | None = None,
-                 given: np.ndarray | None = None) -> None:
+                 given: np.ndarray | None = None, winds: Sequence[WindField] | None = None,
+                 row0_utc_s: np.ndarray | None = None) -> None:
         self.geometries = list(geometries)
         count = len(self.geometries)
+        if reads_wind(variant) != (winds is not None) or (winds is None) != (row0_utc_s is None):
+            raise ValueError(f"variant {variant!r}: the winds and the row-0 times are given exactly when it reads the "
+                             f"wind")
+        if winds is not None and (len(winds) != count or np.shape(row0_utc_s) != (count,)
+                                  or any(w.airport != g.code for w, g in zip(winds, self.geometries))):
+            raise ValueError(f"one wind field of its airport and one row-0 time for each of the {count} aircraft")
+        self.winds = None if winds is None else list(winds)
+        self.row0_utc_s = None if row0_utc_s is None else np.asarray(row0_utc_s, dtype=np.float64)
         if not isinstance(start, (int, np.integer)) or isinstance(start, bool):
             raise ValueError(f"the first predicted step is one Δ row for the batch, got {start!r}")
         self.start = int(start)
@@ -65,10 +82,11 @@ class LoopRows:
         self.given = rows.astype(np.int64)
         self.variant, self.interval_s, self.step_s, self.device = variant, interval_s, step_s, device
         self.elevations = np.array([g.elevation_m for g in self.geometries])
-        # the aircraft of each airport, in their order: their state inputs computed at once
-        airports: dict[int, list[int]] = {}
+        # the aircraft of each airport (one geometry and one wind field), in their order: their state inputs and their
+        # winds computed at once
+        airports: dict[tuple[int, int], list[int]] = {}
         for b, geometry in enumerate(self.geometries):
-            airports.setdefault(id(geometry), []).append(b)
+            airports.setdefault((id(geometry), id(self.winds[b]) if self.winds is not None else 0), []).append(b)
         self._airports = [np.array(group) for group in airports.values()]
 
     def __call__(self, t: int, at: np.ndarray, before: np.ndarray, known: np.ndarray | bool,
@@ -82,18 +100,25 @@ class LoopRows:
         own_row = t - self.join_ticks                       # each aircraft's own Δ row
         own, candidates = [None] * count, [None] * count
         for group in self._airports:
+            wind = None
+            if self.winds is not None:
+                wind = row_winds(self.winds[group[0]], self.row0_utc_s[group],
+                                 np.maximum(own_row[group], 0) * self.interval_s, at[group, POSITION[2]])
             o, c = state_inputs(at[group][:, POSITION], before[group][:, POSITION], known[group],
-                                self.geometries[group[0]], self.variant, self.step_s)
+                                self.geometries[group[0]], self.variant, self.step_s, wind)
             for k, b in enumerate(group):
                 own[b], candidates[b] = o[k], c[k]
         words = [h.inputs(float(r * self.interval_s)) for h, r in zip(heard, own_row)]
         tensors = row_tensors(own_row * self.interval_s, np.stack(own), candidates,
                               np.array([w[0] for w in words]), np.array([w[1] for w in words]),
                               np.stack([w[2] for w in words]), np.stack([w[3] for w in words]),
-                              np.stack([w[4] for w in words]), own_row == self.start,
+                              np.stack([w[4] for w in words]), np.stack([w[5] for w in words]), own_row == self.start,
                               own_row >= self.start + self.given, self.device, present=own_row >= 0)
+        # the path angle, descending positive, as the closed-loop reading computes it (`autopilot.closed_loop`)
+        path_angle = -np.degrees(np.arctan2(at[:, VERTICAL_RATE], at[:, GROUND_SPEED]))
         return tensors, Position(at[:, POSITION[0]], at[:, POSITION[1]], at[:, POSITION[2]] - self.elevations,
-                                 at[:, GROUND_SPEED])
+                                 at[:, GROUND_SPEED], np.ascontiguousarray(path_angle, dtype=np.float64),
+                                 track_deg=np.ascontiguousarray(at[:, TRACK], dtype=np.float64))
 
     def select(self, indices: Sequence[int], device: torch.device | None = None) -> LoopRows:
         """The rows of the aircraft ``indices`` (repeats permitted), in that order, with their join ticks and given
@@ -101,7 +126,9 @@ class LoopRows:
         indices = list(indices)
         return LoopRows([self.geometries[i] for i in indices], self.start, variant=self.variant,
                         interval_s=self.interval_s, step_s=self.step_s, device=self.device if device is None else device,
-                        join_ticks=self.join_ticks[indices], given=self.given[indices])
+                        join_ticks=self.join_ticks[indices], given=self.given[indices],
+                        winds=None if self.winds is None else [self.winds[i] for i in indices],
+                        row0_utc_s=None if self.row0_utc_s is None else self.row0_utc_s[indices])
 
     @staticmethod
     def together(parts: Sequence[tuple[LoopRows, Sequence[int], int]], device: torch.device) -> LoopRows:
@@ -111,6 +138,10 @@ class LoopRows:
         index = [list(aircraft) for _, aircraft, _ in parts]
         first = parts[0][0]
         ticks = np.concatenate([rows.join_ticks[i] + shift for (rows, _, shift), i in zip(parts, index)])
+        winds = None if first.winds is None else [rows.winds[b] for (rows, _, _), i in zip(parts, index) for b in i]
+        row0 = None if first.row0_utc_s is None else np.concatenate([rows.row0_utc_s[i]
+                                                                     for (rows, _, _), i in zip(parts, index)])
         return LoopRows([rows.geometries[b] for (rows, _, _), i in zip(parts, index) for b in i], first.start,
                         variant=first.variant, interval_s=first.interval_s, step_s=first.step_s, device=device,
-                        join_ticks=ticks, given=np.concatenate([rows.given[i] for (rows, _, _), i in zip(parts, index)]))
+                        join_ticks=ticks, given=np.concatenate([rows.given[i] for (rows, _, _), i in zip(parts, index)]),
+                        winds=winds, row0_utc_s=row0)

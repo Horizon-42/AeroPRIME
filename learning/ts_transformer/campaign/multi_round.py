@@ -19,10 +19,12 @@ import torch
 from ts_transformer.campaign.grpo_round import Rules, sampled_round
 from ts_transformer.campaign.multi_draw import draw_windows, loop_options, span_batches, span_kinds
 from ts_transformer.campaign.multi_readout import read_batch, selection_readout, selection_windows
+from traffic_windows.multi import SPANS_S
 from traffic_windows.record import window_record
 from ts_transformer.campaign.point_values import Values
 from ts_transformer.campaign.multi_settings import (
-    D_KEPT, MULTI_CAMPAIGN_SCHEMA, MULTI_CHECKPOINT_SCHEMA, MultiSettings, multi_settings_of, require_not_retired,
+    D_KEPT, MULTI_CAMPAIGN_SCHEMA, MULTI_CHECKPOINT_SCHEMA, PER_AIRCRAFT, PER_WINDOW, WINDOW_SAMPLES, MultiSettings,
+    multi_settings_of, require_not_retired,
     reversals_read, span_counts,
 )
 from traffic_windows.kind_names import COMPRESSED_C_MIN, FURTHER_C_MIN
@@ -30,43 +32,52 @@ from ts_transformer.campaign.round_loop import (
     Stage, held_identity, pass_memory_of, round_done, round_start, settings_of, source_campaign,
     speak_round, start_checkpoint, start_model, start_of, traffic_model,
 )
-from ts_transformer.campaign.round_pass import group_scale, piece_packing, train_pass
-from ts_transformer.campaign.arguments import add_shared_arguments, window_counts
-from ts_transformer.campaign.round_settings import Context, GRPO
+from ts_transformer.campaign.round_pass import piece_packing, train_pass
+from ts_transformer.campaign.arguments import (
+    add_failed_extra_draws, add_shared_arguments, add_tied_arguments, forced_of, recorded_traffic_of, variation_of,
+    window_counts,
+)
+from ts_transformer.campaign.round_settings import ROWS, START_RECORDED, Context, GRPO
 from traffic_windows.kinds import A_OPPOSITE_DEG
-from ts_transformer.campaign.round_speak import save_batch_file
+from ts_transformer.campaign.round_speak import (
+    forced_flights, forced_record, outcome_push, save_batch_file, save_rollouts, shortfall_record, written_groups,
+)
 from io_utils import file_sha256
 from ts_transformer.campaign.multi_replay import with_replayed
 from ts_transformer.multi import credit
 from ts_transformer.multi.joint import JointConfig, add_joint_attention
-from ts_transformer.multi.spacing import WASTE_REFERENCES
 from traffic_windows.scene import Window
+from ts_transformer.post.branches import TERM_VALUES, tied_record
 from ts_transformer.post.traffic_attention import TrafficConfig, parameter_groups
 from ts_transformer.prior.cache import MERGED
 from ts_transformer.prior.model import Prior
-from vocabulary.masks.procedure import PROCEDURE_MASKS, opens_under_today
+from ts_transformer.prior.train import decay_groups
+from vocabulary.masks.contracts import contract_given, held_by_checkpoint
 from vocabulary.masks.separation import TIERS
-from vocabulary.masks.speed import LEAST_GAP, IFR_SEPARATION
-from ts_transformer.repo_layout import REPO_ROOT, repo_relative, this_checkout
+from ts_transformer.repo_layout import repo_relative, this_checkout
+from data_roots import repo_path
 
 
 # ---- the speaking
 def speak_batch(model: Prior, context: Context, windows: Sequence[Window], places: Sequence[int],
                 settings: MultiSettings, round_: int, directory: Path, k: int) -> dict[str, Any]:
     """Batch ``k`` of a round (the windows at ``places``): its ``continuations`` runs under stage D's rules and loop
-    (module docstring; `grpo_round.sampled_round`, standard GRPO), its groups written to ``groups_<k>.pt`` (the
-    informative ones, and with `reversals_read` and a reversal, waste, late or shortfall weight the groups of equal
-    rewards whose reversals, spacing wastes, times to a loss of separation or margin shortfalls differ),
+    (module docstring; `grpo_round.sampled_round`, standard GRPO), its rollouts to ``rollouts_<k>.pt``
+    (`round_speak.save_rollouts`), its groups written to ``groups_<k>.pt`` (the
+    informative ones, and with `reversals_read` and a reversal, waste or shortfall weight the groups of equal
+    rewards whose reversals, spacing wastes or margin shortfalls differ; with the shortfall credit `ROWS`, every group
+    with an advantage on some row: `round_speak.written_groups`, stage C's rule),
     and its record (`round_loop.speak_round`'s sums, of every commanded aircraft, run 0's ends; besides, the outcomes
     over all runs, the windows with a failed aircraft (``unlanded``, D302) and the counts of the conflict credit, the
-    reversals, the spacing wastes, the times to a loss of separation, the margin shortfalls (D301, with a
-    ``shortfall_margin``), the points' values and the draws added to failed windows (D290) where the campaign has
-    them)."""
+    reversals, the spacing wastes, the margin shortfalls (D301, with a ``shortfall_margin``), the points' values and
+    the draws added to failed windows (D290) where the campaign has them; and every tied term's record by kind of
+    group, `post.branches.tied_record`: the shortfall's counted only with a ``shortfall_margin``)."""
     batch = [windows[p] for p in places]
     common = dict(split="train",
                   rules=Rules(**credit.rules(settings.seed, round_)),
                   loop_options={**loop_options(context), "attention": settings.front_attention,
-                                "shortfall_margin": settings.shortfall_margin},
+                                "shortfall_margin": settings.shortfall_margin,
+                                "forced_go_around": (forced := forced_flights(settings, round_, batch))},
                   whole_windows=True)
     data = (model, context.start_loop("train", batch), batch, places, context.loop_inputs("train"))
     values = (Values(tuple(settings.value_depths_s), settings.value_continuations,
@@ -78,20 +89,15 @@ def speak_batch(model: Prior, context: Context, windows: Sequence[Window], place
                           waste_margin=settings.waste_margin, waste_reference=settings.waste_reference,
                           waste_cap=settings.waste_cap,
                           temperature=settings.speak_temperature,
-                          failed_extra_draws=settings.failed_extra_draws, **common)
+                          failed_extra_draws=settings.failed_extra_draws, shortfall_scale=settings.shortfall_scale,
+                          **common)
     informative = [g for g in found.groups if g.informative]
     tied = ({id(g): a for g in found.groups if (a := g.reversal_advantages(1.0)) is not None}
             if reversals_read(settings) else {})                  # each tied group's reversals less its mean, negated
     wasted = ({id(g): a for g in found.groups if (a := g.waste_advantages(1.0)) is not None}
               if reversals_read(settings) else {})                # each tied group's wastes less its mean, negated
-    late = ({id(g): a for g in found.groups if (a := g.late_advantages(1.0)) is not None}
-            if reversals_read(settings) else {})                  # each failed group's times to its loss less its mean
-    short = ({id(g): a for g in found.groups if (a := g.shortfall_advantages(1.0)) is not None}
-             if reversals_read(settings) else {})                 # each tied group's shortfalls less its mean, negated
-    units = [g for g in found.groups if g.informative or settings.reversal_weight and id(g) in tied
-             or settings.waste_weight and id(g) in wasted or settings.late_weight and id(g) in late
-             or settings.shortfall_weight and id(g) in short]
-    save_batch_file(units, directory / f"groups_{k}.pt")
+    save_batch_file(written_groups(found.groups, settings, settings.reversal_weight), directory / f"groups_{k}.pt")
+    save_rollouts(found.runs, directory, k)
     anchors = {w.signal_index for w in batch}              # a window's count is in each of its aircraft's ends
     searched: dict[str, Any] = {"draw_outcomes": found.draw_outcomes}
     if reversals_read(settings):
@@ -99,26 +105,19 @@ def speak_batch(model: Prior, context: Context, windows: Sequence[Window], place
                      "reversal_deviation": float(sum(np.abs(a).sum() for a in tied.values())),
                      "waste_groups": len(wasted), "waste_sentences": sum(len(a) for a in wasted.values()),
                      "waste_deviation": float(sum(np.abs(a).sum() for a in wasted.values())),
-                     "late_groups": len(late), "late_sentences": sum(len(a) for a in late.values()),
-                     "late_deviation": float(sum(np.abs(a).sum() for a in late.values())),
-                     "outcome_push": float(sum(np.abs(g.advantages()).sum()
-                                               * group_scale(g)
-                                               for g in informative))}
-        if settings.shortfall_margin:
-            searched |= {"shortfall_groups": len(short), "shortfall_sentences": sum(len(a) for a in short.values()),
-                         "shortfall_deviation": float(sum(np.abs(a).sum() for a in short.values()))}
-    searched |= {"partnered_groups": found.partnered_groups}
-    if settings.speed_mask == LEAST_GAP:          # D307: the rows where the mask acted, and those with a held leader
-        searched |= {"speed_mask_rows": sum(r.speed_mask_rows for r in found.first),
-                     "speed_mask_held_rows": sum(r.speed_mask_held_rows for r in found.first)}
-    if settings.speed_mask == IFR_SEPARATION:  # the rows where the mask acted, by tier, and its
+                     "outcome_push": outcome_push(informative, settings.group_weight),
+                     **shortfall_record(found.groups, settings)}
+    searched |= {"partnered_groups": found.partnered_groups,
+                 "tied_terms": tied_record(found.groups, tuple(TERM_VALUES))}
+    if settings.masks.separation is not None:  # the rows where the separation mask acted, by tier, and its
         searched |= {"speed_mask_rows": sum(r.speed_mask_rows for r in found.first),   # fallbacks; the
                      "separation_tier_rows": [sum(r.separation_tier_rows[i] for r in found.first)   # go-arounds
                                               for i in range(len(TIERS))],         # forced, and those not permitted
                      "final_go_around_rows": [sum(r.final_go_around_rows[i] for r in found.first) for i in range(2)]}
+    if settings.forced_go_around is not None:
+        searched |= {"forced_go_around": forced_record(forced, found.first)}
     if settings.failed_extra_draws:
-        searched |= {"extra_windows": found.extra_windows, "failed_aircraft": found.failed_aircraft,
-                     "rescued_aircraft": found.rescued_aircraft, "extra_outcomes": found.extra_outcomes}
+        searched |= found.extra_record()
     if settings.value_depths_s:
         searched |= {"value_windows": found.value_windows, "value_points": found.value_points,
                      "value_copies": found.value_copies, "value_differed": found.value_differed,
@@ -133,8 +132,8 @@ def speak_batch(model: Prior, context: Context, windows: Sequence[Window], place
 
 def round_model(context: Context, settings: MultiSettings, out: Path, round_: int) -> Prior:
     """The model of stage D's campaign ``out`` after round ``round_`` (its checkpoint), in eval mode, refused by name
-    unless its identity is this campaign's: stage D's format, the start's identity on this base, procedure masks that
-    open under today's (`opens_under_today`), the seed, the spans and their counts, the kinds, c_min, the joint module,
+    unless its identity is this campaign's: stage D's format, the start's identity on this base, its mask contract
+    (`contracts.held_by_checkpoint`), the seed, the spans and their counts, the kinds, c_min, the joint module,
     the windows' rule and that round."""
     model, _ = stage_d().start_model(context, settings)
     state = torch.load(out / f"round_{round_}" / "checkpoint.pt", weights_only=False, map_location=context.device)
@@ -144,7 +143,7 @@ def round_model(context: Context, settings: MultiSettings, out: Path, round_: in
                 "c_min": settings.c_min, **joint_identity(settings), **windows_identity(settings)}
     start = start_identity(context, settings)
     if ({k: held[k] for k in expected if k in held} != expected or held["start"] != start   # a key missing differs
-            or not opens_under_today(held["procedure_masks"])
+            or not held_by_checkpoint(held, settings.masks)
             or start_base(held["start"]) != context.base_identity or held["rounds"] != round_ + 1):
         raise ValueError(f"{out}/round_{round_}: a checkpoint of another start, base, masks, settings or "
                          f"round than this campaign's")
@@ -216,9 +215,11 @@ def pass_options(context: Context, settings: MultiSettings) -> dict[str, Any]:
     return dict(clip_norm=settings.clip_norm, epochs=settings.epochs, data_term=False,
                 dual_clip=settings.dual_clip,
                 reversal_weight=settings.reversal_weight, waste_weight=settings.waste_weight,
-                late_weight=settings.late_weight, shortfall_weight=settings.shortfall_weight,
+                shortfall_weight=settings.shortfall_weight, shortfall_rows=settings.shortfall_credit == ROWS,
                 windows_per_piece=settings.windows_per_piece, packing=packing_of(context, settings),
-                carry_groups=settings.carry_groups, kl_weight=settings.kl_weight)
+                carry_groups=settings.carry_groups, kl_weight=settings.kl_weight,
+                whole_windows=settings.window_samples == PER_WINDOW,
+                start_recorded=settings.start_scores == START_RECORDED)
 
 
 def packing_of(context: Context, settings: MultiSettings) -> tuple[Any, int] | None:
@@ -261,8 +262,8 @@ def stage_d() -> Stage:
         return model.to(context.device).eval()
 
     def optimizer_of(model: Prior, settings: MultiSettings) -> torch.optim.Optimizer:
-        return torch.optim.AdamW(parameter_groups(model, settings.prior_lr, settings.traffic_lr),
-                                 weight_decay=settings.weight_decay)
+        return torch.optim.AdamW(decay_groups(model, parameter_groups(model, settings.prior_lr, settings.traffic_lr),
+                                              settings.decay_scope), weight_decay=settings.weight_decay)
 
     def shape(context: Context, settings: MultiSettings) -> tuple[Prior, torch.optim.Optimizer]:
         model = shaped(context, settings)
@@ -292,7 +293,7 @@ def stage_d() -> Stage:
     def identity(context: Context, settings: MultiSettings, out: Path, rounds: int) -> dict[str, Any]:
         if "identity" not in started:                                 # a resumed campaign, or a start from the base
             started["identity"] = start_identity(context, settings)
-        return {"schema": MULTI_CHECKPOINT_SCHEMA, "start": started["identity"], "procedure_masks": PROCEDURE_MASKS,
+        return {"schema": MULTI_CHECKPOINT_SCHEMA, "start": started["identity"], "mask_contract": settings.mask_contract,
                 "seed": settings.seed,
                 "spans_s": list(settings.spans_s), "per_kind": settings.per_kind, "per_span": span_counts(settings),
                 "c_min": settings.c_min, **joint_identity(settings), **windows_identity(settings),
@@ -315,13 +316,13 @@ def stage_d() -> Stage:
                  train_pass(model, context, optimizer, directory, settings, rng, **pass_options(context, settings)),
                  pass_memory=lambda context, settings, directory, stage:
                  pass_memory_of(context, settings, directory, stage, windows_per_piece=settings.windows_per_piece,
-                                piece_gib=settings.piece_gib, data_term=False))
+                                piece_gib=settings.piece_gib, data_term=False,
+                                tied=(settings.reversal_weight, settings.waste_weight, settings.shortfall_weight,
+                                      settings.shortfall_credit == ROWS)))
 
 
-#: Stage D's spans, s, the most commanded aircraft of a batch of each span and the selection readout's windows of each
-#: span of each airport: every campaign's (`add_arguments`' defaults).
-#: Thesis: T_w (design symbols.md).
-SPANS_S = (300.0, 600.0, 1200.0)
+#: Stage D's spans (`traffic_windows.multi.SPANS_S`), the most commanded aircraft of a batch of each span and the
+#: selection readout's windows of each span of each airport: every campaign's (`add_arguments`' defaults).
 BATCH_ROWS = (64, 32, 24)
 D_SELECT_PER_AIRPORT = 100
 #: The seed of stage D's selection readout: every campaign's since D219 (2026-10-17), so that every campaign reads the
@@ -370,27 +371,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--reversal-weight", type=float, default=MultiSettings.reversal_weight,
                         help="D260, with no values: the weight of the "
                              "reversals of a group whose rewards are all the same (default 0: none)")
-    parser.add_argument("--waste-weight", type=float, default=MultiSettings.waste_weight,
-                        help="D277, with no values: the weight of the spacing waste (s) of a group whose rewards are all "
-                             "the same and whose aircraft landed in every draw (default 0: none)")
-    parser.add_argument("--waste-margin", type=float, default=MultiSettings.waste_margin,
-                        help="D282: the margin above the minimum spacing that wastes nothing, a share k of the minimum "
-                             "(default 0: none)")
-    parser.add_argument("--waste-reference", choices=WASTE_REFERENCES, default=MultiSettings.waste_reference,
-                        help="D298: what the spacing waste is measured against: the aircraft's record and its leader "
-                             "(D277), or its leader alone (default record: every campaign's before it)")
-    parser.add_argument("--waste-cap", type=float, default=MultiSettings.waste_cap,
-                        help="D298: the cap of the gap's part of the spacing waste, a share of the minimum spacing "
-                             "(default: none)")
-    parser.add_argument("--late-weight", type=float, default=MultiSettings.late_weight,
-                        help="D280, with no values: the weight of the time to a loss of separation (s) of a group whose "
-                             "rewards are all 0 and whose aircraft lost separation in every draw (default 0: none)")
-    parser.add_argument("--shortfall-weight", type=float, default=MultiSettings.shortfall_weight,
-                        help="D301, with no values: the weight of the margin shortfall (shares of the minimum x s) of "
-                             "a group whose rewards are all the same (default 0: none)")
-    parser.add_argument("--shortfall-margin", type=float, default=MultiSettings.shortfall_margin,
-                        help="D301: the band above the minimum separation in which a margin counts as a shortfall, a "
-                             "share k of the minimum (default 0: no shortfall counted)")
+    add_tied_arguments(parser)
     parser.add_argument("--replay-windows", type=int, default=MultiSettings.replay_windows,
                         help="D302: the most windows of the round before, with a commanded aircraft that did not land, "
                              "that a round flies again after its own draw (default 0: none)")
@@ -404,9 +385,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--speak-temperature", type=float, default=MultiSettings.speak_temperature,
                         help="D288: the speakers' temperature of a round's runs; the loss weighs each word by its "
                              "truncated importance weight (default 1: the model's own distribution)")
-    parser.add_argument("--failed-extra-draws", type=int, default=MultiSettings.failed_extra_draws,
-                        help="D290: the runs added to a window with a commanded aircraft failed in every run (default "
-                             "0: none)")
+    add_failed_extra_draws(parser)
+    parser.add_argument("--window-samples", choices=WINDOW_SAMPLES,
+                        help="the pass's window samples (MultiSettings.window_samples): per_window (once for each "
+                             "window and run, every aircraft's rows counted; needs --piece-gib; each update the same "
+                             "gradient for its samples) or per_aircraft (a window read once for each of its commanded "
+                             "aircraft); default: per_window with --piece-gib, otherwise per_aircraft")
     parser.add_argument("--value-depths-s", type=float, nargs="+", default=[],   # mirror of the field's default factory
                         help="D236: the depths of the points before each loss of separation, s (default: no point)")
     parser.add_argument("--value-continuations", type=int, default=MultiSettings.value_continuations,
@@ -426,7 +410,7 @@ def start_from(args: argparse.Namespace, *, formal: bool) -> dict[str, Any] | No
                          "round of stage C takes its campaign's traffic shape (D164)")
     if args.start_campaign is None:
         return None
-    source = args.start_campaign if args.start_campaign.is_absolute() else REPO_ROOT / args.start_campaign
+    source = repo_path(args.start_campaign)
     if of_stage_d(source):                                                    # a campaign of stage D
         return multi_start_of(source, args.start_round, formal=formal)
     return start_of(source, args.start_round, formal=formal)
@@ -451,11 +435,18 @@ def settings_from(args: argparse.Namespace, start: dict[str, Any] | None) -> Mul
                          compressed_further=args.compressed_further, reversal_weight=args.reversal_weight,
                          waste_weight=args.waste_weight, waste_margin=args.waste_margin,
                          waste_reference=args.waste_reference, waste_cap=args.waste_cap,
-                         late_weight=args.late_weight, shortfall_weight=args.shortfall_weight,
+                         shortfall_weight=args.shortfall_weight,
                          shortfall_margin=args.shortfall_margin, replay_windows=args.replay_windows,
                          a_without_opposite=args.a_without_opposite,
                          kl_weight=args.kl_weight,
                          speak_temperature=args.speak_temperature, failed_extra_draws=args.failed_extra_draws,
                          windows_per_piece=args.windows_per_piece, piece_gib=args.piece_gib,
-                         carry_groups=args.carry_groups, procedure_rules=args.procedure_rules,
-                         speed_mask=args.speed_mask, **D_KEPT)
+                         carry_groups=args.carry_groups, mask_contract=contract_given(args).name,
+                         recorded_traffic=recorded_traffic_of(args), executor_variation=variation_of(args),
+                         forced_go_around=forced_of(args), recorded_losses=args.recorded_losses,
+                         update_order=args.update_order, decay_scope=args.decay_scope,
+                         start_scores=args.start_scores,
+                         window_samples=args.window_samples or (PER_WINDOW if args.piece_gib is not None
+                                                                else PER_AIRCRAFT),
+                         group_weight=args.group_weight,
+                         shortfall_credit=args.shortfall_credit, shortfall_scale=args.shortfall_scale, **D_KEPT)

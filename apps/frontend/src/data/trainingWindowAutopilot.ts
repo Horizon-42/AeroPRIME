@@ -16,7 +16,6 @@
 
 import {
   parseTrainingAutopilot,
-  TRAINING_AUTOPILOT_CLIENT_ID,
   type TrainingAutopilotRequest,
   type TrainingAutopilotSegment,
   TRAINING_AUTOPILOT_SCHEMA,
@@ -30,9 +29,6 @@ import type { TrainingSelection } from "./trainingSample";
  *  and the stage whose index lists the set; v4: the outcomes `landed` / `landing_failed` and the crossing's `evaluation` (the evaluation's landing verdict, the user 2026-10-12) beside its DA check). */
 export const TRAINING_WINDOW_AUTOPILOT_SCHEMA = "aeroviz-autopilot-window-segment-v4";
 export const TRAINING_WINDOW_AUTOPILOT_PATH = "/autopilot/window-segment";
-/** This page's window requests, as the backend knows them: a client id of their own, apart from stage A's and B's. */
-export const TRAINING_WINDOW_CLIENT_ID = `${TRAINING_AUTOPILOT_CLIENT_ID}-window`;
-let requestSeq = 0;
 
 /** The body of the request for the flown flight's pick: the set's stage and window, the aircraft and the round, not
  *  the derived flight. */
@@ -40,7 +36,7 @@ export function trainingWindowRequestBody(request: TrainingAutopilotRequest, sel
   const origin = trainingWindowOriginOf(selection.flight);
   if (origin === undefined) throw new Error(`${selection.flight.flightKey} is not a window of a window set`);
   return { stage: origin.sample.stage, airport: request.airport, setId: request.setId, window: origin.window.index, aircraft: origin.aircraft.datasetId,
-    round: origin.round, column: request.column, row: request.row };
+    round: origin.round, column: request.column, row: request.row, windOn: request.windOn };
 }
 
 /** The backend's answer against the request and the window on screen: refused by name unless it is the schema, the
@@ -61,36 +57,4 @@ export function parseTrainingWindowAutopilot(
     return { ...(raw as Record<string, unknown>), schema: TRAINING_AUTOPILOT_SCHEMA, flightKey: request.flightKey };
   });
   return checked.ok ? parseTrainingAutopilot(checked.value, request, selection) : checked;
-}
-
-/** Ask the backend to fly the word's segment of the window on screen. Resolves to its answer's JSON (parse it with
- *  `parseTrainingWindowAutopilot`); rejects with the backend's own refusal, or with the reason nothing answered. */
-export async function requestTrainingWindowAutopilot(
-  backendUrl: string, body: Record<string, unknown>, signal?: AbortSignal,
-): Promise<unknown> {
-  const url = `${backendUrl.replace(/\/+$/, "")}${TRAINING_WINDOW_AUTOPILOT_PATH}`;
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...body, clientId: TRAINING_WINDOW_CLIENT_ID, seq: (requestSeq += 1) }), signal,
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new Error(`the backend at ${backendUrl} did not answer (is it running? ./start_app.sh): ${
-      error instanceof Error ? error.message : String(error)}`);
-  }
-  const text = await response.text();
-  let answer: unknown;
-  try {
-    answer = JSON.parse(text);
-  } catch {
-    throw new Error(`the backend at ${backendUrl} answered HTTP ${response.status} with something that is not JSON: ${text.slice(0, 120)}`);
-  }
-  if (!response.ok) {
-    const refusal = typeof answer === "object" && answer !== null && typeof (answer as { error?: unknown }).error === "string"
-      ? (answer as { error: string }).error : `HTTP ${response.status}`;
-    throw new Error(`the backend refused (${response.status}): ${refusal}`);
-  }
-  return answer;
 }

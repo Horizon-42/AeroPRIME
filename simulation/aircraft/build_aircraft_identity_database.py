@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import io
 import json
 import os
@@ -57,6 +56,7 @@ from aircraft.identity import (
     REGISTRATION_CROSSWALK_METHOD,
     SERIAL_SPLIT_METHOD,
 )
+from io_utils import file_sha256
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -77,14 +77,6 @@ CROSSWALK_MIN_SHARE = 0.95
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def normalize_icao_records(raw_records: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -175,7 +167,7 @@ def load_documented_crosswalk(
             if (manufacturer, model) in rows:
                 raise ValueError(f"{path}: {(manufacturer, model)} is listed twice")
             rows[(manufacturer, model)] = row
-    return rows, sha256_file(path)
+    return rows, file_sha256(path)
 
 
 def _check_serial_split(row: Mapping[str, Any], name: object) -> None:
@@ -474,7 +466,7 @@ def main() -> int:
             raw_icao,
             stats,
             retrieved_at_utc=args.retrieved_at_utc,
-            raw_sha256=sha256_file(args.icao_json),
+            raw_sha256=file_sha256(args.icao_json),
         )
         catalog = IcaoTypeDesignatorCatalog(
             icao_payload["records"],
@@ -499,10 +491,10 @@ def main() -> int:
             # export.  The MASTER member timestamp identifies the official snapshot.
             "snapshot_date": snapshot_date,
             "retrieved_at_utc": args.retrieved_at_utc,
-            "faa_zip_sha256": sha256_file(args.faa_zip),
+            "faa_zip_sha256": file_sha256(args.faa_zip),
             "icao_last_updated": catalog.last_updated,
             "icao_raw_sha256": catalog.source["raw_sha256"],
-            "opensky_csv_sha256": sha256_file(args.opensky_csv),
+            "opensky_csv_sha256": file_sha256(args.opensky_csv),
         },
         documented_crosswalk=documented,
         documented_crosswalk_sha256=documented_sha256,

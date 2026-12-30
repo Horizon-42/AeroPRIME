@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -28,7 +28,7 @@ from labeller.read import Admitted, read_heights
 from vocabulary.records import Refused
 from labeller.vertical import MOVE, vertical_pieces
 from vocabulary.piecewise import fit_pieces
-from vocabulary.spec import ATC_MAX_INTERCEPT_DEG, ATC_NO_SPEED_ASSIGNMENT_DISTANCE_M, VocabularySpec
+from vocabulary.spec import ATC_MAX_INTERCEPT_DEG, VocabularySpec
 from vocabulary.words import Words, grid_levels
 
 #: The heading tolerance is half the grid step plus this allowance for the track's own wander in
@@ -43,13 +43,19 @@ FREE_HOLD_MIN_S = 10.0
 LEVEL_FIT_TOLERANCES_M = (5.0, 10.0, 20.0)
 
 #: The values fixed by choice (the design's chosen values and the labeller's reading parameters).
+#: THE CAPTURE's vertical acceleration (the user 2026-12-06): 0.05 g, and its source (docs/literature/altitude_capture).
+CAPTURE_ACCEL_MPS2 = 0.05 * 9.80665
+CAPTURE_SOURCE = ("0.05 g: 'the usual 0.05 g' of an Airbus altitude capture, SESAR 04.08.02 D04 REQ-TCAP.0019 p. 25 "
+                  "(DSNA, Airbus); FAA AC 25.1329-1C §64.g(2)(d)-(e): an acceleration limit 'with consideration for "
+                  "occupant comfort'; the time constant from the vertical speed at the capture's start, Sperry "
+                  "US 4,609,988 (K = h_dot_0 / (Delta n g))")
+
 SUGGESTED: dict[str, Any] = {
     "step_s": 2.0,
     "track_smoothing_s": 6.0,
     "altitude_smoothing_s": 10.0,
     "speed_smoothing_s": 10.0,
-    # the per-step heading reading on a 5° grid, each row labelled with the track 4 s later
-    "heading_lead_s": 4.0,
+    # the heading words on a 5° grid
     "heading_step_deg": 5.0,
     "turn_onset_rate_deg_s": 0.2,
     "turn_rate_min_from_deg": 10.0,
@@ -64,18 +70,29 @@ SUGGESTED: dict[str, Any] = {
     # or a piece whose path angle is within this of level (option A of the readout
     # `outputs/POOLED/analyses/landing_options_20261013`)
     "level_angle_deg": 0.5,
+    # the level runs the labels say with a level class (the user, 2026-12-06): at most 1 m/s over every 8 s window,
+    # at least two 8 s steps (stage B handover §2.3, the census §6.3)
+    "level_off_rate_mps": 1.0,
+    "level_off_window_s": 8.0,
+    "level_off_min_s": 16.0,
+    # a level run's level class is said from where its capture starts, and the executor captures at this (the user,
+    # 2026-12-06, 12-07; `CAPTURE_SOURCE`)
+    "level_capture_accel_mps2": CAPTURE_ACCEL_MPS2,
+    # the steepest descent and climb (an airliner's): the executor's altitude law flies within them, the labels within
+    # `ability_share` of them
+    "descent_angle_max_deg": 10.0,
     "climb_angle_max_deg": 15.0,
+    # a labelled angle word is said again only past this change (the user, 2026-12-07; handover §2.3; measured on the
+    # smoke's labels before the formal relabel)
+    "angle_hold_deg": 0.1,
     "ground_speed_floor_mps": 15.0,
     "ground_speed_ceiling_mps": 350.0,
-    "speed_step_mps": 5.0,
     "speed_min_mps": 20.0,
     "speed_max_mps": 250.0,
     "speed_tolerance_mps": 5.0,
     "speed_fit_tolerance_mps": 1.5,
     "speed_flat_accel_mps2": 0.1,
     "speed_min_hold_s": 20.0,
-    "unspecified_plateau_s": 30.0,
-    "unspecified_distance_m": ATC_NO_SPEED_ASSIGNMENT_DISTANCE_M,
     # the go-around rule of the go-around census, with the census's values —
     # a low pass 500 m about a candidate's centreline, from 10 km before its threshold to 3 km past it, at most 600 m
     # up, moving 1 km along it (gaps of 3 rows), and levels held 20 s at least 150 m above its lowest point before and
@@ -92,16 +109,13 @@ SUGGESTED: dict[str, Any] = {
     # the closed-loop reading's tolerances
     "closed_loop_lateral_m": 30.0,
     "closed_loop_vertical_m": 15.0,
-    # an angle correction moves two classes while the error ahead is more than this many vertical tolerances
-    # (option C of the same readout)
-    "closed_loop_two_class_factor": 2.0,
+    # the share of the executor's ability the labels use (the user, 2026-12-05; `VocabularySpec.ability_share`)
+    "ability_share": 0.7,
 }
 SUGGESTED["heading_tolerance_deg"] = SUGGESTED["heading_step_deg"] / 2 + HEADING_WANDER_ALLOWANCE_DEG
-#: Descent classes: how many, and the outer edges (a slightly negative floor so a flat stretch
-#: inside a descent keeps a descent class; the steepest descent an airliner could fly).
-DESCENT_CLASSES = 4
+#: A move piece climbs when its path angle is below this (a slightly negative floor, so a flat stretch inside a descent
+#: is not a climb): the climb pieces of the readout (`climb_pieces`).
 DESCENT_FLOOR_DEG = -0.5
-DESCENT_CEILING_DEG = 10.0
 #: A level piece for the altitude wander: flatter than this.
 LEVEL_ANGLE_DEG = 0.3
 #: The rows the course tolerance is measured on: the last stretch of path flown before the
@@ -115,14 +129,7 @@ CORRIDOR_BIN_EDGES_M = (0.0, 3000.0, 6000.0, 9000.0, 12000.0, 15000.0, 20000.0, 
 CORRIDOR_BIN_MIN_ROWS = 200
 #: Heading grids compared in the readout.
 HEADING_GRIDS_DEG = (1.0, 2.0, 5.0)
-#: Descent class counts compared in the readout.
-DESCENT_CLASS_COUNTS = (3, 4, 5, 6)
 PERCENTILES = (50, 90, 95, 99, 99.9)
-#: Every value the measurement fits from data (the descent centres and inner edges, the climb centre) is written with
-#: these rounder candidates and the end-of-piece height error each leaves; the user chooses.
-ROUNDING_STEPS_DEG = (0.5, 0.25, 0.1)
-#: The rows of `rounding_candidates`, by name: the user chooses one (`instruction_spec --candidate`).
-CANDIDATE_NAMES = ("fitted", *(f"{step:g}" for step in ROUNDING_STEPS_DEG))
 #: The climb angles' distribution, in bins this wide.
 CLIMB_BIN_DEG = 0.5
 #: The proposed altitude grid (named "d22" in `GRID_NAMES`; the "optimal 40 levels", fitted on MSL level-offs): 60 m to
@@ -148,30 +155,68 @@ class MeasuredValues:
     corridor_half_width_m: float
     corridor_widening_deg: float
     corridor_course_tolerance_deg: float
-    descent_angle_edges_deg: tuple[float, ...]
-    descent_angle_centres_deg: tuple[float, ...]
-    climb_angle_centre_deg: float
     speed_accel_max_mps2: float
     altitude_segment_steps_m: tuple[float, ...]
     altitude_segment_tops_m: tuple[float, ...]
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
-        for name in ("descent_angle_edges_deg", "descent_angle_centres_deg", "altitude_segment_steps_m",
-                     "altitude_segment_tops_m"):
+        for name in ("altitude_segment_steps_m", "altitude_segment_tops_m"):
             data[name] = list(getattr(self, name))
         return data
 
 
+def heading_step_values(step_deg: float) -> dict[str, float]:
+    """The heading words' class width the user chose and the tolerance that follows it: half a class + the wander
+    allowance (`instruction_spec --heading-step-deg`; `SUGGESTED` holds 5° and 4.5°)."""
+    return {"heading_step_deg": step_deg, "heading_tolerance_deg": step_deg / 2 + HEADING_WANDER_ALLOWANCE_DEG}
+
+
+@dataclass(frozen=True)
+class Choices:
+    """The user's choices a spec takes beside the measured values (`instruction_spec`'s flags of the same names): the
+    heading and speed class widths, the decoy runway's share and rules (notes/two_tier4_offset_handover.zh.md §3b) and
+    what the heading and speed words mean (`VocabularySpec.words_frame`)."""
+
+    heading_step_deg: float
+    speed_step_mps: float
+    decoy_share: float
+    words_frame: str
+    decoy_window_s: float = 1800.0
+    decoy_margin_s: float = 30.0
+    decoy_direction_limit_deg: float = 90.0
+
+
+#: The choices of the provisional spec (no reading depends on them in the passes but the words frame, which
+#: `instruction_spec` sets): no decoy, the ground frame.
+PROVISIONAL_CHOICES = Choices(heading_step_deg=SUGGESTED["heading_step_deg"], speed_step_mps=5.0, decoy_share=0.0,
+                              words_frame="ground")
+
+
+def choice_fields(choices: Choices) -> dict[str, Any]:
+    """The spec's fields of the user's ``choices``: each choice, and the heading tolerance that follows the heading
+    class width (`heading_step_values`)."""
+    fields = asdict(choices)
+    return {**fields, **heading_step_values(fields.pop("heading_step_deg"))}
+
+
 def build_spec(measured: MeasuredValues, *, closed_loop_final_lateral_m: float, closed_loop_final_vertical_m: float,
-               angle_lead_s: float, speed_lead_s: float) -> VocabularySpec:
+               choices: Choices) -> VocabularySpec:
     """The spec of the measured values, the values fixed by choice, the user's Y_final and H_final (the final descent's
     tolerances of the closed loop; not measured here; `instruction_spec --closed-loop-final-lateral-m
-    --closed-loop-final-vertical-m`) and the user's angle and speed leads L_γ and L_v (measured by their own reading,
-    not here; `instruction_spec --angle-lead-s --speed-lead-s`)."""
-    return VocabularySpec(**SUGGESTED, **asdict(measured), closed_loop_final_lateral_m=closed_loop_final_lateral_m,
-                          closed_loop_final_vertical_m=closed_loop_final_vertical_m, angle_lead_s=angle_lead_s,
-                          speed_lead_s=speed_lead_s)
+    --closed-loop-final-vertical-m`) and the user's other ``choices``. Every word is a step target: a class and its
+    position, due one step after it is said (notes/two_tier4_offset_stage_b_handover.zh.md §2.1)."""
+    return VocabularySpec(**{**SUGGESTED, **choice_fields(choices), **asdict(measured),
+                             "closed_loop_final_lateral_m": closed_loop_final_lateral_m,
+                             "closed_loop_final_vertical_m": closed_loop_final_vertical_m})
+
+
+def provisional_measured() -> MeasuredValues:
+    """The measured fields' stand-in values of `provisional_spec` (they satisfy the spec's own invariants)."""
+    return MeasuredValues(
+        turn_rate_max_deg_s=10.0, turn_bank_max_deg=45.0,
+        corridor_half_width_m=500.0, corridor_widening_deg=0.0, corridor_course_tolerance_deg=10.0,
+        speed_accel_max_mps2=2.0, **PROPOSED_ALTITUDE_GRID)
 
 
 def provisional_spec() -> VocabularySpec:
@@ -180,15 +225,8 @@ def provisional_spec() -> VocabularySpec:
     what it measures — but for one approximation: the rows G is true on (`read.read_heights`) are read under its
     altitude grid (the proposed one), and a go-around's level-off read under a grid fitted in the same pass could end G
     at another row."""
-    return build_spec(MeasuredValues(
-        turn_rate_max_deg_s=10.0, turn_bank_max_deg=45.0,
-        corridor_half_width_m=500.0, corridor_widening_deg=0.0, corridor_course_tolerance_deg=10.0,
-        descent_angle_edges_deg=(DESCENT_FLOOR_DEG, 2.0, 2.75, 3.5, DESCENT_CEILING_DEG),
-        descent_angle_centres_deg=(1.5, 2.4, 3.1, 4.0),
-        climb_angle_centre_deg=3.0, speed_accel_max_mps2=2.0, **PROPOSED_ALTITUDE_GRID,
-    ), closed_loop_final_lateral_m=SUGGESTED["closed_loop_lateral_m"],       # no closed loop reads them
-       closed_loop_final_vertical_m=SUGGESTED["closed_loop_vertical_m"],
-       angle_lead_s=0.0, speed_lead_s=0.0)     # what the passes measure (pieces, angles, levels) does not move with a lead
+    return build_spec(provisional_measured(), closed_loop_final_lateral_m=SUGGESTED["closed_loop_lateral_m"],       # no closed loop reads them
+                      closed_loop_final_vertical_m=SUGGESTED["closed_loop_vertical_m"], choices=PROVISIONAL_CHOICES)
 
 
 def _free_holds(track: np.ndarray, min_rows: int, half_range_deg: float) -> list[tuple[int, int]]:
@@ -211,7 +249,9 @@ def measure_flight(flight: Admitted, spec: VocabularySpec, elevation_m: float) -
     """Pass A: one admitted flight's contribution to every measurement that needs no measured
     value, as flat arrays; ``elevation_m`` its airport's elevation E (the level-offs are heights above it)."""
     smoothed, relative = flight.smoothed, flight.relative
-    track, speed, distance = smoothed.track_deg, smoothed.ground_speed_mps, smoothed.distance_m
+    # the heading and the speeds as the words read them (`labeller.air`; the track and ground speed under ``ground``)
+    track, speed, distance = flight.frame.heading_deg, flight.frame.airspeed_mps, smoothed.distance_m
+    word_speed = flight.frame.word_speed_mps
     out: dict[str, list[float]] = {name: [] for name in (
         *(f"heading_wander_deg_band{h:g}" for h in FREE_HOLD_HALF_RANGES_DEG),
         *(f"level_wander_m_fit{t:g}" for t in LEVEL_FIT_TOLERANCES_M),
@@ -236,8 +276,8 @@ def measure_flight(flight: Admitted, spec: VocabularySpec, elevation_m: float) -
                     and abs(math.degrees(math.atan(piece.slope))) < LEVEL_ANGLE_DEG):
                 rows = smoothed.altitude_m[piece.start: piece.stop]
                 out[f"level_wander_m_fit{fit_tolerance:g}"] += list(np.abs(rows - np.median(rows)))
-    for piece in fit_pieces(flight.signals.time_s, speed, spec.speed_fit_tolerance_mps):
-        rows = speed[piece.start: piece.stop]
+    for piece in fit_pieces(flight.signals.time_s, word_speed, spec.speed_fit_tolerance_mps):
+        rows = word_speed[piece.start: piece.stop]
         if piece.rows >= spec.rows(spec.speed_min_hold_s) and abs(piece.slope) <= spec.speed_flat_accel_mps2:
             out["speed_wander_mps"] += list(np.abs(rows - np.median(rows)))
         else:
@@ -250,7 +290,7 @@ def measure_flight(flight: Admitted, spec: VocabularySpec, elevation_m: float) -
     pieces = None
     if flight.go_arounds:
         try:                                # G's rows as the labeller reads them
-            vertical, again = read_heights(flight, height, spec, words)
+            vertical, again = read_heights(flight, height, elevation_m, spec, words)
             spans, pieces = list(zip(vertical.go_around_rows, again)), vertical.pieces
         except Refused:                     # the labeller refuses the vertical reading of a go-around: G is not known
             spans = None
@@ -281,8 +321,8 @@ def measure_final(flight: Admitted, spec: VocabularySpec, course_tolerance_deg: 
                   grids: dict[float, float]) -> tuple[dict[str, np.ndarray], dict[str, list[float]]]:
     """Pass B, with the measured course tolerance: the aligned final's offsets by distance (the
     corridor), and for each heading grid (step → tolerance) the heading words the per-step reading says
-    before the aligned final (`labeller.lateral.per_step_words`, at the spec's lead, relative to the course) — the
-    trade the grid choice is made on."""
+    before the aligned final (`labeller.lateral.per_step_words`, each the track one step on, relative to the course) —
+    the trade the grid choice is made on."""
     first = aligned_final_row(flight, course_tolerance_deg)
     relative, smoothed = flight.relative, flight.smoothed
     arrays = {"aligned_offset_m": np.zeros(0), "aligned_distance_m": np.zeros(0)}
@@ -290,12 +330,13 @@ def measure_final(flight: Admitted, spec: VocabularySpec, course_tolerance_deg: 
         arrays = {"aligned_offset_m": np.abs(relative.right_of_course_m[first:]),
                   "aligned_distance_m": np.asarray(relative.before_threshold_m[first:], dtype=np.float64)}
     stop = len(smoothed.track_deg) - 1 if first is None else first
-    lead = spec.rows_exact(spec.heading_lead_s)
+    heading = flight.frame.heading_deg              # the heading words' frame (`labeller.air`)
+    lead = 1                                        # a word says the track one step on (`labeller.lateral`)
     # the rows before the aligned final, each led into it by the track up to its first row
     before = max(stop, 1)
-    track = smoothed.track_deg[: before + 1]
+    track = heading[: before + 1]
     course = np.full(len(track), flight.candidate.course_deg)
-    rows = {f"{step:g}": [float(sum(row < before for row, _ in per_step_words(track, course, step, lead)) - 1)]
+    rows = {f"{step:g}": [float(sum(row < before for row, *_ in per_step_words(track, course, step, lead)) - 1)]
             for step in grids}
     return arrays, rows
 
@@ -307,65 +348,18 @@ def percentiles(values: np.ndarray) -> dict[str, float]:
             "max": float(np.max(values))}
 
 
-def fit_descent_classes(angle_deg: np.ndarray, length_m: np.ndarray, classes: int) -> dict[str, Any]:
-    """Descent classes by weighted 1-D k-means on tan(angle), each piece weighted by its length
-    squared — the squared height error a piece flown at its class centre ends with. Edges are
-    the midpoints between centres (in tan), the outer edges fixed; returns the classes and the
-    end-of-piece height error they leave."""
-    keep = (angle_deg >= DESCENT_FLOOR_DEG) & (angle_deg <= DESCENT_CEILING_DEG) & (length_m > 0)
-    x = np.tan(np.radians(angle_deg[keep]))
-    weight = length_m[keep] ** 2
-    order = np.argsort(x)
-    cumulative = np.cumsum(weight[order]) / weight.sum()
-    centres = np.array([x[order][np.searchsorted(cumulative, (k + 0.5) / classes)] for k in range(classes)])
-    for _ in range(200):
-        edges = np.concatenate(([-np.inf], (centres[1:] + centres[:-1]) / 2, [np.inf]))
-        member = np.searchsorted(edges, x, side="right") - 1
-        updated = np.array([np.average(x[member == k], weights=weight[member == k]) if np.any(member == k) else centres[k]
-                            for k in range(classes)])
-        if np.allclose(updated, centres, atol=1e-10):
-            break
-        centres = updated
-    edges_tan = (centres[1:] + centres[:-1]) / 2
-    member = np.searchsorted(edges_tan, x, side="right")
-    error = length_m[keep] * np.abs(x - centres[member])
-    return {
-        "classes": classes,
-        "centres_deg": [float(math.degrees(math.atan(c))) for c in centres],
-        "edges_deg": [DESCENT_FLOOR_DEG, *(float(math.degrees(math.atan(e))) for e in edges_tan), DESCENT_CEILING_DEG],
-        "pieces": int(keep.sum()), "outside": int((~keep & (length_m > 0) & (angle_deg >= DESCENT_FLOOR_DEG)).sum()),
-        "end_height_error_m": percentiles(error),
-        "share_per_class": [float(np.mean(member == k)) for k in range(classes)],
-    }
-
-
-def _descent_kept(angle_deg: np.ndarray, length_m: np.ndarray) -> np.ndarray:
-    return (angle_deg >= DESCENT_FLOOR_DEG) & (angle_deg <= DESCENT_CEILING_DEG) & (length_m > 0)
-
-
-def descent_end_error(angle_deg: np.ndarray, length_m: np.ndarray, centres_deg: Sequence[float],
-                      edges_deg: Sequence[float]) -> dict[str, float]:
-    """The end-of-piece height error descent classes of these centres and edges leave on the move pieces
-    (`fit_descent_classes`'s error: each piece flown at its class's centre, ``length · |tan a − tan c|``)."""
-    keep = _descent_kept(angle_deg, length_m)
-    member = np.clip(np.searchsorted(np.asarray(edges_deg[1:-1]), angle_deg[keep], side="right"), 0, len(centres_deg) - 1)
-    centre_tan = np.tan(np.radians(np.asarray(centres_deg)))[member]
-    return percentiles(length_m[keep] * np.abs(np.tan(np.radians(angle_deg[keep])) - centre_tan))
-
-
-#: Why a climb piece (`move_go_around`, the move pieces climbing more than the descent floor) is not one the climb
-#: nominal is fitted on: flown while G is true (at the go-around climb angle), in a flight with a go-around whose
-#: vertical reading the labeller refuses (G not known), or climbing more than the climb class's largest angle.
-CLIMB_LEFT_OUT = ("G true", "vertical reading refused", "above the climb class")
+#: Why a climb piece (`move_go_around`, the move pieces climbing more than the descent floor) is not one of the climbs
+#: the readout lists: flown while G is true (at the go-around climb angle), in a flight with a go-around whose
+#: vertical reading the labeller refuses (G not known), or climbing more than the steepest climb.
+CLIMB_LEFT_OUT = ("G true", "vertical reading refused", "above the steepest climb")
 
 
 def climb_pieces(angle_deg: np.ndarray, length_m: np.ndarray, go_around: np.ndarray,
                  climb_angle_max_deg: float) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
-    """The climb pieces the climb nominal is fitted on: the move pieces climbing (``angle_deg`` below the
-    descent floor; the climb angle positive) with G false (``go_around`` 0; NaN where G is not known: a flight with a
-    go-around whose vertical reading the labeller refuses; `measure_flight`) and at most the
-    climb class's largest angle — the climbs the labeller says "climb" for, flown at the nominal. Returns their
-    climb angles and lengths, and the climb pieces counted by `CLIMB_LEFT_OUT` (each piece under its first reason)."""
+    """The climb pieces of the readout: the move pieces climbing (``angle_deg`` below the descent floor; the climb angle
+    positive) with G false (``go_around`` 0; NaN where G is not known: a flight with a go-around whose vertical reading
+    the labeller refuses; `measure_flight`) and at most the steepest climb. Returns their climb angles and lengths, and
+    the climb pieces counted by `CLIMB_LEFT_OUT` (each piece under its first reason)."""
     climbs = angle_deg < DESCENT_FLOOR_DEG
     unknown = climbs & np.isnan(go_around)
     in_g = climbs & ~unknown & (go_around == 1.0)
@@ -376,51 +370,9 @@ def climb_pieces(angle_deg: np.ndarray, length_m: np.ndarray, go_around: np.ndar
     return -angle_deg[kept], length_m[kept], counts
 
 
-def climb_centre(climb_deg: np.ndarray, length_m: np.ndarray) -> float:
-    """The climb nominal: the length-weighted median of the climb pieces (`climb_pieces`); refused without one."""
-    if not len(climb_deg):
-        raise ValueError("no climb piece with G false inside the climb class to fit the climb nominal on")
-    order = np.argsort(climb_deg)
-    cumulative = np.cumsum(length_m[order]) / length_m.sum()
-    return float(climb_deg[order][np.searchsorted(cumulative, 0.5)])
-
-
-def climb_end_error(climb_deg: np.ndarray, length_m: np.ndarray, centre_deg: float) -> dict[str, float]:
-    """The same error for the climb pieces (``climb_deg`` climbing positive) flown at one climb angle."""
-    return percentiles(length_m * np.abs(np.tan(np.radians(climb_deg)) - math.tan(math.radians(centre_deg))))
-
-
-def rounding_candidates(angle_deg: np.ndarray, length_m: np.ndarray, centres_deg: Sequence[float],
-                        edges_deg: Sequence[float], climb_deg: np.ndarray, climb_length_m: np.ndarray,
-                        climb_centre_deg: float) -> dict[str, Any]:
-    """The fitted descent centres and inner edges and the fitted climb centre, and each rounded to every step of
-    `ROUNDING_STEPS_DEG` (the outer edges are choices and stay), with the end-of-piece height error each leaves on the
-    descent pieces (``angle_deg``, ``length_m``) and on the climb pieces (`climb_pieces`)."""
-    rows = {"fitted": (list(centres_deg), list(edges_deg), climb_centre_deg)}
-    for name, step in zip(CANDIDATE_NAMES[1:], ROUNDING_STEPS_DEG):
-        rows[name] = ([round(round(c / step) * step, 9) for c in centres_deg],
-                             [edges_deg[0], *(round(round(e / step) * step, 9) for e in edges_deg[1:-1]), edges_deg[-1]],
-                             round(round(climb_centre_deg / step) * step, 9))
-    return {name: {"descent_centres_deg": centres, "descent_edges_deg": edges,
-                   "descent_end_height_error_m": descent_end_error(angle_deg, length_m, centres, edges),
-                   "climb_centre_deg": climb, "climb_end_height_error_m": climb_end_error(climb_deg, climb_length_m, climb)}
-            for name, (centres, edges, climb) in rows.items()}
-
-
-def candidate_values(candidates: dict[str, Any], name: str) -> dict[str, Any]:
-    """The spec's descent edges and nominals and its climb nominal from the row ``name`` of `rounding_candidates`
-    (to 0.01°, as the fitted values always were)."""
-    if name not in candidates:
-        raise ValueError(f"no candidate {name!r}: the rows are {sorted(candidates)}")
-    row = candidates[name]
-    return {"descent_angle_edges_deg": tuple(round(e, 2) for e in row["descent_edges_deg"]),
-            "descent_angle_centres_deg": tuple(round(c, 2) for c in row["descent_centres_deg"]),
-            "climb_angle_centre_deg": round(row["climb_centre_deg"], 2)}
-
-
 def climb_distribution(climb: np.ndarray, length: np.ndarray) -> dict[str, Any]:
     """The angles of the climb pieces (`climb_pieces`, climbing positive): count, length-weighted percentiles, and
-    the length in each `CLIMB_BIN_DEG` bin up to the climb class's 15° (whether they form two groups)."""
+    the length in each `CLIMB_BIN_DEG` bin up to the steepest climb."""
     order = np.argsort(climb)
     cumulative = np.cumsum(length[order]) / length.sum()
     edges = np.arange(0.0, SUGGESTED["climb_angle_max_deg"] + CLIMB_BIN_DEG, CLIMB_BIN_DEG)

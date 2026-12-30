@@ -60,8 +60,9 @@ import aeroviz_backend.paths  # noqa: F401 — `ts_transformer` lives under lear
 
 from data_roots import PUBLISHED_AIRPORTS_ROOT
 from executor.inputs import FlightInputs
+from executor.variation import VariationSetting, flown_params
 from io_utils import utc_now, write_json_atomic
-from judge.landing import Outcome
+from landing_judge import Outcome
 from labeller import training_files as stage_a_files
 from labeller.flights import rebuild_series
 from traffic_scene.grid import interval_rows
@@ -80,7 +81,7 @@ from aeroviz_backend.autopilot_segment.fly import FlownSegment, apart_from_expor
 from aeroviz_backend.autopilot_segment.prior import on_words
 from aeroviz_backend.autopilot_segment.request import require_split
 from aeroviz_backend.autopilot_segment.window import STAGE_FILES as WINDOW_STAGE_FILES
-from aeroviz_backend.autopilot_segment.window import START, is_moved, moved_start, taken_over
+from aeroviz_backend.autopilot_segment.window import START, is_moved, moved_start, set_variation, taken_over
 
 #: v3 (2026-11-16): ``recorded_losses`` (the file given, or null) and, with it, each row's ``recorded_lost_separation_s``;
 #: v2 (2026-11-15): each row's ``lost_separation_s`` (the Evaluate view's colours of a loss of separation, the user);
@@ -115,6 +116,9 @@ class Item:
     #: the flight's observed signals from row 0 as the set holds them — never moved: the record's reference)
     setup: Callable[[], tuple[replay.Batch, Any, int, Callable[[FlownSegment], dict[str, Any]], int | None, Any]]
     detail: dict[str, Any]
+    #: the executor variation the set's campaign flew the flight under (`window.set_variation`; None: the spec's values,
+    #: every stage A and B item)
+    variation: VariationSetting | None = None
 
 
 def round_label(which: Any) -> str:
@@ -201,7 +205,8 @@ def window_items(sample: dict[str, Any], service: AutopilotSegmentBackend, opene
                                   {"window": place, "windowKind": kind, "round": said["round"], "takenOverRows": given,
                                    "startMoved": is_moved(aircraft["startMove"]), "shiftS": aircraft["shiftS"],
                                    LOST_SEPARATION_S: answered_on_record_s(window, aircraft, said["round"],
-                                                                           given * interval)}))
+                                                                           given * interval)},
+                                  variation=set_variation(sample)))
     return items
 
 
@@ -283,7 +288,8 @@ def fly_item(item: Item, params: Any, words: Any
     window's loss of separation: ``lost_separation`` at the export's last state) and how far it flew from what the set
     shows, and the flight's observed signals (`Item.setup`)."""
     batch, inputs, j, compare, stop, observed = item.setup()
-    flown, stopped = training_flights.fly_single(batch, inputs, j, params, words, stop_cycle=stop)
+    flown, stopped = training_flights.fly_single(batch, inputs, j, flown_params(params, item.variation, item.dataset_id),
+                                                 words, stop_cycle=stop)
     if stopped:
         last = int(flown.done_cycle[0]) + 1
         if last != stop:

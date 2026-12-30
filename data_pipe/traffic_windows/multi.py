@@ -55,7 +55,7 @@ from traffic_scene.grid import OBSERVATION_S
 from traffic_windows.recorded import AircraftAt
 from traffic_windows.kind_names import REAL
 from traffic_windows.scene import Joined, Scene, Window
-from traffic_windows.judge import answered_loss, scene_aircraft, step_losses, traffic
+from traffic_windows.judge import answered_loss, scene_aircraft, scene_position_at, step_losses, traffic
 from vocabulary.masks.procedure import Final
 
 #: The kinds of a multi-aircraft window (module docstring; how many of each are drawn is chosen outside this module).
@@ -63,6 +63,9 @@ REAL_KIND, COMPRESSED = "real", "compressed"
 KINDS = (REAL_KIND, COMPRESSED)
 #: The rules of a campaign's windows (module docstring; `campaign.multi_settings.MultiSettings.windows`).
 SPAN_WINDOWS, ALIGNED_WINDOWS = "d146", "d232"
+#: The spans L of stage D's windows, s (thesis T_w, design symbols.md): every campaign's, the test windows', the
+#: census' and the Solve view's (architecture review 3.5: one definition).
+SPANS_S = (300.0, 600.0, 1200.0)
 RULES = (SPAN_WINDOWS, ALIGNED_WINDOWS)
 #: Why an aircraft in the air at t0 whose row 0 is before the anchor's stays recorded: it may not be commanded (rule 1,
 #: module docstring).
@@ -138,7 +141,8 @@ def aligned(window: Window, span_s: float, signal_of: Mapping[str, int]) -> tupl
     real window (module docstring): its commanded aircraft other than the anchor — the flights that may be commanded
     (``signal_of``: `Anchors.signal_of`, by key their place in the split's signals) — in the order of their row 0, then
     their place in the signals, each with its record as the scene replays it (G cleared) and its shift there. Returns
-    the window and, by reason, the aircraft in the air at t0 whose row 0 is before the anchor's that stay recorded."""
+    the window and, by reason, the aircraft in the air at t0 whose row 0 is before the anchor's that stay recorded. A
+    departure or ``other`` aircraft is recorded traffic, never commanded and never counted here."""
     if span_s < 0.0:
         raise ValueError(f"a window's span is not negative, got {span_s:g} s")
     if window.joined or window.span_s:
@@ -147,7 +151,7 @@ def aligned(window: Window, span_s: float, signal_of: Mapping[str, int]) -> tupl
     base = scene if isinstance(scene, Scene) else scene.base          # the records before a kind moved them
     chosen, recorded = [], Counter()
     for flight in scene.between(t0, t0 + span_s):                     # in the air at some time of [t0, t0 + L]
-        if flight.key == window.commanded.key or flight.first_step_s >= t0 + span_s:
+        if flight.key == window.commanded.key or not flight.arrival or flight.first_step_s >= t0 + span_s:
             continue
         index = signal_of.get(flight.key)                             # None: it may not be commanded
         if flight.first_step_s < t0 and flight.end_s <= t0:
@@ -181,8 +185,9 @@ def opening_loss(window: Window, member: int, separation: Separation, finals: Se
     own = AircraftAt.of([record.at_step(time_s, window.scene.interval_s)])      # R in force only after its first step
     others = scene_aircraft(window.others_at(step), commanded_at(window, time_s, without=member))
     aircraft = scene_aircraft(own, others)
-    scene = traffic(aircraft, window.scene.geometry, separation, finals, step_s)
-    return answered_loss(step_losses(scene, aircraft.last_step, separation), 0)
+    scene = traffic(aircraft, window.scene.geometry, separation, finals, step_s, time_s=time_s,
+                    position_at=scene_position_at(window.scene, window.commanded_all))
+    return answered_loss(step_losses(scene, aircraft.last_step, separation, window.scene.judge), 0)
 
 
 def left_out(window: Window, separation: Separation, finals: Sequence[Final], step_s: float) -> list[int]:
@@ -195,3 +200,8 @@ def left_out(window: Window, separation: Separation, finals: Sequence[Final], st
 def first_step_rows(window: Window) -> np.ndarray:
     """``[commanded]`` each commanded aircraft's first predicted step on the window's steps."""
     return window.join_steps() + int(round(OBSERVATION_S / window.scene.interval_s))
+
+
+def span_key(span_s: float) -> str:
+    """A span's name in the records (its seconds, ``"600"``)."""
+    return f"{span_s:g}"

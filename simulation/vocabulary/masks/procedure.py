@@ -1,93 +1,107 @@
-"""The procedure masks: feasibility masks from the procedure of the runway R on the heading, altitude and angle words
-(the hdg, alt and fpa primitives) that the prior draws. Torch-free.
+"""The procedure masks: feasibility masks from the procedure of the runway R on the heading and altitude words (the
+hdg and alt primitives) that the prior draws. Torch-free.
 
 For each candidate runway (its final, `Final`), the region is inside its FAF and its LPV cone; the join is the first
-row inside it. The word rules, each level T checked with the band ε of its level (`Words.altitude_tolerance_m`):
+row inside it. The heading rules remove heading words; the altitude rules bound the exact target an altitude word says
+(notes/two_tier4_offset_stage_b_handover.zh.md §2.4): a floor (the lower bound L) and a ceiling (the upper bound U),
+which grammar rule 3 intersects with the reach of one step (`vocabulary.reach`); the altitude column permits a class
+whose band meets them (`altitude_permitted`, C++). Each rule is one `vocabulary.masks.contracts.Rule`; a loop applies
+those its mask contract names (`ProcedureRules.of`), and the groups below (`contracts.Group`) only name rules that go
+together: the final rules 1 and 3, the legs 5 and 6, the general group 2 and 9, the go-around group 8, 10, 11, 13 and
+14. Rules 7 (the go-around straight to the MAP; deleted 2026-11-20), 12 and 17 (the level-offs of a descent class;
+deleted with the angle column, 2026-12-06) are not given again.
 
-1. **The OCS floor**, inside the region: the final's W obstacle clearance surface (OCS) of FAA Order 8260.58D
+1. **The OCS floor** (the procedure group), inside the region: the final's W obstacle clearance surface (OCS) of FAA Order 8260.58D
    3-4-4, the surface under the glidepath that the LPV minima protect (nowhere else: the RNAV floors outside the FAF
-   disagree with 10–14 % of the recorded tracks). A level T only where T ≥ floor − ε(T); "no level-off" not where the
-   aircraft is already more than ε("no level-off") below the floor.
-2. **The DA**, wherever the aircraft is not inside the region (nor, under rule 6, on the legs): before the join, and
-   after it when the aircraft has left the region. A level T only where T ≥ DA − ε(T) (after a go-around, under rule
-   11, the entry height in place of the DA; a "no level-off" in force is levelled off there by rule 12).
-3. **No climb**, before the join, once the aircraft has been below the entry height (the glidepath at the FAF) by more
-   than the band ε of the level nearest the entry height: no level above the aircraft's height + ε(T), no climb class.
-4. **The LPV cone** (an optional rule, off unless a loop turns it on: `ProcedureRules`), inside the region: a heading
+   disagree with 10–14 % of the recorded tracks). The floor: the OCS where the target is due — one Δ on along the
+   final at the ground speed (`ProcedureRules.due_s`), past the threshold the threshold's elevation (the user,
+   2026-12-06: a floor is read where the height it bounds is flown; read where the aircraft is, it lay above the last
+   word's target on the glidepath within ~535 m of the threshold at Δ 8 s).
+2. **The DA** (the general group), outside the region (read from the geometry, also with the procedure group off:
+   below the DA an approach continues to the landing, 14 CFR 91.175 (c)) and, under rule 6, off the legs: before the
+   join, and after it when the aircraft has left the region. The floor: the DA (after a go-around, under rule 11, the
+   entry height).
+3. **No climb** (the procedure group), before the join, once the aircraft has been below the entry height (the glidepath at the FAF) by more
+   than the band ε of the level nearest the entry height: the ceiling is the aircraft's height.
+4. **The LPV cone** (the procedure group ``full``), inside the region: a heading
    word only where its track (relative to the course of R, `Words.heading_relative_deg`) flown straight for T at the
-   aircraft's ground speed ends inside the region (`stays_inside`). T = Δ + the heading lead: after a heading
-   word, the next one is said a Δ later at the earliest and acts a heading lead after that, so for T the aircraft flies
-   this word. The region is convex, so the end alone decides; past the threshold or back beyond the FAF is outside it
+   aircraft's ground speed ends inside the region (`stays_inside`). T = 2Δ: after a heading word, the
+   next one is said a Δ later at the earliest and its track is reached one Δ after that (step targets), so for T the
+   aircraft flies this word. The region is convex, so the end alone decides; past the threshold or back beyond the FAF is outside it
    (the final is left by a go-around only). An approximation, stated: the line has no turn; the executor turns at a
    bounded rate, so the flown path bulges a little more to the turn's side, and the mask is a little wide. The first
    step (which must say a heading word) is said at the start of a sentence, 25 km out, never inside the region.
-5. **The legs** (optional, with 6: `ProcedureRules.branches`), before the join, outside the region, on the legs: a
+5. **The legs** (the procedure group ``full``, with 6), before the join, outside the region, on the legs: a
    heading word only where its straight run of T ends on a leg the aircraft may be on, a leg following them, or inside
    the region when one of them ends at the FAF (`stays_on_legs`). The union over every branch it may be on.
-6. **The legs' floor**, where rule 5 reads: a level T only where T ≥ the lowest floor of the legs it may be on − ε(T)
-   (`Standing.floor_m`, C++; in place of the DA), "no level-off" not where the aircraft is more than ε below it. No ceiling.
-   Over rule 3 (the user, 2026-11-14): there, the aircraft may climb back to the floor — rule 3 bars only the levels
-   more than ε(T) above the floor, and not the climb class.
-7. **The go-around before the MAP** (optional, with 8: `ProcedureRules.go_around`, off under ``final-intercept-da``:
-   a go-around is the signal of leaving the final and its heading is free): while G is
-   true and the aircraft is before the threshold of its runway (the MAP of these LPV procedures) and has not passed it
-   in this go-around (state `passed`), the only heading word is the course (relative 0°). P/CG MISSED APPROACH a:
-   "continue along the final approach to the MAP".
-8. **The approach after a go-around**, from the go-around until the aircraft joins a final again, where rule 7 does
-   not rule: a heading word whose straight line meets the final approach course only at the approach gate + 2 NM or
+6. **The legs' floor**, where rule 5 reads: the floor is the lowest floor of the legs it may be on (`Standing.floor_m`,
+   C++; in place of the DA). No ceiling. Over rule 3 (the user, 2026-11-14): under the floor, the aircraft may climb
+   back to it — rule 3's ceiling is then the floor.
+8. **The approach after a go-around** (the go-around group), from the go-around until the aircraft joins a final
+   again, where rule 14 does not rule: a heading word whose straight line meets the final approach course only at the approach gate + 2 NM or
    farther from the threshold (7110.65BB 5-9-1 a; the gate: the P/CG's, max(FAF + 1 NM, 5 NM)), and, where it would
    reach the course within T, at an angle of at most 30° (5-9-2 a, TBL 5-9-1). A word that meets no course is
    permitted. The quoted texts and our reading: `procedure.cpp` `go_around_rules`; the numbers: `traffic_scene.final`.
    No altitude floor after the go-around beyond rules 1 and 2 (the MVA of 4-8-9 d is not read).
-9. **The interception angle** (optional: `ProcedureRules.intercept`): out of G, before the
+9. **The interception angle** (the general group): out of G, before the
    aircraft joins a final, outside the region, a heading word whose straight line reaches the final approach course
    within T only at 30° from the course at most (7110.65BB 5-9-2 a, TBL 5-9-1). After a go-around rule 8 holds the
    same test. The text and our reading: `procedure.cpp` `intercept_rule`.
 
-10. **The go-around before the DA point** (optional: `GoAroundRules.before_da`, under ``final-intercept-da``): inside the region of the runway in force, at or past its DA point
+10. **The go-around before the DA point** (the go-around group): inside the region of the runway in force, at or past its DA point
    (`Final.da_point_m`: where the published glidepath is at the DA) the runway word "go-around" is not permitted —
    the model's own and a forced one alike. Outside the region it stays permitted. The runway column's rule, in
    `runway_allowed` (`compose.cpp`).
-11. **The floor after a go-around** (optional: `GoAroundRules.entry_floor`, under ``final-intercept-da``): from a go-around until the aircraft joins a final again, outside the region, rule 2's floor is the
+11. **The floor after a go-around** (the go-around group): from a go-around until the aircraft joins a final again, outside the region, rule 2's floor is the
    entry height (the glidepath at the FAF, `Final.entry_m`), not the DA. AIM 5-4-15 b1: "The assigned altitude must be
    maintained until intercepting the glidepath, unless cleared otherwise by ATC" (quoted in
    `docs/literature/arrival_separation/established_and_wide_parallels.md`); our reading: the vectored approach after a
    go-around meets the glidepath from its entry height or above, never from the DA. The published missed approach
-   altitude is read by rules 13 and 14, not by this rule. Inside the region rule 1 rules. More than the
-   band of "no level-off" under the entry height, the aircraft may climb back to it over rule 3 (as under rule 6).
-12. **The level-off at the floor** (optional: `ProcedureRules.level_off_horizon_s`, under every named set): "no level-off" flies its descent class's angle with no level to stop at, so one said
-   high outside the region (92 % of the recorded select sentences' "no level-off" words are, at a median 1,100 m above
-   E) flies on below the floor of rule 2 or 11 — under forced go-arounds, to the ground. Out of G, outside the
-   region, with "no level-off" in force, where the aircraft flown straight for T (Δ + the angle lead) at its ground
-   speed down its class's nominal angle would be less than the band of "no level-off" above the floor, the level-off
-   is due: the altitude column permits only the levels at or above the floor — not "unchanged", not "no level-off";
-   rule 3's ceiling and climb bar do not hold then (a level at or above the floor always exists). Elsewhere outside the
-   region "no level-off" is not said more than its band below the floor. A silent row keeps its "unchanged" (where
-   the masks meet, `compose.cpp` `silent_kept`). On the recorded select sentences (v24, Δ 4 s, under
-   ``final-intercept-da``) the level-off is due on 19 rows of 5 of 6,199 flights. An approximation, stated: the descent
-   is read at its class's nominal angle and the present ground speed, straight; the executor's ramp is not flown.
-13. **The missed approach altitude** (optional: `GoAroundRules.missed_altitude`, under ``final-intercept-da``): in G (from the row that says "go-around" until a runway word ends it) a level only where it is at
-   or above the published missed approach altitude M (`Final.missed_m`: the CIFP's at-or-above altitude of the missed
-   approach holding fix, the altitude the published missed approach climbs to) less its band, and "unchanged" not
-   where the level in force is below M by more than its band (nor "no level-off" in force: grammar rule 6 asks a level
-   then anyway) — the go-around's row says its level M or above. Measured (v24): M is 538–1,383 m above E (median
+   altitude is read by rules 13 and 14, not by this rule. Inside the region rule 1 rules. Under the entry height, the
+   aircraft may climb back to it over rule 3 (as under rule 6).
+13. **The missed approach altitude** (the go-around group): in G (from the row that says "go-around" until a runway word
+   ends it) the published missed approach altitude M (`Final.missed_m`: the CIFP's at-or-above altitude of the missed
+   approach holding fix, the altitude the published missed approach climbs to) is where the climb ends, not a target
+   each step must reach (the user, 2026-12-06): under M a target between the aircraft's height and M (the floor the
+   height, the ceiling M); at or above M, a target at or above M. No M published: no rule. Measured (v24): M is 538–1,383 m above E (median
    726 m), 175 m above the entry height at the median; the 72 recorded train go-arounds climbed to a median 781 m within
    10 min (5 % quantile 599 m). The published missed approach track is not read: the heading in G is free but for
-   rule 8 (rule 7 is off under ``final-intercept-da``) and the separation mask.
+   rule 8 and the separation mask.
 
-14. **The straight climb under the missed approach altitude** (optional: `GoAroundRules.straight_climb`, under
-   ``final-intercept-missed``): in G, where the aircraft is under M by more than the band of
+14. **The straight climb under the missed approach altitude** (the go-around group): in G, where the aircraft is under M by more than the band of
    the level nearest M (`masks.base` `under_level`, the one reading the separation mask shares), the only heading word
    is "unchanged": the go-around climbs straight (rule 13 and grammar rule 3 make it climb) until it reaches M. At or
-   above M the heading is free but for rule 8, and the go-around may level off (grammar rule 6). Our reading of
+   above M the heading is free but for rule 8. Our reading of
    7110.65BB 5-6-3 a (summarised in `docs/literature/go_around/README.md`): a missed approach is vectored below the
    minimum altitude only under facility rules, one of them with its climb uninterrupted; the MVA is not read, M stands
    for it.
 
-A mask blocks a word when it is drawn, never "unchanged" — but rules 12 and 13, in the altitude column (a due level-off,
-a go-around under its missed approach altitude). **While G (the go-around flag) is true** rules 3–6 do
-not apply (rules 7 and 8 do); a go-around clears the join and the passage below the entry height, and while G is true neither is kept.
-Rules 1 and 2 are lower limits and apply. At the row whose runway word ends G, G is false after the word: the join and the
+15. **The terrain floor** (`masks.terrain`, whose module docstring defines the grid; the user 2026-11-21), outside the
+   region (inside it rule 1): a heading word h's look-ahead floor F(h) is the highest grid floor along its straight
+   run of T = 60 s ("unchanged": the present track at the ground speed). A heading word (not "unchanged") only where
+   F(h) ≤ max(the aircraft's height, the level of its altitude class in force) — rule 14 over this part. The floor of
+   rules 2, 6 and 11 is raised to F of the row's heading word once it is drawn ("unchanged": the present track; the
+   user 2026-11-21: the heading first, then the altitude for it); before the draw — the heading draw's look-ahead at
+   the later columns — to the highest F(h) of the heading words every heading rule permits, "unchanged" included;
+   under it rule 3 does not bar the climb back (terrain over rule 3). The two floors differ both ways: a higher one
+   raises L and frees the climb back to it, so the heading draw's look-ahead is no promise that a caller's altitude
+   mask leaves a word after the draw (D62 names such a row).
+   Every aircraft's track is then an input (`permitted`'s ``track_deg``).
+16. **The terrain floor from a table** (`masks.terrain`, rule 16; the user 2026-11-22), only with 15: F(h) read from
+   the airport's look-ahead table (at or above rule 15's sampled F; a run longer than the table's last tier sampled).
+
+A heading rule never blocks "unchanged". In the altitude column "unchanged" is permitted where the band of the class
+in force meets the bounds (grammar rule 3 the same, within the reach).
+
+THE BOUNDS AND THE REACH (the user, 2026-12-06: a floor is never passed below; the floors' order and reach must not
+contradict). Each row's floor is the highest floor that applies where it rules: rule 1 inside the region; outside it
+rule 2, or rule 6 on the legs, or rule 11 after a go-around, each raised by rule 15's terrain; in G, rule 13 over them.
+The ceilings: rule 13's M under M, rule 3's height. A floor one step cannot reach (the aircraft is under it: a start
+state, a floor that rises ahead, terrain) is the highest height the step reaches — the aircraft climbs back as steeply
+as it can, no step must reach the floor —, a ceiling under the lowest reachable height that height, and a floor above
+a ceiling wins (`within_reach`, C++). So [L, U] is never empty and never below a floor the step can reach. **While G (the go-around flag) is true** rules
+3–6 do not apply (rules 8 and 14 do); a go-around clears the join and the passage below the entry height, and while G is true neither is kept.
+Rules 1 and 2 are floors and apply. At the row whose runway word ends G, G is false after the word: the join and the
 passage start again at that row (its masks read the row's own state, `permitted`, and keep it, `after_row`), not one
 row later.
 
@@ -104,9 +118,9 @@ Heights are above the airport elevation E, as the level words are. The vertical 
 artefact's (`candidates.json`); the FAF and the LPV cone are the FAA CIFP procedure's
 (`flight_scenarios.procedure_final`, `final_approach.fas_geometry`), read by `labeller.procedure`
 (`airport_finals`), and their documents' sha256 are part of a prior's identity of its masks (`procedure_digests` there).
-A prior or campaign recorded under `EARLIER_MASKS` (the glidepath − 60 m edge) opens and speaks under today's
-`PROCEDURE_MASKS` (the user, 2026-11-14: one permission; its files are not changed, and what it writes now records
-`PROCEDURE_MASKS`): `opens_under_today`.
+A prior recorded under `EARLIER_MASKS` (the glidepath − 60 m edge) opens and speaks under today's `PROCEDURE_MASKS`
+(the user, 2026-11-14: one permission; its files are not changed, and what it writes now records `PROCEDURE_MASKS`):
+`opens_under_today`. The rules a loop applies are its mask contract (`vocabulary.masks.contracts`).
 
 THE LEGS (the user, 2026-11-14: the whole GPS procedure, every branch or'd; for a model trained under them, not the
 models before, so radar vectors are not considered; every landed aircraft enters it, the final being the last part of
@@ -125,13 +139,13 @@ direction along a leg (a run back along it stays on it; the reward rules that), 
 
 THE STRUCTURE (the user, 2026-11-14: a switch acts in one place). The procedure data (each candidate's final), the state
 (where each aircraft has joined each final and dipped under its entry height) and the rules (each rules one column and
-only removes words): the columns are always the three of `ProcedureMasks.columns`. The optional rules a loop turns on
-are a value built once, when the loop is built (`ProcedureRules`); a rule that is off removes no word, and nothing else
-reads the switch. The legs before the FAF are more procedure data (`Final.legs`), state (`on_legs`) and rules (5, 6)
-of the same kind; one setting names the rules (`PROCEDURE_RULES`: "final" 1–3, "lpv-cone" 1–4, "full" 1–6,
-"final-go-around" 1–3, 7, 8, "final-intercept-go-around" 1–3, 7–9, "final-intercept-da" 1–3, 8–11, 13,
-"final-intercept-missed" 1–3, 8–11, 13, 14; rule 12 under every one). Rules 7 and 8 read two more states: `passed`, in its go-around the aircraft has passed
-a final's threshold; `reapproach`, in a go-around since it last joined a final.
+only removes words or narrows the bounds): the columns are always the two of `ProcedureMasks.columns`. The rules a loop applies are a
+value built once, when the loop is built, from its mask contract (`ProcedureRules.of`); in C++ each rule is one
+function (or one condition of the shared standing: the floor that binds), and a rule that is off removes no word and
+bounds nothing. The
+legs before the FAF are more procedure data (`Final.legs`), state (`on_legs`) and rules (5, 6) of the same kind. Where
+two rules rule one word, both apply (rule 8 permits only words rule 9 permits). Rules 8 and 11 read
+one more state: `reapproach`, in a go-around since it last joined a final.
 
 The masks are computed for every aircraft at once, in C++ (`simulation/vocabulary/cpp/`, `procedure.hpp`). This module holds
 the data and the state: each aircraft's finals as numbers by aircraft and candidate (`final_values`, in the C++ field
@@ -150,7 +164,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
 import numpy as np
@@ -159,10 +173,13 @@ from geokit import FT_M, NM_M
 from final_approach.fas_geometry import FasCourseGeometry
 from traffic_scene.final import (APPROACH_GATE_BEYOND_FAF_M, APPROACH_GATE_MIN_M, INTERCEPT_OUTSIDE_GATE_M,
                                  MAX_INTERCEPT_DEG)
-from vocabulary.airport import AirportGeometry, curvature_radius_m, published_glidepath_height_m
+from final_approach.glidepath import curvature_radius_m
+from vocabulary.airport import AirportGeometry, published_glidepath_height_m
 from vocabulary.grammar import cpp, vocabulary
-from vocabulary.spec import VocabularySpec
-from vocabulary.words import ALTITUDE, ANGLE, HEADING, Words
+from vocabulary.masks.contracts import PROCEDURE_RULES, MaskContract, Rule
+from vocabulary.masks.terrain import HORIZON_S, SAMPLE_M, SECTOR_DEG, TIERS_M
+from vocabulary.terrain import GridStack, LookaheadTable, grid_stack
+from vocabulary.words import ALTITUDE, HEADING, Words
 
 #: FAA Order 8260.58D, the W OCS: its angle is atan(θ / `OCS_SLOPE_DEGREES`) for a glidepath angle θ in degrees
 #: (Formulas 3-4-1, 3-4-5: the slope 102/θ).
@@ -197,116 +214,74 @@ X_OCS_RANGE_M = (200.0 * FT_M, 50200.0 * FT_M)
 TURN_RADIUS_M = (250.0 + 30.0) ** 2 / (math.tan(math.radians(25.49)) * 68625.4) * NM_M
 #: The most legs a final may have: the masks hold a set of legs as 64 bits.
 MOST_LEGS = 64
-#: The procedure rules a loop may speak under (the setting ``procedure_rules``; `ProcedureRules.of`): ``final`` rules
-#: 1–3, ``lpv-cone`` rules 1–4, ``full`` rules 1–6. The first is the default (the masks before rule 4).
-PROCEDURE_RULES = ("final", "lpv-cone", "full", "final-go-around", "final-intercept-go-around", "final-intercept-da",
-                   "final-intercept-missed")
-#: The set with rule 14: the separation mask `IFR_SEPARATION` is flown with it only.
-MISSED_PROCEDURE_RULES = "final-intercept-missed"
 #: How far a CIFP document's threshold may lie from the candidate's, m. MIRROR of the optimizer's
 #: `scenario_solve.FRAME_ANCHOR_TOLERANCE_M` (not on this package's import path); `tests/test_prior_speaker.py`
 #: checks the two agree.
 THRESHOLD_TOLERANCE_M = 150.0
-#: The name of this set of masks, recorded beside a prior. v5: the row whose runway word ends G reads and keeps its own
-#: state. v6: the OCS floor in place of the glidepath − 60 m edge, and the optional rule 4 (`ProcedureRules`; the
-#: user, 2026-11-14: changes made before a set is used are that set's).
-PROCEDURE_MASKS = "procedure-masks-v6"
-#: The earlier sets whose priors and campaigns open under `PROCEDURE_MASKS` (module docstring; the user, 2026-11-14).
-EARLIER_MASKS = ("procedure-masks-v5",)
+#: The name of the procedure data and of rules 1–3 a prior's files carry (its ``procedure_masks.json``, its teacher-forced
+#: val readout, `prior_validation`, and the Training view's procedure file). v5: the row whose runway word ends G reads
+#: and keeps its own state. v6: the OCS floor in place of the glidepath − 60 m edge. Which rules a loop applies is its
+#: mask contract (`vocabulary.masks.contracts`, 2026-11-21), which checkpoints and readouts of loops record. v7: the
+#: altitude rules bound the exact target (a floor and a ceiling), no angle column, rules 12 and 17 deleted
+#: (notes/two_tier4_offset_stage_b_handover.zh.md §2.4).
+PROCEDURE_MASKS = "procedure-masks-v7"
+#: The earlier sets whose priors open under `PROCEDURE_MASKS` (module docstring): none — a prior of v5 or v6 speaks
+#: angle words.
+EARLIER_MASKS: tuple[str, ...] = ()
 
 
 def opens_under_today(recorded: str) -> bool:
-    """Whether a prior or campaign whose record names the masks ``recorded`` opens and speaks under `PROCEDURE_MASKS`:
+    """Whether a prior whose record names the masks ``recorded`` opens and speaks under `PROCEDURE_MASKS`:
     today's set, or one of `EARLIER_MASKS`."""
     return recorded == PROCEDURE_MASKS or recorded in EARLIER_MASKS
 
 
-@dataclass(frozen=True)
-class GoAroundRules:
-    """Rules 7, 8, 10, 11, 13 and 14, the go-around and the approach after it (module docstring; the regulations in
-    `procedure.cpp` `go_around_rules` and `runway_allowed`): T of rule 8's angle test, s; whether rule 7 is on (the
-    sets before ``final-intercept-da``), whether rule 10 is, and whether rules 11 and 13 are; the numbers of the regulations are
-    `traffic_scene.final`'s."""
-
-    horizon_s: float
-    #: Rule 7, straight along the course to the MAP after a go-around.
-    straight_to_map: bool = True
-    #: Rule 10, "go-around" only before the DA point.
-    before_da: bool = False
-    #: Rule 11, the entry height as the floor outside the region from a go-around until a join.
-    entry_floor: bool = False
-    #: Rule 13, in G the levels at or above the published missed approach altitude.
-    missed_altitude: bool = False
-    #: Rule 14, in G under the missed approach altitude the heading "unchanged" only.
-    straight_climb: bool = False
-
-    def values(self) -> dict[str, float | bool]:
-        """The rules as the C++ masks read them (`GoAroundRules` in `procedure.hpp`)."""
-        return {"horizon_s": self.horizon_s, "gate_beyond_faf_m": APPROACH_GATE_BEYOND_FAF_M,
-                "gate_min_m": APPROACH_GATE_MIN_M, "outside_gate_m": INTERCEPT_OUTSIDE_GATE_M,
-                "max_intercept_deg": MAX_INTERCEPT_DEG, "straight_to_map": self.straight_to_map,
-                "before_da": self.before_da, "entry_floor": self.entry_floor,
-                "missed_altitude": self.missed_altitude, "straight_climb": self.straight_climb}
-
-
-@dataclass(frozen=True)
-class InterceptRules:
-    """Rule 9, the interception angle before the join (module docstring; the regulation in `procedure.cpp`
-    `intercept_rule`): T of its test, s; the angle is `traffic_scene.final`'s."""
-
-    horizon_s: float
-
-    def values(self) -> dict[str, float]:
-        """The rule as the C++ masks read it (`InterceptRules` in `procedure.hpp`)."""
-        return {"horizon_s": self.horizon_s, "max_intercept_deg": MAX_INTERCEPT_DEG}
+#: The rules on when a loop names none: rules 1–3, the final and the DA floor (a prior's teacher-forced readout,
+#: `prior_validation`; a speaker built without a contract).
+ALWAYS_ON = frozenset({Rule.OCS_FLOOR, Rule.DA_FLOOR, Rule.NO_CLIMB_BEFORE_JOIN})
+#: The rules that read T, the time a heading word is flown straight before another can act.
+HEADING_HORIZON_RULES = frozenset({Rule.LPV_CONE, Rule.LEGS, Rule.REAPPROACH, Rule.INTERCEPT_ANGLE})
 
 
 @dataclass(frozen=True)
 class ProcedureRules:
-    """The optional rules a speaking loop turns on (module docstring: the structure), built once when the loop is
-    built; rules 1–3 are always on and not here. The default: every optional rule off."""
+    """The procedure rules a speaking loop applies (module docstring: the structure) and the times they read, built once
+    when the loop is built from its mask contract (`of`). ``rules``: procedure rules only (`contracts.PROCEDURE_RULES`);
+    ``heading_horizon_s``: T of rules 4, 5, 8 and 9, required where one of them is on. The default: `ALWAYS_ON`.
+    ``due_s``: the row interval Δ, always given — an altitude target is due one Δ after it is said, and rule 1 reads the
+    OCS where it is due (one Δ on along the final at the ground speed; the user, 2026-12-06)."""
 
-    #: Rules 4 and 5: T, the time a heading word is flown straight before another can act, s. None: off.
-    lateral_horizon_s: float | None = None
-    #: Rules 5 and 6, the legs before the FAF; on only with T.
-    branches: bool = False
-    #: Rules 7 and 8, the go-around and the approach after it. None: off.
-    go_around: GoAroundRules | None = None
-    #: Rule 9, the interception angle before the join. None: off.
-    intercept: InterceptRules | None = None
-    #: Rule 12, the level-off at the floor outside the region: T, the time before a word said at the next row acts
-    #: (Δ + the angle lead), s. None: off.
-    level_off_horizon_s: float | None = None
+    rules: frozenset[Rule] = ALWAYS_ON
+    heading_horizon_s: float | None = None
+    due_s: float = field(kw_only=True)
 
     def __post_init__(self) -> None:
-        if self.branches and self.lateral_horizon_s is None:
-            raise ValueError("the rules of the legs (5, 6) read T: they are on only with a lateral horizon")
+        object.__setattr__(self, "rules", frozenset(Rule(r) for r in self.rules))
+        if not self.rules <= PROCEDURE_RULES:
+            raise ValueError(f"procedure rules: {sorted(self.rules - PROCEDURE_RULES)} act in the loops, not here")
+        if (Rule.LEGS in self.rules) != (Rule.LEGS_FLOOR in self.rules):
+            raise ValueError("rules 5 and 6 read the same legs, one with the other")
+        if (self.heading_horizon_s is None) != (not self.rules & HEADING_HORIZON_RULES):
+            raise ValueError("T of rules 4, 5, 8 and 9 is given exactly where one of them is on")
+        if not self.due_s > 0.0:
+            raise ValueError(f"the row interval Δ the targets are due after: {self.due_s} s")
 
     @staticmethod
-    def of(name: str, interval_s: float, spec: VocabularySpec) -> ProcedureRules:
-        """The rules ``name`` (`PROCEDURE_RULES`) of a loop of row interval Δ ``interval_s``, T = Δ + the heading lead
-        (`VocabularySpec.heading_lead_s`): rule 4 with T under ``lpv-cone`` and ``full``, the legs under ``full``,
-        rules 7 and 8 with T under ``final-go-around`` and ``final-intercept-go-around``, rule 9 with T under
-        ``final-intercept-go-around``; ``final-intercept-da``: rules 8 and 9 with T and rules 10, 11 and 13,
-        no rule 7; ``final-intercept-missed``: those and rule 14. Rule 12 under every set, with its own T = Δ + the angle lead (`VocabularySpec.angle_lead_s`)."""
-        if name not in PROCEDURE_RULES:
-            raise ValueError(f"procedure rules {name!r}: not one of {PROCEDURE_RULES}")
-        horizon = interval_s + spec.heading_lead_s
-        da = name in ("final-intercept-da", "final-intercept-missed")
-        go_around = (GoAroundRules(horizon, straight_to_map=False, before_da=True, entry_floor=True,
-                                   missed_altitude=True, straight_climb=name == "final-intercept-missed") if da
-                     else GoAroundRules(horizon) if name in ("final-go-around", "final-intercept-go-around") else None)
-        return ProcedureRules(horizon if name in ("lpv-cone", "full") else None, name == "full", go_around,
-                              InterceptRules(horizon) if name in ("final-intercept-go-around", "final-intercept-da",
-                                                                  "final-intercept-missed") else None, interval_s + spec.angle_lead_s)
+    def of(contract: MaskContract, interval_s: float) -> ProcedureRules:
+        """The procedure rules of the mask contract ``contract`` (`contracts.MaskContract.procedure`) in a loop of row
+        interval Δ ``interval_s``: T = 2Δ for rules 4, 5, 8 and 9 where one of them is on — after a heading word, the
+        next one is said a Δ later at the earliest, and its track is reached one Δ after that (step targets: a word
+        says the value at the next row)."""
+        rules = contract.procedure
+        return ProcedureRules(rules, 2.0 * interval_s if rules & HEADING_HORIZON_RULES else None, due_s=interval_s)
 
-    def go_around_values(self) -> dict[str, float | bool] | None:
-        """Rules 7, 8, 10, 11, 13 and 14 as the C++ masks read them, None when off."""
-        return None if self.go_around is None else self.go_around.values()
-
-    def intercept_values(self) -> dict[str, float] | None:
-        """Rule 9 as the C++ masks read it, None when off."""
-        return None if self.intercept is None else self.intercept.values()
+    def values(self) -> dict[str, object]:
+        """The rules as the C++ masks read them (`procedure_rules` in `bindings/module.cpp`): the rules' numbers, T (0
+        where no rule reads it), Δ and the regulations' numbers of rules 8 and 9 (`traffic_scene.final`)."""
+        return {"rules": sorted(int(r) for r in self.rules),
+                "heading_horizon_s": self.heading_horizon_s or 0.0, "due_s": self.due_s,
+                "max_intercept_deg": MAX_INTERCEPT_DEG, "gate_beyond_faf_m": APPROACH_GATE_BEYOND_FAF_M,
+                "gate_min_m": APPROACH_GATE_MIN_M, "outside_gate_m": INTERCEPT_OUTSIDE_GATE_M}
 
 
 @dataclass(frozen=True)
@@ -462,9 +437,15 @@ class Final:
     faf_m: float                    # the FAF's distance before the threshold along the course
     cone: FasCourseGeometry
     legs: tuple[Leg, ...]
-    #: the published missed approach altitude above E (the CIFP's MAHF altitude,
-    #: `ProcedureSkeleton.missed_altitude_m`; rule 13)
+    #: the published missed approach altitude above E (the candidate's `VerticalPath.missed_altitude_m` less E, as
+    #: `labeller.procedure.airport_finals` writes it; rule 13); refused where not a number — every published branch
+    #: has its MAHF altitude (`flight_scenarios.procedure_final`)
     missed_m: float
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.missed_m):
+            raise ValueError(f"{self.geometry.code} candidate {self.index}: no missed approach altitude M "
+                             f"({self.missed_m})")
 
     @property
     def threshold_m(self) -> float:
@@ -532,7 +513,7 @@ class Final:
     def _region(self, e: np.ndarray, n: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """``(inside, floor)`` at the points ``(e, n)`` (any shape, broadcast), each in their shape (`cpp.region`)."""
         e, n = np.broadcast_arrays(np.asarray(e, dtype=np.float64), np.asarray(n, dtype=np.float64))
-        inside, floor = cpp.region(np.repeat(self.values()[None], e.size, axis=0), np.ascontiguousarray(e.ravel()),
+        inside, floor, _ = cpp.region(np.repeat(self.values()[None], e.size, axis=0), np.ascontiguousarray(e.ravel()),
                                    np.ascontiguousarray(n.ravel()))
         return inside.reshape(e.shape), floor.reshape(e.shape)
 
@@ -545,9 +526,19 @@ class Final:
         region."""
         return self._region(e, n)[1]
 
+
+def within_reach(bounds_m: tuple[float, float], reach_m: tuple[float, float]) -> tuple[float, float]:
+    """(floor, ceiling), metres above E: one aircraft's bounds (`ProcedureMasks.bounds`) within its step's reach
+    ``reach_m`` (L, U), as the speaking loop reads them (C++ `within_reach`): a floor above the reach is the highest
+    reachable height, a ceiling under it the lowest, a floor above the ceiling wins. NaN: no bound on that side."""
+    floor, ceiling = (float(v) for v in bounds_m)
+    lower, upper = (float(v) for v in reach_m)
+    return cpp.procedure_within_reach(floor, ceiling, lower, upper)
+
+
 def entry_low_m(final: Final, words: Words) -> float:
     """The entry height less the band of the level nearest it: below this, an aircraft passed under (rule 3)."""
-    return final.entry_m - words.altitude_tolerance_m(words.altitude_index(final.entry_m))
+    return final.entry_m - words.altitude_tolerance_m(words.level_class(words.altitude_index(final.entry_m)))
 
 
 def final_values(finals: Sequence[Sequence[Final]], width: int) -> np.ndarray:
@@ -587,12 +578,25 @@ class ProcedureMasks:
     candidates, in the pointer's order) and, as of its newest row, where it has joined each and dipped under its entry
     height before that (`track`, a row at a time), every aircraft at once, under the optional rules ``rules``."""
 
-    #: the columns the rules rule, always all three (an optional rule that is off removes no word of its column)
-    columns = (HEADING, ALTITUDE, ANGLE)
+    #: the columns the rules rule, always both (an optional rule that is off removes no word of its column)
+    columns = (HEADING, ALTITUDE)
 
-    def __init__(self, finals: Sequence[Sequence[Final]], words: Words, rules: ProcedureRules = ProcedureRules()
-                 ) -> None:
+    def __init__(self, finals: Sequence[Sequence[Final]], words: Words, rules: ProcedureRules) -> None:
         self.finals, self.words, self.rules = [tuple(f) for f in finals], words, rules
+        #: rule 15's floors of each aircraft, m above E (`vocabulary.terrain.GridStack` of its airport's
+        #: `AirportGeometry.terrain`); None where rule 15 is off
+        self.terrain: GridStack | None = None
+        if Rule.TERRAIN in rules.rules:
+            self.terrain = grid_stack([f[0].geometry for f in self.finals], "floor_msl", above_elevation=True)
+        #: rule 16's look-ahead table of each airport by code (`AirportGeometry.lookahead`, shared, never copied); None
+        #: where rule 16 is off
+        self.tables: dict[str, LookaheadTable] | None = None
+        if Rule.TERRAIN_TABLE in rules.rules:
+            self.tables = {f[0].geometry.code: f[0].geometry.require_lookahead() for f in self.finals}
+            for table in self.tables.values():
+                if table.sector_deg != SECTOR_DEG or tuple(table.tiers_m) != TIERS_M:
+                    raise ValueError(f"{table.code}: a look-ahead table of {table.sector_deg}° and {table.tiers_m}, "
+                                     f"rule 16 reads {SECTOR_DEG}° and {TIERS_M}")
         width = max(len(f) for f in self.finals)
         self.joined = np.zeros((len(self.finals), width), dtype=bool)
         self.dipped = np.zeros((len(self.finals), width), dtype=bool)
@@ -611,8 +615,9 @@ class ProcedureMasks:
         self.on_legs = np.zeros((len(self.finals), width), dtype=np.uint64)
         #: each aircraft has been in a go-around and has not joined a final since (rule 8)
         self.reapproach = np.zeros(len(self.finals), dtype=bool)
-        #: in its go-around, each aircraft has passed each final's threshold (rule 7)
-        self.passed = np.zeros((len(self.finals), width), dtype=bool)
+        #: each aircraft is drawn for the forced go-around and has not yet gone around (`masks.forced`; none unless a
+        #: training round draws them, `force`)
+        self.forced = np.zeros(len(self.finals), dtype=bool)
 
     def select(self, indices: Sequence[int]) -> ProcedureMasks:
         """The masks of the aircraft ``indices`` (repeats permitted), in that order, with their state (a speaker's
@@ -628,7 +633,9 @@ class ProcedureMasks:
         out.legs, out.following = self.legs[indices].copy(), self.following[indices].copy()
         out.on_legs = self.on_legs[indices].copy()
         out.reapproach = self.reapproach[indices].copy()
-        out.passed = self.passed[indices].copy()
+        out.forced = self.forced[indices].copy()
+        out.terrain = None if self.terrain is None else self.terrain.select(indices)
+        out.tables = self.tables
         return out
 
     @staticmethod
@@ -648,15 +655,19 @@ class ProcedureMasks:
         out.finals = [masks.finals[b] for (masks, _), i in zip(parts, index) for b in i]
         out.words, out.rules = first.words, first.rules
         for name in ("joined", "dipped", "cleared", "entry_low", "n_candidates", "values", "on_legs", "reapproach",
-                     "passed"):
+                     "forced"):
             setattr(out, name, rows(lambda masks, name=name: getattr(masks, name)))
         out.legs, out.following = leg_values(out.finals, out.values.shape[1])   # the parts' L may differ
+        out.terrain = (None if first.terrain is None else
+                       GridStack.together([masks.terrain.select(i) for (masks, _), i in zip(parts, index)]))
+        out.tables = None if first.tables is None else {code: table for masks, _ in parts
+                                                        for code, table in masks.tables.items()}
         return out
 
     def keep(self, earlier: ProcedureMasks, aircraft: np.ndarray) -> None:
         """The state of the aircraft ``aircraft`` (``[B]`` bool) set back to ``earlier``'s (a copy of these masks, the
         same aircraft): a row that is not one of theirs takes nothing on (an aircraft that has not joined its loop)."""
-        for name in ("joined", "dipped", "cleared", "on_legs", "reapproach", "passed"):
+        for name in ("joined", "dipped", "cleared", "on_legs", "reapproach", "forced"):
             value = getattr(self, name).copy()
             value[aircraft] = getattr(earlier, name)[aircraft]
             setattr(self, name, value)
@@ -667,6 +678,7 @@ class ProcedureMasks:
         require_float64(e, n, height_m)
         self.cleared = np.asarray(go_around, dtype=bool).copy()
         self.reapproach = self.reapproach | self.cleared
+        self.forced = self.forced & ~self.cleared                       # the first approach ends with a go-around
         self._take_on(self.cleared, ~self.cleared, e, n, height_m)
 
     def after_row(self, e: np.ndarray, n: np.ndarray, height_m: np.ndarray, go_around: np.ndarray) -> None:
@@ -683,40 +695,104 @@ class ProcedureMasks:
         ``(e, n)``, ``height_m`` — on each final, joined once inside its region, dipped once under its entry height
         before joining it, its legs (`procedure.cpp` `legs_after`) until it joins; the others unchanged. An aircraft
         that has joined a final is no longer in its approach after a go-around (rule 8)."""
-        self.joined, self.dipped, self.on_legs, self.passed = cpp.take_on(self.arrays(), clear, take, e, n, height_m)
+        self.joined, self.dipped, self.on_legs = cpp.take_on(self.arrays(), clear, take, e, n, height_m)
         self.reapproach = self.reapproach & ~self.joined.any(axis=1)
+
+    def force(self, aircraft: np.ndarray) -> None:
+        """The aircraft ``aircraft`` (``[B]`` bool) drawn for the forced go-around (`masks.forced`), before the first
+        row of their loop."""
+        aircraft = np.asarray(aircraft, dtype=bool)
+        if aircraft.shape != self.forced.shape:
+            raise ValueError(f"forced aircraft of shape {aircraft.shape}, not {self.forced.shape}")
+        self.forced = aircraft.copy()
+
+    def forced_due(self, runway: np.ndarray, e: np.ndarray, n: np.ndarray) -> np.ndarray:
+        """``[B]``: the aircraft whose go-around is forced at this row (`masks.forced`): drawn and not yet gone around,
+        a runway ``runway`` in force before the row (-1: none) and at ``(e, n)`` inside its final's region (past the FAF,
+        inside the LPV cone), before its DA point."""
+        require_float64(e, n)
+        runway = np.asarray(runway, dtype=np.int64)
+        due = self.forced & (runway >= 0)
+        if not due.any():
+            return due
+        rows = np.flatnonzero(due)
+        values = self.values[rows, runway[rows]]
+        inside, _, before = cpp.region(np.ascontiguousarray(values), np.ascontiguousarray(e[rows]),
+                                       np.ascontiguousarray(n[rows]))
+        da_point = values[:, cpp.FINAL_FIELDS.index("da_point_m")]
+        due[rows] = inside & (before > da_point)
+        return due
 
     def arrays(self) -> tuple[np.ndarray, ...]:
         """The finals and the state as the C++ masks read them: ``(values, joined, dipped, cleared, entry_low, legs,
-        following, on_legs, reapproach, passed)``."""
+        following, on_legs, reapproach)``."""
         return (self.values, self.joined, self.dipped, self.cleared, self.entry_low, self.legs, self.following,
-                self.on_legs, self.reapproach, self.passed)
+                self.on_legs, self.reapproach)
+
+    def _inputs(self, runway: np.ndarray, go_around: np.ndarray, e: np.ndarray, n: np.ndarray, height_m: np.ndarray,
+                ground_speed_mps: np.ndarray, altitude_in_force: np.ndarray, air, need_air: bool) -> tuple:
+        """The arguments `permitted` and `bounds` pass the C++ masks after the vocabulary: refused where an
+        air-referenced vocabulary's heading runs read no ``air`` (``need_air``) or a ground-referenced one is given
+        one."""
+        require_float64(e, n, height_m, ground_speed_mps)
+        air_words = self.words.spec.words_frame == "air"
+        if (air is not None and not air_words) or (air is None and air_words and need_air):
+            what = "each aircraft's airspeed and wind (``air``)" if air is None else "no airspeed or wind"
+            raise ValueError(f"a {self.words.spec.words_frame}-referenced vocabulary's heading masks read {what}")
+        return (self.arrays(), self.n_candidates, np.asarray(runway, dtype=np.int64), np.asarray(go_around, dtype=bool),
+                e, n, height_m, ground_speed_mps, np.asarray(altitude_in_force, dtype=np.int64), self.rules.values(),
+                None if air is None else tuple(np.ascontiguousarray(a, dtype=np.float64) for a in air))
 
     def permitted(self, column: int, runway: np.ndarray, go_around: np.ndarray, e: np.ndarray, n: np.ndarray,
                   height_m: np.ndarray, ground_speed_mps: np.ndarray, altitude_in_force: np.ndarray,
-                  angle_in_force: np.ndarray) -> np.ndarray:
-        """``[B, words]`` (`vocabulary.grammar.column_words` order) of ``column``: the words each aircraft may say at
-        its newest row, under the runway ``runway`` and G ``go_around`` in force after this row's runway word, at
-        ``(e, n)``, ``height_m`` above E, at the ground speed ``ground_speed_mps``, with the altitude and angle words
-        ``altitude_in_force``, ``angle_in_force`` in force before the row (`UNCHANGED`: none). "Unchanged" is
-        permitted but in the altitude column where the level-off is due (rule 12).
-        Each aircraft's rules on its runway's final: the climb barred (rule 3) after it dipped under the entry height
-        before joining, out of G; the levels and "no level-off" at or above the OCS floor inside the region (rule 1),
-        the levels at or above the DA outside it (rule 2), each within its band; when ``rules`` turn it on, inside the
-        region and out of G, the heading words whose straight run of T ends inside it (rule 4); when they turn the legs
-        on, before the join, out of G and on the legs, the heading words whose run ends on a leg it may be on or one
-        following them (rule 5) and the levels at or above their lowest floor (rule 6); when they turn the go-around
-        on, in G before the threshold until it passes it the course alone (rule 7), and after a go-around until a join the heading words
-        that intercept the course outside the approach gate + 2 NM at 30° at most (rule 8); when they turn rule 9 on,
-        out of G before a join the heading words that reach the course within T at 30° at most; when they turn rule 11
-        on, after a go-around until a join the entry height in place of the DA; when they turn rule 12 on, the
-        level-off at the floor outside the region (module docstring)."""
-        require_float64(e, n, height_m, ground_speed_mps)
-        return cpp.procedure_permitted(vocabulary(self.words), column, self.arrays(),
-                                       self.n_candidates, np.asarray(runway, dtype=np.int64),
-                                       np.asarray(go_around, dtype=bool), e, n, height_m, ground_speed_mps,
-                                       np.asarray(altitude_in_force, dtype=np.int64),
-                                       np.asarray(angle_in_force, dtype=np.int64),
-                                       self.rules.lateral_horizon_s, self.rules.branches,
-                                       self.rules.go_around_values(), self.rules.intercept_values(),
-                                       self.rules.level_off_horizon_s)
+                  air: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
+                  track_deg: np.ndarray | None = None, heading_said: np.ndarray | None = None) -> np.ndarray:
+        """``[B, words]`` (`vocabulary.grammar.column_words` order) of ``column`` (heading or altitude): the words each
+        aircraft may say at its newest row, under the runway ``runway`` and G ``go_around`` in force after this row's
+        runway word, at ``(e, n)``, ``height_m`` above E, at the ground speed ``ground_speed_mps``, with the altitude
+        class ``altitude_in_force`` in force before the row (`UNCHANGED`: none); ``air`` under an air-referenced
+        vocabulary each aircraft's true airspeed and the wind at it (east, north), the motion a heading word's straight
+        run reads (C++ `AirMotion`; None: ground-referenced). The heading column: rules 4, 5, 8, 9, 14, 15, "unchanged"
+        always permitted. The altitude column: a class where its band meets `bounds`, "unchanged" where the class in
+        force does. Each aircraft's rules on its runway's final, those ``rules`` turn on (module docstring); rule 15
+        reads each aircraft's track ``track_deg`` (compass degrees true; refused without it where rule 15 is on,
+        `terrain_inputs`) and, in the altitude column, the row's heading words ``heading_said`` once drawn (None:
+        before the draw, the highest floor of every permitted heading word)."""
+        (arrays, candidates, runway, go_around, e, n, height_m, speed, altitude, rules, air) = self._inputs(
+            runway, go_around, e, n, height_m, ground_speed_mps, altitude_in_force, air, column == HEADING)
+        return cpp.procedure_permitted(vocabulary(self.words), column, arrays, candidates, runway, go_around, e, n,
+                                       height_m, speed, altitude, rules, air=air,
+                                       **self.terrain_inputs(track_deg, heading_said))
+
+    def bounds(self, runway: np.ndarray, go_around: np.ndarray, e: np.ndarray, n: np.ndarray, height_m: np.ndarray,
+               ground_speed_mps: np.ndarray, altitude_in_force: np.ndarray,
+               air: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None, track_deg: np.ndarray | None = None,
+               heading_said: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """(floor ``[B]``, ceiling ``[B]``), metres above E: the heights an altitude target may be said at under the
+        altitude rules (module docstring: 1, 2, 3, 6, 11, 13, 15; NaN: no bound on that side), the ceiling never above
+        the top of the grid (the upper edge of the highest band: a real ceiling, the user 2026-12-06); the inputs as
+        `permitted`'s (``air`` refused when missing under an air-referenced vocabulary where rule 15 is on: its floor is
+        the terrain ahead of the heading word's run in the air). Grammar rule 3 intersects them with the reach."""
+        (arrays, candidates, runway, go_around, e, n, height_m, speed, altitude, rules, air) = self._inputs(
+            runway, go_around, e, n, height_m, ground_speed_mps, altitude_in_force, air, self.terrain is not None)
+        return cpp.procedure_bounds(vocabulary(self.words), arrays, candidates, runway, go_around, e, n, height_m,
+                                    speed, altitude, rules, air=air, **self.terrain_inputs(track_deg, heading_said))
+
+    def terrain_inputs(self, track_deg: np.ndarray | None, heading_said: np.ndarray | None = None
+                       ) -> dict[str, object]:
+        """Rule 15's inputs of the C++ masks (``terrain``, ``track_deg``, ``heading_words``; rule 16's ``tables``): none
+        where it is off; where it is on, the terrain, each aircraft's track ``track_deg`` (refused when not given), the
+        row's heading words ``heading_said`` once drawn (module docstring, rule 15) and, under rule 16, each airport's
+        look-ahead table in the order of the grids."""
+        if self.terrain is None:
+            return {}
+        if track_deg is None:
+            raise ValueError("rule 15 reads each aircraft's track (``track_deg``): none given")
+        require_float64(track_deg)
+        out = {"terrain": (*self.terrain.arrays(), SAMPLE_M, HORIZON_S), "track_deg": track_deg}
+        if self.tables is not None:   # rule 16: each airport's table, in the order of the grids
+            out["tables"] = ([self.tables[code].values for code in self.terrain.codes], SECTOR_DEG,
+                             np.array(TIERS_M, dtype=np.float64))
+        if heading_said is not None:
+            out["heading_words"] = np.ascontiguousarray(heading_said, dtype=np.int64)
+        return out

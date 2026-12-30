@@ -39,9 +39,9 @@ def test_the_page_mirrors_the_solvers_of_the_answers():
 def test_the_page_mirrors_the_optimizer_s_methods_and_the_library_s_defaults():
     import re
 
-    import scenario_solve as ss
-    from collocation.optimizer import DEFAULT_N_SEG_PER_PHASE
-    from optimization_run_config import FITTING_SCHEMES
+    import optimization.scenario_solve as ss
+    from optimization.collocation.optimizer import DEFAULT_N_SEG_PER_PHASE
+    from optimization.optimization_run_config import FITTING_SCHEMES
 
     text = (solve_service.REPO_ROOT / "apps/frontend/src/data/solve.ts").read_text(encoding="utf-8")
     found = re.search(r"export const OPTIMIZER_FITTINGS = \[([^\]]*)\]", text)

@@ -18,10 +18,11 @@ from ts_transformer.experiments import campaign_test as test_run
 from ts_transformer.multi.joint import joint_modules
 from ts_transformer.post.traffic_attention import traffic_modules
 from ts_transformer.post.reward import LANDED, LOST_SEPARATION
-from ts_transformer.tests.support import InProcessSpeakers
+from ts_transformer.tests.support import V9_NO_CEILING, V9_NO_SEPARATION, InProcessSpeakers
 from ts_transformer.tests.test_campaign_validation_stage_d import WORKERS, campaign  # noqa: F401
 from ts_transformer.tests.test_round_loop import _context
 from ts_transformer.tests.test_window_loop import DELTA, setup  # noqa: F401
+from vocabulary.masks.contracts import DEFAULT_CONTRACT
 
 #: The place of the list's one window in its set (kept in the readout's line).
 PLACE = 7
@@ -46,9 +47,9 @@ def read(campaign, setup, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(list_read, "opened_from", lambda d: list_read.Path(development) if d == artefact else None)
     monkeypatch.setattr(list_read, "held_out_airport", lambda d: None)
     monkeypatch.setattr(list_read, "open_closed_loop", lambda *a: (None, {}, None))
-    monkeypatch.setattr(list_read, "open_context", lambda prior, instructions, *a, **k: (
-        asked.append(("context", instructions.name, k["formal"], k["procedure_rules"])), replace(context, splits={}))[1])
-    monkeypatch.setattr(list_read, "split_data", lambda instructions, split_name, *a: (
+    monkeypatch.setattr(list_read, "open_context", lambda paths, *a, **k: (
+        asked.append(("context", paths.instructions.name, k["formal"], k["masks"])), replace(context, splits={}))[1])
+    monkeypatch.setattr(list_read, "split_data", lambda instructions, split_name, *a, **k: (
         asked.append(("split", split_name)), train)[1])
     monkeypatch.setattr(list_read, "claim_test_read", lambda instructions, model, reader, out_dir, options: (
         asked.append(("claim", reader, model.parent.name, options)), "claim")[1])
@@ -86,7 +87,7 @@ def test_a_round_is_read_once_on_the_fixed_list_claimed_before_the_test_days_ope
     campaign, windows, asked = read
     out = tmp_path / "test_read"
     assert test_run.main(_argv(campaign, out, windows, "--test")) == 0
-    assert asked == [("profiles",), ("context", "test_artefact", True, "final"),
+    assert asked == [("profiles",), ("context", "test_artefact", True, DEFAULT_CONTRACT),
                      ("claim", "campaign_test_real", "round_0",
                       {"windows": str(windows / "real.json"), "list": "real", "campaign": str(campaign), "round": 0,
                        "switched_off": None, "device": "cpu"}),
@@ -119,39 +120,20 @@ def test_a_list_of_the_val_days_is_read_without_a_claim_and_a_test_list_only_wit
     assert not list(tmp_path.glob("[ab]"))
 
 
-def test_a_read_under_other_procedure_rules_is_its_own_reader_and_records_them(read, tmp_path):
-    """The user, 2026-11-16: a round read again under other procedure rules than its campaign's (``--procedure-rules``)
-    flies under them, is claimed by its own reader and records them; the campaign's own rules named are refused."""
+def test_a_read_under_another_mask_contract_is_its_own_reader_and_records_it(read, tmp_path):
+    """The user, 2026-11-16 / 11-21: a round read again under another mask contract than its campaign's (``--masks``)
+    flies under it, is claimed by its own reader and records it; the campaign's own named is refused before the
+    claim."""
     campaign, windows, asked = read
-    out = tmp_path / "full"
-    assert test_run.main(_argv(campaign, out, windows, "--test", "--procedure-rules", "full")) == 0
-    assert ("context", "test_artefact", True, "full") in asked
-    assert [a[1] for a in asked if a[0] == "claim"] == ["campaign_test_real_full"]
-    assert json.loads((out / "config.json").read_text())["procedure_rules"] == "full"
+    for contract in (V9_NO_SEPARATION, V9_NO_CEILING):
+        out = tmp_path / contract.name
+        assert test_run.main(_argv(campaign, out, windows, "--test", "--masks", contract.name)) == 0
+        assert ("context", "test_artefact", True, contract) in asked
+        assert [a[1] for a in asked if a[0] == "claim"][-1] == f"campaign_test_real_{contract.name}"
+        assert json.loads((out / "config.json").read_text())["mask_contract"] == contract.name
     with pytest.raises(SystemExit, match="campaign's own"):
-        test_run.main(_argv(campaign, tmp_path / "final", windows, "--test", "--procedure-rules", "final"))
-
-
-def test_a_read_under_another_speed_mask_is_its_own_reader_and_records_it(read, tmp_path, monkeypatch):
-    """The user, 2026-11-18: a round read again under another speed mask than its campaign's (``--speed-mask``) flies
-    under it, is claimed by its own reader and records it; the campaign's own mask named, and a mask its procedure rules
-    do not allow, are refused before the claim."""
-    campaign, windows, asked = read
-    own = json.loads((campaign / "campaign.json").read_text())["inputs"]["settings"]["speed_mask"]
-    other = next(m for m in ("crossing", "least-gap") if m != own)
-    opened = list_read.open_context
-    masks = []
-    monkeypatch.setattr(list_read, "open_context", lambda *a, **k: (masks.append(k["speed_mask"]), opened(*a, **k))[1])
-    out = tmp_path / "mask"
-    assert test_run.main(_argv(campaign, out, windows, "--test", "--speed-mask", other)) == 0
-    assert masks == [other]
-    assert [a[1] for a in asked if a[0] == "claim"] == [f"campaign_test_real_{other}"]
-    assert json.loads((out / "config.json").read_text())["speed_mask"] == other
-    with pytest.raises(SystemExit, match="campaign's own"):
-        test_run.main(_argv(campaign, tmp_path / "own", windows, "--test", "--speed-mask", own))
-    with pytest.raises(SystemExit, match="ifr-separation"):
-        test_run.main(_argv(campaign, tmp_path / "rules", windows, "--test", "--speed-mask", "ifr-separation"))
-    assert len([a for a in asked if a[0] == "claim"]) == 1 and not (tmp_path / "rules").exists()
+        test_run.main(_argv(campaign, tmp_path / "own", windows, "--test", "--masks", DEFAULT_CONTRACT.name))
+    assert len([a for a in asked if a[0] == "claim"]) == 2 and not (tmp_path / "own").exists()
 
 
 @pytest.mark.parametrize("module, modules", [("traffic", traffic_modules), ("joint", joint_modules)])

@@ -13,7 +13,6 @@ Orchestration only — it wires the pieces together:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from aircraft.aero_params import aero_params_for_aircraft
@@ -21,9 +20,9 @@ from aircraft.aircraft_sets import Aircraft
 from aircraft.identity import AircraftIdentity, get_default_identity_resolver
 from aircraft.performance_index import index_entry, performance_index_identity
 
-from .datum import MSL_ALTITUDE_SOURCE, flight_to_msl, flights_to_msl
+from .datum import MSL_ALTITUDE_SOURCE, flight_to_msl
 from .fitted_approach import UnusableFittedApproach, fit_flight_final_approach
-from .identity import flight_key
+from trajectory_data_process.identity import flight_key
 from .runway_target import published_runway_target, threshold_target_state
 from .scenario import (
     UNKNOWN_WITHOUT_DYNAMICS,
@@ -72,7 +71,7 @@ def build_scenario(
     assumed, so a scenario cannot be built on the wrong vertical datum no matter which
     loader produced the dict — this bug reached three separate load paths. The conversion
     is idempotent (keyed on ``altitude_source``), so callers that already used
-    :func:`load_model_arrivals` pay only a tag check. See ``data_pipe/flight_scenarios/datum.py``.
+    :func:`datum.flights_to_msl` pay only a tag check. See ``data_pipe/flight_scenarios/datum.py``.
     """
     if target_from_threshold and target_from_fitted_adsb:
         raise ValueError("threshold and fitted ADS-B targets are mutually exclusive")
@@ -218,36 +217,6 @@ def scenario_from_rows(
     return scenario
 
 
-def build_scenarios_from_arrivals(
-    arrivals: str | Path | list[dict[str, Any]],
-    *,
-    airport: str | None = None,
-    mass_kg: float | None = None,
-    window_s: float = DEFAULT_WINDOW_S,
-    target_from_threshold: bool = False,
-    target_from_fitted_adsb: bool = False,
-    aircraft_provider: str = "auto",
-) -> list[FlightScenario]:
-    """Build a scenario per flight in an arrival manifest (or already-loaded list).
-
-    ``arrivals`` may be an airport harvest root, ``arrivals/manifest.json``, or an
-    already-loaded list. Each flight's identity is resolved from its own declared type or
-    ``icao24`` (so a mixed-fleet file gets per-flight types). ``airport`` and
-    ``target_from_threshold`` are forwarded to
-    :func:`build_scenario`.
-    """
-    flights = load_model_arrivals(arrivals)
-    return [
-        build_scenario(
-            flight, airport=airport, mass_kg=mass_kg, window_s=window_s,
-            target_from_threshold=target_from_threshold,
-            target_from_fitted_adsb=target_from_fitted_adsb,
-            aircraft_provider=aircraft_provider,
-        )
-        for flight in flights
-    ]
-
-
 @dataclass(frozen=True, slots=True)
 class _AircraftSelection:
     aircraft: Aircraft | None           # None: no dynamics (only when not required)
@@ -364,22 +333,3 @@ def _resolve_aircraft(
     )
 
 
-def load_model_arrivals(arrivals: str | Path | list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Manifest-rostered arrivals entering the modeling plane: HAE converted to MSL.
-
-    Every consumer that turns an observed track into modeling state must come through here
-    -- both the scenario builder and ``write_reference_records`` -- because a scenario built
-    on MSL and a reference record built on HAE would be 30 m apart while looking identical.
-    See ``data_pipe/flight_scenarios/datum.py`` for why the conversion is here and not in the harvest.
-    """
-    if isinstance(arrivals, (str, Path)):
-        # Local import keeps the data-plane package from becoming part of
-        # flight_scenarios' import graph. ``harvest.airports`` imports only the datum
-        # conversion below; an eager arrival import here would loop back into the
-        # partially initialized airport module.
-        from trajectory_data_process.harvest.arrivals import load_arrival_flights
-
-        flights = load_arrival_flights(arrivals)
-    else:
-        flights = arrivals
-    return flights_to_msl(flights)

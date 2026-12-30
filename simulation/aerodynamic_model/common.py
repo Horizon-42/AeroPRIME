@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import math
 import numpy as np
+from aerodynamic_model.isa import ISA_DENSITY_EXPONENT, ISA_LAPSE_K_PER_M, ISA_T0_K
 
 #: Gravitational acceleration of the point-mass flight model (torch and envelope code read this one value).
 GRAVITY_MPS2 = 9.81
@@ -50,15 +51,13 @@ class Atmosphere:
         return self.rho0 * math.exp(-h / self.H)
     
     def get_ISA_temperature(self, h: float) -> float:
-        # Simplified ISA temperature model
-        T0 = 288.15 # sea level standard temperature in K
-        L = 0.0065 # temperature lapse rate in K/m
-        return T0 - L * h
-    
+        """The simplified ISA temperature at ``h`` (MSL), K (`isa`'s constants)."""
+        return ISA_T0_K - ISA_LAPSE_K_PER_M * h
+
     def get_ISA_density(self, h_atm: float) -> float:
         # must use h for atmospheric properties, not altitude above ground level
         T = self.get_ISA_temperature(h_atm)
-        return self.rho0 * (T / self.get_ISA_temperature(0))**4.25588
+        return self.rho0 * (T / ISA_T0_K) ** ISA_DENSITY_EXPONENT
     
 
 def rk4_step(func, t, state_vec, control, atmosphere, dt):

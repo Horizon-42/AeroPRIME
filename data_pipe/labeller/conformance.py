@@ -3,7 +3,7 @@
 When `instruction_labels` writes an artefact it also writes ``conformance/``: a REFERENCE — a fixed sample of the train
 split's flights (`draw`: a seeded permutation, `PER_AIRPORT` labelled flights and `REFUSED_PER_AIRPORT` refused ones of
 every airport, and up to `GO_AROUND_PER_AIRPORT` more labelled flights with a go-around) with their signals and what the
-labeller made of each: the instruction sequence (the sentence: words, runway, capture row, "unspecified" row, go-around
+labeller made of each: the instruction sequence (the sentence: words, runway, capture row, go-around
 rows, stratum) or the refusal's reason — and each labelled sentence also on its UTC Δ grid at every row interval of
 `INTERVALS_S` (`labeller.interval.on_utc_grid`), or why that grid refuses it. The reference is written only in the run
 that writes the labels it pins. The CHECK (`check`) reads the reference's flights again with the code in the process,
@@ -29,20 +29,24 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from labeller.artefact import load_candidates, load_day_split, load_spec, require_split_days
+from labeller.artefact import load_candidates, load_day_split, load_spec, load_winds, require_split_days
 from vocabulary.interval import on_utc_grid
+from labeller.decoy_roster import load_decoys
 from labeller.read import Reading, read_flight
 from vocabulary.records import Refused
 from labeller.readout import stratum
 from vocabulary.signals import FlightSignals
 from labeller.signals import pack_signals, unpack_signals
-from vocabulary.words import Words
+from vocabulary.words import COLUMNS, Words
 from io_utils import utc_now
 
 #: The reference's format: the sentences' altitude words are levels above the airport elevation E; a labelled
 #: flight's record holds its stratum; no digest of the labeller's code; the train flights with a labelled go-around
-#: are added (`GO_AROUND_PER_AIRPORT`).
-REFERENCE_SCHEMA = "ts-instruction-conformance-reference-v6"
+#: are added (`GO_AROUND_PER_AIRPORT`); v7: each grid's positions (`vocabulary.positions`), compared within
+#: `POSITION_BOUND`; v8: four columns (no angle column).
+REFERENCE_SCHEMA = "ts-instruction-conformance-reference-v9"
+#: Two positions of a reference word are one within this (float round-off of a measured value).
+POSITION_BOUND = 1e-9
 DIRECTORY = "conformance"
 #: The reference's flights: the train split, every airport alike (250 labelled train flights, seed 1337, at five
 #: airports), and a few refusals of each so that a refusal that moves is found too.
@@ -52,12 +56,20 @@ SPLIT, SEED, PER_AIRPORT, REFUSED_PER_AIRPORT = "train", 1337, 50, 10
 GO_AROUND_PER_AIRPORT = 10
 #: The row intervals whose Δ grid the reference holds beside the 2 s rows (the coarser intervals of the Δ ablation).
 INTERVALS_S = (4.0, 8.0)
+
+
+def same_positions(at: np.ndarray, stored: np.ndarray) -> bool:
+    """Two grids' positions are one: NaN at the same places, the rest within `POSITION_BOUND`."""
+    return bool(np.array_equal(np.isnan(at), np.isnan(stored))
+                and np.nanmax(np.abs(at - stored), initial=0.0) <= POSITION_BOUND)
+
+
 def labelled_record(reading: Reading) -> dict[str, Any]:
     """A labelled flight's record: the sentence's rows beside its words."""
     return {"dataset_id": reading.dataset_id, "status": "labelled", "runway_index": reading.runway_index,
-            "stratum": stratum(reading), "capture_row": reading.capture_row, "unspecified_row": reading.unspecified_row,
+            "stratum": stratum(reading), "capture_row": reading.capture_row,
             "go_around_rows": list(reading.go_around_rows), "runway_again_rows": list(reading.runway_again_rows),
-            "approaches": [[a.first, a.end, a.runway_index, a.capture_row, a.unspecified_row]
+            "approaches": [[a.first, a.end, a.runway_index, a.capture_row]
                            for a in reading.approaches]}
 
 
@@ -66,19 +78,21 @@ def refused_record(dataset_id: str, refusal: Refused) -> dict[str, Any]:
 
 
 def sentences_of(reading: Reading, flight: FlightSignals, geometry: Any,
-                 words: Words) -> tuple[dict[str, np.ndarray], dict[str, str]]:
-    """A labelled flight's sentence by row interval (``"2"`` its 2 s rows, then each of `INTERVALS_S` on its UTC Δ grid),
-    and the reason of every Δ grid that refuses it, whose sentence is then no row."""
+                 words: Words) -> tuple[dict[str, tuple[np.ndarray, np.ndarray]], dict[str, str]]:
+    """A labelled flight's sentence — its words and their positions — by row interval (``"2"`` its 2 s rows, then each of
+    `INTERVALS_S` on its UTC Δ grid), and the reason of every Δ grid that refuses it, whose sentence is then no row."""
     step_s = words.spec.step_s
     courses = [candidate.course_deg for candidate in geometry.candidates]
-    grids, refusals = {f"{step_s:g}": reading.words}, {}
+    grids, refusals = {f"{step_s:g}": (reading.words, reading.positions)}, {}
     for interval in INTERVALS_S:
         try:
-            grids[f"{interval:g}"] = on_utc_grid(reading.words, flight.entry_time_utc, interval, step_s,
-                                                 reading.held_height_m, words, courses)[1]
+            grids[f"{interval:g}"] = on_utc_grid(reading.words, reading.positions, flight.entry_time_utc, interval,
+                                                 step_s, reading.height_m, reading.distance_m,
+                                                 reading.final_line, words, courses)[1:]
         except Refused as refusal:
             refusals[f"{interval:g}"] = refusal.reason
-            grids[f"{interval:g}"] = np.zeros((0, len(reading.words[0])), dtype=reading.words.dtype)
+            grids[f"{interval:g}"] = (np.zeros((0, len(reading.words[0])), dtype=reading.words.dtype),
+                                      np.zeros((0, len(reading.words[0]))))
     return grids, refusals
 
 
@@ -87,12 +101,14 @@ def interval_names(words: Words) -> list[str]:
     return [f"{words.spec.step_s:g}", *(f"{interval:g}" for interval in INTERVALS_S)]
 
 
-def outcome(flight: FlightSignals, geometry: Any, spec: Any,
-            words: Words) -> tuple[dict[str, Any], dict[str, np.ndarray] | None]:
+def outcome(flight: FlightSignals, geometry: Any, spec: Any, words: Words,
+            wind: Any = None, decoys: tuple[int, ...] | None = None
+            ) -> tuple[dict[str, Any], dict[str, np.ndarray] | None]:
     """What the labeller makes of one flight: a record (status, reason or the sentence's rows, and which Δ grids refuse
-    it) and its word grids by row interval (`sentences_of`)."""
+    it) and its word grids by row interval (`sentences_of`); ``wind`` its airport's field under an air spec
+    (`labeller.air.AirportWinds`); ``decoys`` its runways in use under a spec with decoys (`labeller.decoy_roster`)."""
     try:
-        reading = read_flight(flight, geometry, spec, words)
+        reading = read_flight(flight, geometry, spec, words, wind=wind, decoys=decoys)
     except Refused as refusal:
         return refused_record(flight.dataset_id, refusal), None
     grids, refusals = sentences_of(reading, flight, geometry, words)
@@ -151,8 +167,11 @@ def write_reference(directory: Path, flights: Sequence[FlightSignals], records: 
     staging.mkdir()
     word_arrays = {}
     for name, rows in grids.items():
-        word_arrays[f"words_{name}s"] = (np.concatenate(rows) if rows else np.zeros((0, 5))).astype(np.int16)
-        word_arrays[f"word_offsets_{name}s"] = np.concatenate(([0], np.cumsum([len(r) for r in rows]))).astype(np.int64)
+        word_arrays[f"words_{name}s"] = (np.concatenate([r[0] for r in rows]) if rows
+                                         else np.zeros((0, len(COLUMNS)))).astype(np.int16)
+        word_arrays[f"positions_{name}s"] = np.concatenate([r[1] for r in rows]) if rows else np.zeros((0, len(COLUMNS)))
+        offsets = np.concatenate(([0], np.cumsum([len(r[0]) for r in rows])))
+        word_arrays[f"word_offsets_{name}s"] = offsets.astype(np.int64)
     with (staging / "reference.npz").open("xb") as handle:
         np.savez_compressed(handle, **{f"signal_{name}": value for name, value in arrays.items()}, **word_arrays)
     payload = {"schema": REFERENCE_SCHEMA, "written_utc": utc_now(), "git": git, "python": platform.python_version(),
@@ -199,8 +218,10 @@ def check(directory: Path) -> Checked:
                              payload["flights"])
     checked = Checked(flights=len(flights))
     labelled = 0
+    winds, decoys = load_winds(directory, spec), load_decoys(directory, spec)
     for flight, expected in zip(flights, payload["outcomes"], strict=True):
-        record, grids = outcome(flight, geometries[flight.airport], spec, words)
+        record, grids = outcome(flight, geometries[flight.airport], spec, words, winds.of(flight.airport),
+                                decoys.of(flight.dataset_id))
         if record["status"] != expected["status"]:
             said = record["reason"] if record["status"] == "refused" else "a sentence"
             problems = [f"{record['status']} ({said}), the reference {expected['status']}"]
@@ -211,9 +232,12 @@ def check(directory: Path) -> Checked:
             for name in payload["intervals"]:
                 offsets = arrays[f"word_offsets_{name}s"]
                 stored = arrays[f"words_{name}s"][offsets[labelled]: offsets[labelled + 1]]
-                grid = None if grids is None else grids[name]
+                stored_at = arrays[f"positions_{name}s"][offsets[labelled]: offsets[labelled + 1]]
+                grid, at = (None, None) if grids is None else grids[name]
                 if grid is None or grid.shape != stored.shape or not np.array_equal(grid, stored):
                     problems.append(f"the words differ ({name} s rows)")
+                elif not same_positions(at, stored_at):
+                    problems.append(f"the positions differ ({name} s rows)")
             labelled += 1
         if problems:
             checked.mismatches[flight.dataset_id] = problems

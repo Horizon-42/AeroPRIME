@@ -13,9 +13,10 @@ from typing import Any
 import numpy as np
 
 from executor.frame import ALT, LAT, LON
-from judge.landing import flown_track
+from landing_judge import FlownWind, flown_track
 from ts_transformer.campaign.training_attitude import attitude_payload, executor_attitude
 from ts_transformer.campaign.training_flights import crossing_payload
+from ts_transformer.campaign.training_sets import air_payload
 from labeller.training_files import rounded
 
 from aeroviz_backend.autopilot_segment.fly import FlownSegment, last_state
@@ -26,7 +27,7 @@ from aeroviz_backend.autopilot_segment.fly import FlownSegment, last_state
 #: v10 (executor design draft 5): the thrust, bank and load factor are what the actuators had reached (the lag plant),
 #: no longer the commands, which lead them.
 #: v11 (the user, 2026-10-12: a crossing's ``evaluation`` (the evaluation's verdict on an approach crossing,
-#: `judge.landing_verdict`) beside its ``decision`` (the decision-altitude check, a record); the outcomes ``landed`` /
+#: `landing_judge.landing_verdict`) beside its ``decision`` (the decision-altitude check, a record); the outcomes ``landed`` /
 #: ``landing_failed``.
 SCHEMA = "aeroviz-autopilot-segment-v11"
 #: The end of a segment its stop ended (the executor got there); otherwise the judge's outcome (`judge.OUTCOMES`).
@@ -34,11 +35,13 @@ SCHEMA = "aeroviz-autopilot-segment-v11"
 SEGMENT_END = "segment_end"
 
 
-def track_payload(result: FlownSegment, geometry: Any, hae_minus_msl_m: float, aero_params: np.ndarray
-                  ) -> dict[str, Any]:
+def track_payload(result: FlownSegment, geometry: Any, hae_minus_msl_m: float, aero_params: np.ndarray,
+                  flown_wind: FlownWind | None) -> dict[str, Any]:
     """The flown segment every control cycle from the word's cycle to its last state, with the thrust, bank and load
     factor the actuators had reached at each cycle's start (`Flown.actuators`, what the aircraft flew; one fewer than the
-    states: the last state's is null) and the attitude it is drawn in."""
+    states: the last state's is null) and the attitude it is drawn in; flown in a wind (``flown_wind``, an
+    air-referenced set's: the field, or its calm form with the wind off: the rows are from the word on), its rows in that air (``air``,
+    `training_sets.air_payload`, as the export writes them)."""
     flown = result.flown
     first, last = result.segment.start_cycle, last_state(result)
     states = flown.states[0, : last + 1].cpu().numpy()
@@ -46,6 +49,9 @@ def track_payload(result: FlownSegment, geometry: Any, hae_minus_msl_m: float, a
     actuators = flown.actuators[0, :last].cpu().numpy()
     shown = slice(first, None)
     cycles = np.arange(first, last + 1)
+    air = {} if flown_wind is None else {"air": air_payload(
+        flown_wind.start_utc_s + cycles * flown.cycle_s, states[shown, ALT], track["track"][shown],
+        track["ground_speed"][shown], track["vertical_rate"][shown], flown_wind.field)}
     return {
         "cycle": [int(c) for c in cycles], "tS": rounded(cycles * flown.cycle_s, 3),
         "eM": rounded(track["e"][shown], 1), "nM": rounded(track["n"][shown], 1),
@@ -57,12 +63,16 @@ def track_payload(result: FlownSegment, geometry: Any, hae_minus_msl_m: float, a
         # the dynamics' bank turns left when positive
         "thrustFraction": rounded(actuators[shown, 0], 4), "bankRightDeg": rounded(-np.degrees(actuators[shown, 1]), 3),
         "loadFactor": rounded(actuators[shown, 2], 4),
-        "attitude": attitude_payload(executor_attitude(flown, 0, cycles, aero_params)),
+        "attitude": attitude_payload(executor_attitude(flown, 0, cycles, aero_params)), **air,
     }
 
 
 def segment_payload(result: FlownSegment, geometry: Any, hae_minus_msl_m: float, aero_params: np.ndarray,
-                    apart: dict[str, Any]) -> dict[str, Any]:
+                    apart: dict[str, Any], flown_wind: FlownWind | None, *, wind_on: bool, compared: bool
+                    ) -> dict[str, Any]:
+    """The answer's body. ``flown_wind``: the wind the flight was flown in (None: a ground-referenced set); ``wind_on``
+    the page's wind switch; ``compared`` whether the live flight was checked against the export
+    (`fly.compared_with_export`)."""
     segment, verdict = result.segment, result.verdict
     return {
         "segment": {"column": segment.column, "row": segment.row, "word": segment.word,
@@ -72,10 +82,13 @@ def segment_payload(result: FlownSegment, geometry: Any, hae_minus_msl_m: float,
                     # the cycle the flight ended: the stop's last state, or the judge's outcome row (as the export's
                     # replay writes it; a dynamics failure's track ends one state before it)
                     "endCycle": last_state(result) if verdict is None else verdict.end_row},
-        "track": track_payload(result, geometry, hae_minus_msl_m, aero_params),
+        "track": track_payload(result, geometry, hae_minus_msl_m, aero_params, flown_wind),
         # flown to its outcome: the judge's crossing, decision-altitude check and evaluation's verdict, as the export writes them
         "crossing": None if verdict is None else crossing_payload(verdict, result.flown, 0, geometry),
         # the live flight against the set's exported flight on the 2 s rows both have (`fly.apart_from_exported`)
         "stored": {"rows": apart["rows"], "horizontalM": round(apart["horizontalM"], 9),
                    "verticalM": round(apart["verticalM"], 9)},
+        # the page's wind switch, and whether the live flight was the export's (checked; with the wind off an
+        # air-referenced set flies in no wind from the word on, the export in its field: measured, not refused)
+        "wind": {"on": wind_on, "comparedWithExport": compared},
     }

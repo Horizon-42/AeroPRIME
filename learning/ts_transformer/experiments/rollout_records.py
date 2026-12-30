@@ -35,19 +35,20 @@ from typing import Any, Sequence
 import numpy as np
 
 from io_utils import utc_now, write_json_atomic
-from ts_transformer.campaign.baseline_judge import OPTIMIZER_READOUT_SCHEMA
-from ts_transformer.campaign.baseline_judge import READOUT_SCHEMA as BASELINE_SCHEMA
+from ts_transformer.campaign.baseline_records import OPTIMIZER_READOUT_SCHEMA
+from ts_transformer.campaign.baseline_records import READOUT_SCHEMA as BASELINE_SCHEMA
 from ts_transformer.campaign.executor_records import (
     EVAL_SUFFIX, REFERENCE_EVAL_SUFFIX, REFERENCES_DIR, evaluate_records, summary_of,
 )
 from ts_transformer.prior.selection import SIDES
 from ts_transformer.repo_layout import REPO_ROOT, git_state, repo_relative
+from data_roots import repo_path
 
 #: v2 (2026-11-15): only the flights inside the selection (v1, 2026-11-14, held every flight of the readout).
 RECORDS_SCHEMA = "ts-rollout-records-v2"
 #: The side of a flight inside the selection.
 INSIDE = SIDES[0]
-#: The readouts it reads: a rolled baseline's and the optimizer's (the same format, `campaign.baseline_judge`).
+#: The readouts it reads: a rolled baseline's and the optimizer's (the same format, `campaign.baseline_records`).
 READOUT_SCHEMAS = (BASELINE_SCHEMA, OPTIMIZER_READOUT_SCHEMA)
 
 
@@ -100,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True, help="a new directory")
     parser.add_argument("--smoke", action="store_true", help="SMOKE: allowed from a tree with changes; recorded")
     args = parser.parse_args(argv)
-    readout_dir, out = (p if p.is_absolute() else REPO_ROOT / p for p in (args.readout, args.out))
+    readout_dir, out = (repo_path(p) for p in (args.readout, args.out))
     # the links' target: the readout's real place, never through a worktree's outputs link (a run worktree is deleted)
     readout_dir = readout_dir.resolve()
     if out.exists():

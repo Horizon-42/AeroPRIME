@@ -2,22 +2,22 @@
 //
 // WHO HOLDS WHAT. Python (`vocabulary.masks.separation`) holds what the rules and the words are: which pair the rules
 // judge and how (`traffic_scene.separation.pair_rule`, the judge's one definition, as tables by partner) and each
-// word's target (a track from the course, a speed, a level, a slope). It gives them once per airport to a `Scene`, with
+// word's target (a track from the course, a speed, a level). It gives them once per airport to a `Scene`, with
 // the airport's runways, the grammar's vocabulary and the judged times. This file decides everything else: it predicts
 // the other aircraft over the horizon (`Scene::predict`), and for each row of a commanded aircraft (`RowJudge`) it
-// answers one question many times over — is the row (heading, altitude, angle, speed) *lost*: does its predicted path
+// answers one question many times over — is the row (heading, altitude, speed) *lost*: does its predicted path
 // break a separation it answers for at some predicted time? — and from those answers masks the row's columns: the
 // order, the tier chosen by the heading column, the later columns kept to the tier (`masks.separation` module
 // docstring), the lawful completions sought with the grammar (`column_mask`).
 //
 // SPLIT BY WHAT EACH PART READS. Which rule binds a pair, its minimum and whether the heights count depend only on
 // the lateral path (heading, speed): where both aircraft are, who is ahead, whether each is established. The heights
-// depend only on (altitude, angle, speed). So a row is lost when, at some time k against some partner j,
+// depend only on (altitude, speed). So a row is lost when, at some time k against some partner j,
 //   the lateral path alone breaks a minimum whose heights do not count (in trail on one final, the wake minimum at a
 //   leader's threshold crossing), or
 //   the lateral path is closer than a minimum whose heights count AND the heights are closer than the vertical
 //   minimum.
-// The lateral answer of (heading, speed) and the vertical answer of (altitude, angle, speed) are each computed once
+// The lateral answer of (heading, speed) and the vertical answer of (altitude, speed) are each computed once
 // for the row, when first asked, and kept (`RowJudge` is the row's only state: the Python face makes one per row and
 // drops it with the row). The "closer than" answers are kept as bits, one per (k, j) in time-major order, so that the
 // AND of the two is a few machine words.
@@ -58,16 +58,31 @@ struct SeparationRules {
 struct Own {
     double e_m = 0.0, n_m = 0.0, height_m = 0.0;  // position (airport frame), MSL height
     double track_deg = 0.0, ground_speed_mps = 0.0;
-    double accel_mps2 = 0.0;          // the executor's speed change rate
-    double turn_rate_deg_s = 0.0;     // the executor's largest turn rate
+    double accel_mps2 = 0.0;          // the speed change rate (`masks.motion.Motion`)
+    double turn_rate_deg_s = 0.0;     // the largest turn rate at the present ground speed (`Motion.turn_rate_at_deg_s`)
     double elevation_m = 0.0;         // the airport elevation E
     double course_deg = 0.0;          // the course of the runway in force
     double threshold_clock_m = 0.0;   // its threshold on the approach clock
     bool go_around = false;           // G: never established
+    // An air-referenced vocabulary (design `docs/wind_air_referenced_words.md` W6): the words are flown as a heading at
+    // a true airspeed, in the wind held over the horizon; the ground velocity is the air velocity + the wind. Under a
+    // ground-referenced one (`air` false) the words are flown as the track at the ground speed, no wind.
+    bool air = false;
+    double heading_deg = 0.0, airspeed_mps = 0.0;   // the present heading and horizontal true airspeed (air only)
+    double wind_e_mps = 0.0, wind_n_mps = 0.0;      // the wind (east, north; the vector the air moves to; air only)
+};
+
+// An air-referenced vocabulary's commanded aircraft (`OwnRow::air`): the wind at it, and the true airspeed of an
+// indicated one at its height (√(ρ₀/ρ)): a speed word is an indicated airspeed. Its air velocity is its ground velocity
+// (`OwnRow::track_deg`, `ground_speed_mps`) less the wind: the heading and the airspeed from the one velocity.
+struct OwnAir {
+    double wind_e_mps = 0.0, wind_n_mps = 0.0;
+    double tas_per_ias = 1.0;
 };
 
 // The other aircraft predicted at the K times (`masks.separation.predict_partners`), J of them, and the rule tables by
-// partner: index 4·(own established) + 2·(its established) + (own ahead) of the eight cases.
+// partner: index 4·(own established) + 2·(its established) + (own ahead) of the eight cases; a departure's by time
+// (`timed`: [J, K, 2], index (own established) at each judged time; design judge_rules.md §6).
 struct Partners {
     std::size_t count = 0;  // J
     std::size_t times = 0;  // K
@@ -77,10 +92,26 @@ struct Partners {
     // [J]
     std::vector<double> threshold_m;      // its threshold on the approach clock (NaN: no runway)
     std::vector<double> wake_m;           // the wake minimum behind it when it leads on one runway (NaN: none)
-    std::vector<std::uint8_t> between;    // on a runway separated as the own's one: it can stand between
+    // [J, J]: partner m can stand between leader j and the commanded aircraft (m's runway separated as one with j's,
+    // judge_rules.md §2.1): between[j·J + m]
+    std::vector<std::uint8_t> between;
     // [J, 8]
     std::vector<double> required_m;       // the minimum (inf: the rules leave the pair alone)
     std::vector<std::uint8_t> heights_count, answered;
+    // [J]: its rules are by time (a departure), read from the `timed_*` tables in place of the eight cases
+    std::vector<std::uint8_t> timed;
+    // [J, K, 2] by (judged time, own established): the minimum (inf: none), whether the heights count, whether the
+    // commanded aircraft answers, and whether the minimum is on the commanded aircraft's distance before its threshold
+    // (M3, 3-10-4 a) rather than the pair's distance (M1)
+    std::vector<double> timed_required_m;
+    std::vector<std::uint8_t> timed_heights, timed_answered, timed_before;
+    // [J, K]: the threshold rules on the commanded aircraft (J14, J15) lose against it, were the commanded aircraft over
+    // its threshold at that time (answered: the arrival answers with the departure)
+    std::vector<std::uint8_t> over_lost;
+    // rule 104 (the mask as judged): the commanded aircraft's pairs are judged only before the first time its path is
+    // past its threshold — from there on it has landed and answers only for the threshold rules on it (judge_rules.md
+    // §5.1); rule 102 judges them over the whole horizon
+    bool as_judged = false;
     // The aircraft `index` of a prediction (places, in that order; before its rules are filled): a row's partners
     // taken from its whole window predicted once (each aircraft's prediction is its own alone).
     Partners take(const std::vector<std::size_t>& index) const;
@@ -95,6 +126,7 @@ struct Partners {
 struct PartnersNow {
     std::size_t count = 0;
     std::vector<double> e_m, n_m, height_m, track_deg, ground_speed_mps, vertical_mps, target_mps;
+    std::vector<double> accel_mps2;  // each one's speed change rate (`masks.motion.Motion`: its executor's)
     std::vector<std::int64_t> runway;
     std::vector<std::uint8_t> go_around;
 };
@@ -108,26 +140,36 @@ struct RunwayFrame {
 };
 
 // The targets of the words, indexed by word + 1. In a `Scene` index 0 ("unchanged") is NaN, the heading column holds
-// each class's angle from the course and a speed is NaN under "unspecified"; in a `RowJudge` index 0 is the word in
-// force, the heading column the compass track and every speed a number.
+// each class's angle from the course; in a `RowJudge` index 0 is the word in force (NaN for a speed only before the
+// first row, which says one: rule 1), the heading column the compass track.
 struct WordTargets {
     std::vector<double> track_deg;   // heading column
     std::vector<double> speed_mps;   // speed column: the ground speed aimed at
-    std::vector<double> level_m;     // altitude column: the level above E (NaN: no level-off)
-    std::vector<double> slope;       // angle column: tan of the angle, descending positive
+    std::vector<double> level_m;     // altitude column: the level above E, reached at the first judged time (one
+                                     // step) and held
 };
 
 // The commanded aircraft of one row: where it is, the runway (candidate index) and G in force after the row's runway
-// word, the words in force before the row (the runway and G among them, as the grammar reads them) and its speed under
-// "unspecified" (NaN: none published).
+// word, and the words in force before the row (the runway and G among them, as the grammar reads them).
 struct OwnRow {
     std::int64_t runway = 0;
     double e_m = 0.0, n_m = 0.0, height_m = 0.0, track_deg = 0.0, ground_speed_mps = 0.0;
     bool go_around = false;
     std::int64_t in_force_runway = 0;
     bool in_force_go_around = false;
-    std::int64_t heading = 0, speed = 0, altitude = 0, angle = 0;
-    double unspecified_mps = 0.0;
+    std::int64_t heading = 0, speed = 0, altitude = 0;
+    std::int64_t heading_runway = 0;  // the runway in force when the heading word was said (grammar rule 7)
+    // the values an altitude word may say at the row (grammar rule 3, `compose.hpp`): a level class's levels above E
+    // (the reach with the procedure's floors and ceilings) and an angle class's angles (deg); NaN: no bound on that
+    // side. (The vertical prediction below reads a level class's level; the angle classes are stage C's to predict,
+    // handover §2.4.)
+    double reach_lower_m = NaN, reach_upper_m = NaN, reach_angle_lowest_deg = NaN, reach_angle_steepest_deg = NaN;
+    // its own motion (`masks.motion.Motion`, the values of the executor that flies it: each flight's own)
+    double accel_mps2 = 0.0;          // the speed change rate
+    double turn_rate_deg_s = 0.0;     // the largest turn rate
+    double bank_turn_deg_m_s2 = 0.0;  // g tan(the largest bank) in deg m/s², 0 = no bank limit
+    // an air-referenced vocabulary's airspeed and wind (`OwnAir`); none: ground-referenced
+    std::optional<OwnAir> air;
 };
 
 // The tier of a row (`masks.separation.TIERS`): how many groups of its order it frees (1..3), or one of these.
@@ -147,12 +189,9 @@ struct Scene {
     Vocabulary vocabulary;           // what the grammar reads of the words (`grammar.vocabulary`)
     SeparationRules rules;
     std::vector<double> times_s;     // the judged times Δ, …, H, increasing
-    double accel_mps2 = 0.0;         // the executor's speed change rate
-    double turn_rate_deg_s = 0.0;    // the executor's largest turn rate
     double elevation_m = 0.0;        // the airport elevation E
     std::vector<RunwayFrame> runways;
     WordTargets words;               // as the vocabulary defines them (see `WordTargets`)
-    std::int64_t speed_unspecified = 0;
 
     // The other aircraft predicted at the judged times (`masks.separation.predict_partners`): the [J, K] and [J] fields
     // of `Partners` but the rules' (`required_m`, `heights_count`, `answered`, `wake_m`, `between`), which the row
@@ -185,13 +224,10 @@ public:
     // (the lawful completions are sought among them, with the grammar); `runway_word` the row's runway word,
     // `height_m` the aircraft's height above E as the grammar reads it.
     // The heading column; chooses the row's tier.
-    std::vector<std::uint8_t> heading_column(const bool* permitted, const bool* later_altitude, const bool* later_angle,
+    std::vector<std::uint8_t> heading_column(const bool* permitted, const bool* later_altitude,
                                              const bool* later_speed, std::int64_t runway_word, double height_m);
-    std::vector<std::uint8_t> altitude_column(std::int64_t heading, const bool* permitted, const bool* later_angle,
-                                              const bool* later_speed, std::int64_t runway_word, double height_m);
-    std::vector<std::uint8_t> angle_column(std::int64_t heading, std::int64_t altitude, const bool* permitted);
-    std::vector<std::uint8_t> speed_column(std::int64_t heading, std::int64_t altitude, std::int64_t angle,
-                                           const bool* permitted);
+    std::vector<std::uint8_t> altitude_column(std::int64_t heading, const bool* permitted);
+    std::vector<std::uint8_t> speed_column(std::int64_t heading, std::int64_t altitude, const bool* permitted);
     // The column's width (the words every column mask answers for).
     std::size_t width(int column) const;
     bool speed_first() const { return speed_first_; }
@@ -215,25 +251,25 @@ public:
     // runway), or with no safe row: `heading_column` under the runway word "unchanged", with the later columns' masks
     // `later_*` under it and the height `height_m` above E, finds no tier (in a conflict: no lawful speed that saves
     // it). Runs the heading column's search, except for a conflict inside the cutoff.
-    bool go_around_due(const bool* later_heading, const bool* later_altitude, const bool* later_angle,
-                       const bool* later_speed, double height_m);
+    bool go_around_due(const bool* later_heading, const bool* later_altitude, const bool* later_speed,
+                       double height_m);
     // Whether the row is lost. Words are word values (−1: unchanged).
-    bool lost(std::int64_t heading, std::int64_t altitude, std::int64_t angle, std::int64_t speed);
+    bool lost(std::int64_t heading, std::int64_t altitude, std::int64_t speed);
     // Whether the row is in a conflict: established on its final now, out of a go-around (the order speed first), and
     // the row with every word "unchanged" lost.
     bool conflict();
-    // [H] for each heading of `headings`: some (altitude, angle) of `pairs` ([P, 2], row-major) and some speed of
-    // `speeds` make the row not lost. The speeds are tried in their order, each only for the headings not found safe
-    // yet; it stops when every heading is.
+    // [H] for each heading of `headings`: some altitude of `altitudes` and some speed of `speeds` make the row not
+    // lost. The speeds are tried in their order, each only for the headings not found safe yet; it stops when every
+    // heading is.
     std::vector<std::uint8_t> some_safe(const std::vector<std::int64_t>& headings,
-                                        const std::vector<std::int64_t>& pairs,
+                                        const std::vector<std::int64_t>& altitudes,
                                         const std::vector<std::int64_t>& speeds);
-    // [P] for each (altitude, angle) of `pairs`: some speed of `speeds` makes (heading, pair, speed) not lost; the
-    // speeds tried in their order, each only for the pairs not found safe yet.
-    std::vector<std::uint8_t> pairs_safe(std::int64_t heading, const std::vector<std::int64_t>& pairs,
-                                         const std::vector<std::int64_t>& speeds);
-    // [S] for each speed of `speeds`: (heading, altitude, angle, speed) is not lost.
-    std::vector<std::uint8_t> speeds_safe(std::int64_t heading, std::int64_t altitude, std::int64_t angle,
+    // [A] for each altitude of `altitudes`: some speed of `speeds` makes (heading, altitude, speed) not lost; the
+    // speeds tried in their order, each only for the altitudes not found safe yet.
+    std::vector<std::uint8_t> altitudes_safe(std::int64_t heading, const std::vector<std::int64_t>& altitudes,
+                                             const std::vector<std::int64_t>& speeds);
+    // [S] for each speed of `speeds`: (heading, altitude, speed) is not lost.
+    std::vector<std::uint8_t> speeds_safe(std::int64_t heading, std::int64_t altitude,
                                           const std::vector<std::int64_t>& speeds);
 
 private:
@@ -245,16 +281,16 @@ private:
     };
 
     const Lateral& lateral(std::int64_t heading, std::int64_t speed);
-    // For each word of `altitudes`, the angle words the grammar and the other masks permit after it in a row whose
-    // runway and heading words are given ([P, 2] pairs, altitudes then angles in column order).
-    std::vector<std::int64_t> pairs_after(std::int64_t runway_word, std::int64_t heading,
-                                          const std::vector<std::int64_t>& altitudes, const bool* later_angle,
-                                          const bool* later_speed, double height_m) const;
     // The speed words a later column's row may avoid the loss with: those of the heading column where the tier frees
     // the speed, else "unchanged".
     std::vector<std::int64_t> later_speeds() const;
-    const std::vector<std::uint64_t>& vertical(std::int64_t altitude, std::int64_t angle, std::int64_t speed);
-    bool wake_lost(const std::vector<double>& along, const std::vector<std::uint8_t>& mine) const;
+    const std::vector<std::uint64_t>& vertical(std::int64_t altitude, std::int64_t speed);
+    bool wake_lost(const std::vector<double>& along, const std::vector<std::uint8_t>& mine, std::size_t judged) const;
+    // The first judged time the path is past the threshold, when the commanded aircraft is before it now and out of a
+    // go-around; the number of judged times without one.
+    std::size_t crossing(const std::vector<double>& along) const;
+    // J14 and J15 (`Partners::over_lost`) at the judged time ``over`` (`crossing`; none at the number of times).
+    bool over_lost(std::size_t over) const;
 
     SeparationRules rules_;
     Own own_;
@@ -264,12 +300,12 @@ private:
     WordTargets words_;
     std::size_t words_of_bits_;  // machine words in a set of K·J bits
     std::size_t speeds_;         // speed words + 1, the stride of the caches
-    std::size_t angles_;         // angle words + 1
     std::vector<std::optional<Lateral>> lateral_;                     // [headings + 1, speeds + 1]
-    std::vector<std::optional<std::vector<std::uint64_t>>> vertical_;  // [altitudes + 1, angles + 1, speeds + 1]
+    std::vector<std::optional<std::vector<std::uint64_t>>> vertical_;  // [altitudes + 1, speeds + 1]
     // the row's masks: the airport, the words in force as the grammar reads them, the order and the tier
     std::shared_ptr<const Scene> scene_;
     InForce grammar_;
+    Reach reach_;  // the row's heights an altitude word may say (`OwnRow::reach_lower_m`, `reach_upper_m`)
     bool speed_first_ = false;
     int tier_ = TIER_NOT_ASKED;
     bool vertical_free_ = false, speed_free_ = false;

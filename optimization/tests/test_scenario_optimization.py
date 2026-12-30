@@ -12,9 +12,6 @@ from pathlib import Path
 
 import pytest
 
-_OPT_DIR = Path(__file__).resolve().parents[1]
-if str(_OPT_DIR) not in sys.path:
-    sys.path.insert(0, str(_OPT_DIR))
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
@@ -22,11 +19,11 @@ import import_roots  # noqa: E402
 
 import_roots.install()
 
-from evaluation import record_writer  # noqa: E402
-import scenario_solve as ss  # noqa: E402
-from collocation import CollocationSolution  # noqa: E402
-import scenario_batch as batch  # noqa: E402
-import scenario_replay as replay  # noqa: E402
+from judge import record_writer  # noqa: E402
+import optimization.scenario_solve as ss  # noqa: E402
+from optimization.collocation import CollocationSolution  # noqa: E402
+import optimization.scenario_batch as batch  # noqa: E402
+import optimization.scenario_replay as replay  # noqa: E402
 from aerodynamic_model.casadi_lag_dynamics import Actuators  # noqa: E402
 from aerodynamic_model.common import GeodeticState  # noqa: E402
 from aerodynamic_model.rollout import RolloutSample  # noqa: E402
@@ -110,7 +107,7 @@ def test_node_states_to_samples_uses_supplied_times():
 
 
 def test_dense_node_times_are_per_phase():
-    from collocation.optimizer import dense_node_times
+    from optimization.collocation.optimizer import dense_node_times
 
     # Two phases, 1 control segment each, 2 vs 1 substeps: the node step is
     # (T_p / n_seg) / m_sub PER PHASE — 10s/2 then 30s/1 — never a global even spread.
@@ -150,7 +147,7 @@ def test_scenario_filename():
 
 
 def test_scenario_filename_shares_the_ts_transformer_identity():
-    # The stem is single-sourced in flight_scenarios.identity.flight_key — the same
+    # The stem is single-sourced in trajectory_data_process.identity.flight_key — the same
     # function keys ts_transformer's split and record stems. If this seam breaks, learned
     # and optimized records for one flight stop sharing a filename stem.
     from flight_scenarios import flight_key
@@ -322,7 +319,7 @@ def test_rollout_guard_sits_a_margin_below_the_nlp_floor():
     # integration noise (97% of an unconstrained batch failed on cm-scale dips). The
     # guard therefore sits ROLLOUT_GUARD_MARGIN_M below the floor: noise passes,
     # genuine divergence (tens of metres+) still truncates.
-    from collocation.components import altitude_floor_m
+    from optimization.collocation.components import altitude_floor_m
 
     target_alt = 144.8
     guard = replay.rollout_guard_altitude_m(target_alt)
@@ -420,7 +417,7 @@ def test_rollout_controls_rolls_forward():
 # ── Constrained min-time-IAF glue (synthetic; the real procedure data is gitignored) ──
 
 def _pc(waypoints, *, branch_id="branch:X", nominal_kt=140.0):
-    from procedure.constraint import Glidepath, ProcedureConstraint
+    from optimization.procedure.constraint import Glidepath, ProcedureConstraint
     return ProcedureConstraint(
         procedure_uid="UID", airport_icao="KRDU", runway_ident="RW05L",
         branch_id=branch_id, approach_course_deg=45.0,
@@ -430,7 +427,7 @@ def _pc(waypoints, *, branch_id="branch:X", nominal_kt=140.0):
 
 
 def _wp(ident, lat, lon, *, alt_ft=None, fix_id=None, role="IF"):
-    from procedure.constraint import ProcedureConstraintWaypoint
+    from optimization.procedure.constraint import ProcedureConstraintWaypoint
     return ProcedureConstraintWaypoint(
         fix_id=ident if fix_id is None else fix_id, ident=ident, role=role, leg_type="TF",
         lon_deg=lon, lat_deg=lat, altitude=None, altitude_ref_ft=alt_ft,
@@ -444,7 +441,7 @@ def test_solve_iaf_feeds_the_optimizer_a_segment_list(monkeypatch):
     # through to CollocationOptimizer(segments=...) verbatim — a stale 2-tuple unpack
     # here broke EVERY constrained batch (ValueError for != 2 legs, and for exactly
     # 2 legs a lone SegmentSpec reached the optimizer -> TypeError).
-    from approach_constraints import SegmentSpec
+    from optimization.approach_constraints import SegmentSpec
 
     target = GeodeticState(35.88, -78.78, 130.0, 75.0, 0.8, -0.05, A320.landing_mass)
     # Three waypoints (two legs) ending AT the target -> the frame anchors at the runway.
@@ -533,8 +530,8 @@ def test_pipeline_run_config_mirrors_the_optimizer_iteration_cap():
     # optimization/optimization_run_config.py is import-light on purpose (the pipeline runner shells out
     # and must not pull in casadi), so it restates DEFAULT_MAX_ITERATIONS with a "MUST
     # match" comment instead of importing it. This is the check that comment promises.
-    from collocation.components import DEFAULT_MAX_ITERATIONS as optimizer_default
-    from optimization_run_config import DEFAULT_MAX_ITERATIONS as pipeline_mirror
+    from optimization.collocation.components import DEFAULT_MAX_ITERATIONS as optimizer_default
+    from optimization.optimization_run_config import DEFAULT_MAX_ITERATIONS as pipeline_mirror
 
     assert pipeline_mirror == optimizer_default == ss.DEFAULT_MAX_ITERATIONS
 
@@ -542,7 +539,7 @@ def test_pipeline_run_config_mirrors_the_optimizer_iteration_cap():
 def test_optimization_config_records_the_iteration_cap():
     # A batch run at a different cap is a different experiment: a lower cap converts slow
     # successes into failures, so --skip-optimize must not reuse across the change.
-    from optimization_run_config import build_optimization_config
+    from optimization.optimization_run_config import build_optimization_config
 
     base = dict(
         constrained_iaf=False, fitting="hs", n_segments=8, n_seg_per_phase=3,
@@ -550,6 +547,17 @@ def test_optimization_config_records_the_iteration_cap():
     )
     assert build_optimization_config(**base)["max_iterations"] == ss.DEFAULT_MAX_ITERATIONS
     assert build_optimization_config(**base, max_iterations=500) != build_optimization_config(**base)
+
+
+def test_a_constrained_recipe_stamps_the_final_geometry():
+    """O16: a record solved on the old final (9023 ft cone, flat glidepath) has no ``final_geometry`` and never
+    resumes; an unconstrained solve has no procedure final, so no stamp."""
+    from optimization.optimization_run_config import FINAL_GEOMETRY, build_optimization_config
+
+    base = dict(fitting="hs", n_segments=8, n_seg_per_phase=3, state_substeps=None, max_duration_s=2000.0,
+                rollout_dt_s=0.5)
+    assert build_optimization_config(constrained_iaf=True, **base)["final_geometry"] == FINAL_GEOMETRY
+    assert "final_geometry" not in build_optimization_config(constrained_iaf=False, **base)
 
 
 def _path(ident, length_m):

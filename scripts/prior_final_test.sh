@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Read a post-trained (final) model, a chosen round of a stage D campaign, on multi-aircraft traffic: the
 # 1500 real and the 1500 augmented windows of the fixed set of the val days, each flown as stage D's
-# readout flies a window, under the campaign's own procedure rules.
+# readout flies a window, under the campaign's own mask groups.
 # With --test, the same on the test days (once a model and list).
 #
 #   scripts/prior_final_test.sh <stage D campaign dir> <round> <new output dir> [--test]

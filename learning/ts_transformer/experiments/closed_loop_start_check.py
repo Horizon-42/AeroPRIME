@@ -36,14 +36,15 @@ import numpy as np
 import torch
 
 from traffic_scene.grid import interval_rows
-from labeller import closed_loop
+from ts_transformer.autopilot import closed_loop
 from ts_transformer.autopilot.conformance import ROUNDOFF, STATE_BOUND_M
-from judge.landing import TIMEOUT
+from landing_judge import TIMEOUT
 from ts_transformer.autopilot.start import start
 from labeller.artefact import READ_SPLITS, closed_loop_sentences, load_signals
-from vocabulary.words import RUNWAY, RUNWAY_GO_AROUND, UNCHANGED, wrap180
+from vocabulary.words import COLUMNS, RUNWAY, RUNWAY_GO_AROUND, UNCHANGED, wrap180
 from io_utils import utc_now, write_json_atomic
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from ts_transformer.repo_layout import git_state
+from data_roots import repo_path
 
 #: The format of ``check.json``. It records the stored outcome of each flight.
 CHECK_SCHEMA = "ts-closed-loop-start-check-v3"
@@ -90,11 +91,12 @@ def _check_chunk(instructions: Path, split: str, interval_s: float, chosen: dict
     flown: list[list[np.ndarray]] = [[row] for row in loop.rows()]
     done_at = np.full(len(order), -1)
     for k in range(max(len(chosen[i].rows.grid) for i in order)):
-        said = np.full((len(order), 5), UNCHANGED, dtype=np.int64)
+        said = np.full((len(order), len(COLUMNS)), UNCHANGED, dtype=np.int64)
+        said_at = np.full((len(order), len(COLUMNS)), np.nan)
         for f, i in enumerate(order):
             if k < len(chosen[i].rows.grid):
-                said[f] = chosen[i].rows.grid[k]
-        rows, done = loop.step(said)
+                said[f], said_at[f] = chosen[i].rows.grid[k], chosen[i].rows.positions[k]
+        rows, done = loop.step(said, said_at)
         for f, i in enumerate(order):
             if k < len(chosen[i].rows.grid) - 1 and not done[f]:       # kept while it flies: an early end shows
                 flown[f] += list(rows[f])
@@ -136,9 +138,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--out", type=Path, required=True, help="a new directory")
     args = parser.parse_args(argv)
-    instructions = args.instructions if args.instructions.is_absolute() else REPO_ROOT / args.instructions
-    executor = args.executor if args.executor.is_absolute() else REPO_ROOT / args.executor
-    out = args.out if args.out.is_absolute() else REPO_ROOT / args.out
+    instructions = repo_path(args.instructions)
+    executor = repo_path(args.executor)
+    out = repo_path(args.out)
     if out.exists():
         parser.error(f"{out} exists; a check is never overwritten")
     _, record, words = closed_loop.open_closed_loop(instructions, executor)

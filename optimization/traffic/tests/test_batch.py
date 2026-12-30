@@ -2,23 +2,21 @@
 
 import json
 
+import pytest
+
 from aerodynamic_model.common import GeodeticState, LoadFactorControl
 from aerodynamic_model.rollout import RolloutSample
 from aircraft.aero_params import aero_params_for_aircraft
 from aircraft.aircraft_sets import A320
 
-from evaluation import record_writer
+from judge import record_writer
 from flight_scenarios import FlightScenario
-from scenario_batch import run_batch
-from scenario_replay import ScenarioOptimization
-from traffic import M1_MODE
-from traffic.block import BLOCK_RECORD_SCHEMA
-from traffic.loop import TRAFFIC_RECORD_SCHEMA
-from traffic.readout import readout
+from optimization.scenario_replay import ScenarioOptimization
+from optimization.traffic import BLOCK_RECORD_SCHEMA
+from optimization.traffic.tests import airport
 
 SUFFIX = "_traffic.json"
-#: What an M1 run stamped that the readout reads: the records' schema (M1 is archived; its records are still read).
-M1_CONFIG = {"traffic": {"schema": TRAFFIC_RECORD_SCHEMA}}
+KRDU = airport.airport(35.0, -78.0, {"09": (35.0, -78.0, 90.0)}, "KRDU")
 TARGET = GeodeticState(35.59, -78.49, 500.0, 80.0, 1.5, -0.05, A320.landing_mass)
 SOLVES = []
 
@@ -44,7 +42,7 @@ def _worker(payload):
         {"final_time_s": 100.0, "losses": [[1.0, "X", "in_trail", 5556.0, 4000.0, 0.0, True, True]],
          "background_losses": 1},
         {"final_time_s": 112.5, "losses": [], "background_losses": 0}],
-        "starts_in_loss": {}, "uncategorised_types": ["ZZZZ"], "runways_without_faf": ["32"],
+        "starts_in_loss": {}, "uncategorised_types": ["ZZZZ"],
         "frame_east_error_max": 0.003,
         "solves": [{"kind": "baseline", "iaf": "IAF", "ok": False, "wallS": 4.0, "cpuS": 3.5},
                    {"kind": "baseline", "iaf": "IAF2", "ok": True, "wallS": 2.0, "cpuS": 1.5},
@@ -55,51 +53,10 @@ def _worker(payload):
     return (index, scenario.source["id"], record, evaluation, None)
 
 
-def _run(tmp_path, scenarios, resume):
-    return run_batch(scenarios, output_dir=tmp_path, worker=_worker, params={}, optimization_config=M1_CONFIG,
-                     mode=M1_MODE, progress="", jobs=1, scenarios_label=None, references_dir=None,
-                     resume=resume, sidecar_suffix=SUFFIX)
-
-
-def test_the_sidecar_is_written_beside_the_record_and_resume_needs_it(tmp_path):
-    SOLVES.clear()
-    _run(tmp_path, [_scenario("AFR074")], resume=False)
-    states = next(tmp_path.glob("*_states.json"))
-    sidecar = tmp_path / states.name.replace("_states.json", SUFFIX)
-    assert "sidecar" not in json.loads(states.read_text())
-    assert json.loads(sidecar.read_text())["outcome"] == "separated"
-    _run(tmp_path, [_scenario("AFR074")], resume=True)
-    assert SOLVES == ["AFR074"]                                  # complete with its sidecar: resumed
-    sidecar.unlink()
-    _run(tmp_path, [_scenario("AFR074")], resume=True)
-    assert SOLVES == ["AFR074", "AFR074"]                        # its sidecar gone: solved again
-
-
-def test_the_sweep_removes_an_orphan_sidecar_and_the_readout_counts_the_roster(tmp_path):
-    (tmp_path / f"OLD_05L{SUFFIX}").write_text("{}")
-    _run(tmp_path, [_scenario("AFR074"), _scenario("BAW1")], resume=False)
-    assert not (tmp_path / f"OLD_05L{SUFFIX}").exists()
-    found = readout(tmp_path)
-    assert found["windows"] == 2 and found["outcomes"] == {"separated": 2}
-    assert found["re_solves"] == {1: 2}
-    assert found["landing_time_change_s"]["median"] == 12.5
-    assert found["windows_with_a_counted_loss"] == {"baseline": 2, "final": 0}
-    assert found["uncategorised_types"] == ["ZZZZ"] and found["background_losses_at_baseline"] == 2
-    assert found["runways_without_a_coded_final"] == ["32"]
-    timing = found["timing"]                                   # every scenario's timed solves (design §8.5)
-    assert timing["scenarios"] == 2 and timing["solves_per_scenario"] == {3: 2} and timing["failed_solve_attempts"] == 2
-    assert timing["solve_wall_s"]["mean"] == 7.0 and timing["solve_cpu_s"]["median"] == 5.5
-    assert timing["by_kind"]["baseline"] == {"solves": 4, "failed": 2, "wallS": 12.0, "cpuS": 10.0}
-    assert timing["solved_window_wall_s"]["max"] == 8.0 and timing["unsolved_scenarios_solve_wall_s"] == {"n": 0}
-
-
-def test_the_m2_readout_counts_blocks(tmp_path):
-    import json
-    from traffic.readout import blocks_readout
-    from traffic import M2_MODE
+def test_the_block_counts_of_a_run(tmp_path):
+    from optimization.traffic.readout import block_counts
     none = {"answered": 0, "not_answered": 0, "background": 0}
-    (tmp_path / "summary.json").write_text(json.dumps({
-        "mode": M2_MODE, "optimization_config": {"traffic": {"schema": BLOCK_RECORD_SCHEMA}}, "results": [], "blocks": [{
+    found = block_counts([{
         "label": "block_00", "aircraft": 4, "scheduled": 3, "skipped_no_dynamics": 2,
         "slots": [{"flight_key": "A", "delay_s": 0.0}, {"flight_key": "B", "delay_s": 80.0},
                   {"flight_key": "D", "delay_s": 0.0}],
@@ -107,8 +64,7 @@ def test_the_m2_readout_counts_blocks(tmp_path):
                      "C": "BaselineFailed: ETA solve: x"},
         "final_losses": {"A": dict(none, answered=3), "B": dict(none, not_answered=1)}},
         {"label": "block_01", "aircraft": 2, "scheduled": 0, "eta_failed": 0, "slot_failed": 0, "error": "x",
-         "skipped_no_dynamics": 1}]}))
-    found = blocks_readout(tmp_path)
+         "skipped_no_dynamics": 1}])
     assert found["aircraft"] == 4 and found["scheduled"] == 3 and found["failed_blocks"] == ["block_01"]
     assert found["skipped_no_dynamics"] == 3                       # every block's, a failed one's too
     assert found["delay_s"] == {"median": 0.0, "max": 80.0, "delayed_over_60s": 1}
@@ -117,9 +73,8 @@ def test_the_m2_readout_counts_blocks(tmp_path):
     assert found["flown_aircraft_with_a_loss_left_after_the_block"] == {"answered": 1, "not_answered": 1}
 
 
-
 def test_a_failing_block_gives_each_aircraft_a_failed_record(monkeypatch):
-    import traffic_optimization as to
+    import optimization.traffic_optimization as to
 
     def boom(*_a, **_k):
         raise RuntimeError("casadi")
@@ -129,58 +84,10 @@ def test_a_failing_block_gives_each_aircraft_a_failed_record(monkeypatch):
     assert [f[3] for f in flown] == ["block failed: RuntimeError: casadi"] * 2 and summary["error"] == "RuntimeError: casadi"
     assert all(f[1]["sidecar"]["solves"] is None for f in flown)     # its solve times are lost: untimed, not 0 s
     # the shape of fly_block's summary, so every reader of `blocks` reads a failed block too
-    from traffic import block
-    _flown, ok = block.fly_block([], to.Traffic("KRDU", (), {}), procedure_root="r", settings=block.LoopSettings(),
+    from optimization.traffic import block
+    _flown, ok = block.fly_block([], to.Traffic(KRDU, (), {}, 2.0, "ifr-arrivals"), procedure_root="r", settings=block.LoopSettings(),
                                  max_duration=1.0, rollout_dt_s=0.5, solve_options={})
     assert set(ok) <= set(summary) and summary["slots"] == [] and summary["final_losses"] == {}
-
-
-
-def test_the_readout_refuses_a_summary_of_another_mode(tmp_path):
-    import pytest
-    from traffic.readout import blocks_readout
-    (tmp_path / "summary.json").write_text(json.dumps({"mode": M1_MODE}))
-    with pytest.raises(ValueError, match="not an M2 run"):
-        blocks_readout(tmp_path)
-
-
-def test_the_readouts_refuse_records_of_the_retired_schemas_by_name(tmp_path):
-    """v3 records were judged under the deleted VISUAL reading (2026-11-01): never counted under an IFR label."""
-    import pytest
-    from traffic import M2_MODE
-    from traffic.readout import blocks_readout
-    (tmp_path / "summary.json").write_text(json.dumps({
-        "mode": M1_MODE, "optimization_config": {"traffic": {"schema": "optimization-traffic-v3"}}, "results": []}))
-    with pytest.raises(ValueError, match="'optimization-traffic-v3'"):
-        readout(tmp_path)
-    (tmp_path / "summary.json").write_text(json.dumps({
-        "mode": M2_MODE, "optimization_config": {"traffic": {"schema": "optimization-traffic-block-v3"}}, "blocks": []}))
-    with pytest.raises(ValueError, match="'optimization-traffic-block-v3'"):
-        blocks_readout(tmp_path)
-
-
-def test_the_readout_times_failed_scenarios_from_their_failed_sidecars_and_counts_untimed_ones_apart(tmp_path):
-    from traffic.loop import failed_sidecar
-    from traffic.readout import readout
-
-    def worker(payload):
-        index, scenario, _params = payload
-        key = scenario.source["flight_key"]
-        if scenario.source["id"] == "FAIL1":
-            solves = [{"kind": "baseline", "iaf": "IAF", "ok": False, "wallS": 30.0, "cpuS": 29.0}]
-            return (index, key, {"sidecar": failed_sidecar(key, "BaselineFailed: x", solves)}, None, "BaselineFailed: x")
-        if scenario.source["id"] == "LOST1":
-            return (index, key, {"sidecar": failed_sidecar(key, "RuntimeError: y", None)}, None, "RuntimeError: y")
-        return _worker(payload)
-
-    run_batch([_scenario("OK1"), _scenario("FAIL1"), _scenario("LOST1")], output_dir=tmp_path, worker=worker,
-              params={}, optimization_config=M1_CONFIG, mode=M1_MODE, progress="", jobs=1, scenarios_label=None,
-              references_dir=None, resume=False, sidecar_suffix=SUFFIX)
-    assert len(list(tmp_path.glob("*" + SUFFIX))) == 3
-    timing = readout(tmp_path)["timing"]
-    assert timing["scenarios"] == 3 and timing["untimed_scenarios"] == ["LOST1_05L_ad7f04_20260618T213736Z"]
-    assert timing["unsolved_scenarios_solve_wall_s"] == {"n": 1, "mean": 30.0, "median": 30.0, "p95": 30.0, "max": 30.0}
-    assert timing["solve_wall_s"]["n"] == 2                       # the solved one and the timed failure, not the lost one
 
 
 def _fixed_set(tmp_path, kinds=("real", "B")):
@@ -202,11 +109,16 @@ def _fixed_run(monkeypatch, out, path, flown, max_iterations=10):
     collects the labels the worker flew."""
     from concurrent.futures import ThreadPoolExecutor
     from types import SimpleNamespace
-    import traffic_optimization as to
-    from traffic.loop import LoopSettings
+    import optimization.traffic_optimization as to
+    from optimization.traffic.loop import LoopSettings
     from traffic_windows.record import WindowRecord, read_fixed_windows
-    monkeypatch.setattr(to, "layer_split", lambda instructions, split, interval_s, root: (
-        SimpleNamespace(signals={}, step_s=interval_s), {"KRDU": {}}))
+    from traffic_windows.traffic_levels import ARRIVALS_ONLY
+
+    def layer_split(instructions, split, interval_s, root, traffic):
+        assert traffic == ARRIVALS_ONLY                     # the set's level: its header holds none
+        return SimpleNamespace(signals={}, step_s=interval_s), {"KRDU": {}}
+
+    monkeypatch.setattr(to, "layer_split", layer_split)
     monkeypatch.setattr(to, "rebuilt", lambda split, record: record)
     monkeypatch.setattr(to, "optimizer_window", lambda window, signals, targets, **kw: SimpleNamespace(
         record=WindowRecord.from_json(window), label=window["anchor"].partition(":")[2],
@@ -234,8 +146,8 @@ def test_a_fixed_run_writes_each_window_apart_and_resumes_only_the_windows_not_d
     window cut off is flown again whole); other settings and a used directory without a run file are refused; the
     readout counts every window by kind and span."""
     import pytest
-    import traffic_optimization as to
-    from traffic.readout import fixed_readout
+    import optimization.traffic_optimization as to
+    from optimization.traffic.readout import fixed_readout
     path, out, flown = _fixed_set(tmp_path), tmp_path / "out", []
     _fixed_run(monkeypatch, out, path, flown)
     assert sorted(flown) == ["AAA1", "BBB2"]
@@ -267,7 +179,7 @@ def test_the_fixed_mode_refuses_a_set_of_the_test_days(monkeypatch, tmp_path, ca
     """A set of the test days is read by the read mode alone, with --test (it claims the read), before any window is rebuilt."""
     import sys
     import pytest
-    import traffic_optimization as to
+    import optimization.traffic_optimization as to
     monkeypatch.setattr(to, "layer_split", lambda *a: pytest.fail("a split was read"))
     monkeypatch.setattr(sys, "argv", ["traffic_optimization.py", "fixed", "--output-dir", str(tmp_path / "out"),
                                       "--fixed-windows", str(_fixed_set(tmp_path))])
@@ -277,7 +189,7 @@ def test_the_fixed_mode_refuses_a_set_of_the_test_days(monkeypatch, tmp_path, ca
 
 
 def test_the_sample_is_seeded_bounded_per_group_and_never_commands_a_flight_twice():
-    import traffic_optimization as to
+    import optimization.traffic_optimization as to
     from traffic_windows.record import WindowRecord
 
     def rec(anchor, others=(), span=300.0, airport="KXXX"):
@@ -290,3 +202,33 @@ def test_the_sample_is_seeded_bounded_per_group_and_never_commands_a_flight_twic
     assert len(flown) == len(set(flown))
     groups = [(r.airport, r.span_s) for r in sample]
     assert all(groups.count(g) <= 2 for g in groups) and {("KXXX", 600.0), ("KYYY", 300.0)} <= set(groups)
+
+
+@pytest.mark.parametrize("level", ["arrivals", "departures"])
+def test_the_windows_mode_opens_the_split_at_its_level_and_records_it(monkeypatch, tmp_path, level):
+    """Design recorded_traffic_kinds.md S7: ``--recorded-traffic`` (default arrivals) is the level the window layer
+    opens the round's split at, and the run's config records it."""
+    import sys
+    from types import SimpleNamespace
+    import optimization.traffic_optimization as to
+    from traffic_windows.traffic_levels import RecordedTraffic
+
+    seen = []
+
+    def layer_split(instructions, split, interval_s, root, traffic):
+        seen.append(traffic)
+        return SimpleNamespace(signals={}, step_s=interval_s), {}
+
+    monkeypatch.setattr(to, "read_round_windows", lambda path: [])
+    monkeypatch.setattr(to, "layer_split", layer_split)
+    out, artefact = tmp_path / "out", tmp_path / "recorded"
+    level_args = [] if level == "arrivals" else ["--recorded-traffic", level, "--recorded-traffic-artefact",
+                                                 str(artefact)]
+    monkeypatch.setattr(sys, "argv", ["traffic_optimization.py", "windows", "--output-dir", str(out), "--windows",
+                                      str(tmp_path / "round.json"), "--instructions", str(tmp_path / "art"),
+                                      "--split", "val", "--interval-s", "4", "--per-group", "1", "--seed", "0",
+                                      *level_args])
+    to.main()
+    expected = RecordedTraffic() if level == "arrivals" else RecordedTraffic(level, to.repo_relative(artefact))
+    recorded = json.loads((out / "summary.json").read_text())["optimization_config"]["traffic"]["selection"]
+    assert seen == [expected] and RecordedTraffic.of(recorded["recorded_traffic"]) == expected

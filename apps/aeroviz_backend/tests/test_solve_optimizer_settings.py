@@ -36,7 +36,7 @@ def test_anything_else_is_refused_by_name(settings, why):
 
 
 def test_every_keyword_is_one_the_library_s_solves_take():
-    import scenario_solve as ss
+    import optimization.scenario_solve as ss
 
     keywords = set(read_settings(GOOD))
     for solve in (ss.solve_iaf, ss.iaf_optimizer):

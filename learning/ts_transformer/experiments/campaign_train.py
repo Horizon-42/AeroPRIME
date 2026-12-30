@@ -40,7 +40,7 @@ EACH ROUND r:
    default: one pass), each in its own order, every pass's ratio against the model at the round's start; each pass's
    means go into the round's record.
    Each informative group's advantages are divided by its rewards' standard deviation (GRPO's). `Settings.front_attention`
-   (`copied` the default) sets how a window's copies read the front of the speaker's cache
+   (`merged` the default since 2026-11-28, `copied` before) sets how a window's copies read the front of the speaker's cache
    they hold once.
 5. **The selection readout** (`selection_readout`): a fixed set of real windows of the select days (drawn once with the
    seed, without the windows that open inside a loss of separation; the same numbers every round), one instruction
@@ -76,8 +76,8 @@ days were read). It may also change the rule of the batches spoken on the CPU
 (`RESUME_MAY_CHANGE`) and the workers, also in a round left half done (the rule then places only the batches not done),
 each round's batch records holding the device that spoke them. The recorded paths
 are compared as this checkout reads them (`inputs_here`: a campaign recorded in a worktree resumes from another
-checkout), the recorded settings as the stage's settings read them (a setting added after the record reads as its
-default, `SETTINGS_ADDED`). Every random number of a round comes from the seed and the round (the draw, the speaking,
+checkout), the recorded settings as the stage's settings read them (every field from the record; one written before a field
+existed is refused by name, `record_fields`). Every random number of a round comes from the seed and the round (the draw, the speaking,
 the data term's instruction sequences and its dropout, `pass_seed`), so a resumed campaign is the campaign run through,
 a raised one the campaign of the larger count from its start. A START FROM A ROUND
 (``--start-campaign``, ``--start-round``;
@@ -116,10 +116,11 @@ from pathlib import Path
 
 import torch
 
-from labeller.closed_loop import require_conforming_closed_loop
+from ts_transformer.autopilot.closed_loop import require_conforming_closed_loop
 from ts_transformer.campaign.arguments import (
     C_SELECT_PER_AIRPORT, add_shared_arguments, add_stage_c_arguments, stage_c_settings,
 )
+from ts_transformer.campaign.hard_list import hard_among, hard_windows_of
 from ts_transformer.campaign.multi_process import add_worker_arguments, profiled_speakers, workers_refused
 from ts_transformer.campaign.multi_round import (
     add_arguments, settings_from, stage_d, start_from,
@@ -130,14 +131,15 @@ from ts_transformer.campaign.multi_settings import (
 from ts_transformer.campaign.round_loop import (
     STAGE_C, campaign_model, campaign_start, done_rounds, open_campaign, run_campaign, start_of,
 )
-from ts_transformer.campaign.round_settings import open_context
+from ts_transformer.campaign.round_settings import CampaignPaths, open_context
 from ts_transformer.campaign.round_speak import CAMPAIGN_HOLDER, mark_shared
 from ts_transformer.campaign.speaker_workers import (
     Speakers, cpu_workers_refused, name_fit, record_measure, recorded_fit, require_workers_fit, speak_device_refused,
 )
 from ts_transformer.campaign.window_loop import checked_edges
-from ts_transformer.prior.cache import COPIED
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from ts_transformer.prior.cache import MERGED
+from ts_transformer.repo_layout import git_state
+from data_roots import repo_path
 
 STAGES = ("C", "D")
 
@@ -148,7 +150,7 @@ def _parser(stage: str) -> argparse.ArgumentParser:
     parser.add_argument("--stage", choices=STAGES, required=True, help="C: one commanded aircraft a window; D: every "
                                                                        "arrival of a span")
     if stage == "C":
-        add_shared_arguments(parser, select_per_airport=C_SELECT_PER_AIRPORT, front_attention=COPIED)
+        add_shared_arguments(parser, select_per_airport=C_SELECT_PER_AIRPORT, front_attention=MERGED)
         add_stage_c_arguments(parser)
         parser.add_argument("--cpu-workers", type=int, default=0,
                             help="D191: speaking workers on the CPU besides, for the batches --cpu-batches gives the CPU")
@@ -185,12 +187,12 @@ def _stage_c(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         parser.error("--start-campaign and --start-round go together")
     start = None
     if args.start_campaign is not None:
-        source = args.start_campaign if args.start_campaign.is_absolute() else REPO_ROOT / args.start_campaign
+        source = repo_path(args.start_campaign)
         try:
             start = start_of(source, args.start_round, formal=not args.smoke)
         except ValueError as refused:
             parser.error(str(refused))
-    prior_dir, instructions, executor, census, procedure_root, out = (p if p.is_absolute() else REPO_ROOT / p for p in (
+    prior_dir, instructions, executor, census, procedure_root, out = (repo_path(p) for p in (
         args.prior, args.instructions, args.executor, args.windows, args.procedure_root, args.out))
     try:
         settings = stage_c_settings(args, start)
@@ -204,23 +206,22 @@ def _stage_c(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     git = git_state()
     if git["dirty"] and not args.smoke:
         parser.error("a campaign that is not a smoke runs on a clean checkout")
+    paths = CampaignPaths(prior_dir, instructions, executor, census, procedure_root)
     _, opened, _ = require_conforming_closed_loop(instructions, executor)          # the checks run in this process
-    edges_reference = census / "conformance" / "edges.npz"
-    checked_edges(edges_reference)                                                 # the census's edge reference
+    checked_edges(paths.edges_reference)                                           # the census's edge reference
     device = torch.device(args.device)
     # with speakers, the context is opened on the CPU and they are forked before this process uses the GPU
-    context = open_context(prior_dir, instructions, executor, edges_reference,
-                           torch.device("cpu") if speaking else device, procedure_root,
-                           procedure_rules=settings.procedure_rules, speed_mask=settings.speed_mask,
+    context = open_context(paths, torch.device("cpu") if speaking else device, masks=settings.masks, variation=settings.executor_variation,
+                           recorded_traffic=settings.recorded_traffic, recorded_losses=settings.recorded_losses,
                            formal=not args.smoke)
     if settings.start is not None:      # refused by name before the workers and campaign.json
         campaign_start(context, settings)
+    if settings.hard_list is not None:  # so is a hard list
+        hard_among(context.splits["train"]["windows"], hard_windows_of(settings.hard_list, formal=context.formal))
     stage = STAGE_C
     speakers = (Speakers(context, settings, args.speak_workers, speak_device, stage=stage,
                          cpu_workers=args.cpu_workers) if speaking else None)
-    inputs = {"prior": str(prior_dir), "instructions": str(instructions), "executor": str(executor),
-              "windows": str(census), "procedure_root": str(procedure_root), "settings": asdict(settings),
-              "smoke": args.smoke}
+    inputs = {**paths.recorded(), "settings": asdict(settings), "smoke": args.smoke}
     try:
         record = open_campaign(out, inputs, git, opened["checks"],      # a resume of other inputs refused before the measure
                                restart_round=args.restart_round)
@@ -255,29 +256,27 @@ def _stage_d(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     except ValueError as refused:
         parser.error(str(refused))
     prior_dir, instructions, executor, census, procedure_root, out = (
-        p if p.is_absolute() else REPO_ROOT / p for p in (args.prior, args.instructions, args.executor, args.windows,
+        repo_path(p) for p in (args.prior, args.instructions, args.executor, args.windows,
                                                           args.procedure_root, args.out))
     require_rule_kept(out, settings)                                                # the readout's device rule
     git = git_state()
     if git["dirty"] and not args.smoke:
         parser.error("a campaign that is not a smoke runs on a clean checkout")
+    paths = CampaignPaths(prior_dir, instructions, executor, census, procedure_root)
     _, opened, _ = require_conforming_closed_loop(instructions, executor)          # the checks run in this process
-    edges_reference = census / "conformance" / "edges.npz"
-    checked_edges(edges_reference)                                                 # the census's edge reference
+    checked_edges(paths.edges_reference)                                           # the census's edge reference
     device = torch.device(args.device)
     # the context is opened on the CPU: the workers are forked before this process uses the GPU
-    context = open_context(prior_dir, instructions, executor, edges_reference, torch.device("cpu"), procedure_root,
-                           procedure_rules=settings.procedure_rules, speed_mask=settings.speed_mask,
+    context = open_context(paths, torch.device("cpu"), masks=settings.masks, variation=settings.executor_variation,
+                           recorded_traffic=settings.recorded_traffic, recorded_losses=settings.recorded_losses,
                            formal=not args.smoke, data=False)                              # no data term
     if args.shared_speaking:                        # before the workers' fork: they claim the batches they speak
         context = replace(context, speaking_holder=CAMPAIGN_HOLDER)
     stage = stage_d()
     stage.start(context, settings)                  # refused by name before the workers and campaign.json
-    inputs = {"prior": str(prior_dir), "instructions": str(instructions), "executor": str(executor),
-              "windows": str(census), "procedure_root": str(procedure_root), "settings": asdict(settings),
-              "smoke": args.smoke}
+    inputs = {**paths.recorded(), "settings": asdict(settings), "smoke": args.smoke}
     # the memory fit from the profiles, before any process uses the GPU
-    profile, cpu_profile = (None if p is None else p if p.is_absolute() else REPO_ROOT / p
+    profile, cpu_profile = (None if p is None else repo_path(p)
                             for p in (args.profile, args.cpu_profile))
     context, speakers, _ = profiled_speakers(context, settings, inputs, stage, args.speak_workers, device,
                                              speak_device, profile, cpu_profile)

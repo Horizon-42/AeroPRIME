@@ -13,7 +13,7 @@ window in one scene (`windows.rollout`), up to the two-tier model's time limit o
 (`windows.flights.prepared`; the executor spec ``--executor`` flew the artefact's closed-loop sentences, refused
 otherwise), with no go-around time (a track says no go-around); the roll of an aircraft stops at its outcome
 (`rollout.Ends`), which the judge of its whole track must find again (`rollout.outcome`). Its track is its positions
-from its start and the states and load factors the position-only judge derives from them (`baseline_judge.track_states`,
+from its start and the states and load factors the position-only judge derives from them (`track_judge.track_states`,
 with its record's rows before its start); its speed is a ground speed (``crossing_wind`` `METAR`).
 
 A list is read from a clean tree, into a new directory. THE TEST READ (``--test``) is once a model and list: claimed in
@@ -42,12 +42,13 @@ from flight_scenarios.procedure_final import DEFAULT_PROCEDURE_ROOT
 from labeller.artefact import opened_from
 from labeller.test_reads import claim_test_read, spend_test_read
 from traffic_windows.record import FIXED_LISTS
+from track_judge import track_states
 from ts_transformer.baselines.config import BaselineConfig
 from ts_transformer.baselines.tracks import same_data
 from ts_transformer.baselines.training import load_checkpoint, resolve_device
-from ts_transformer.campaign.baseline_judge import track_states
-from ts_transformer.repo_layout import REPO_ROOT, git_state, repo_relative
+from ts_transformer.repo_layout import git_state, repo_relative
 from vocabulary.spec import VocabularySpec
+from data_roots import repo_path
 
 #: The method's label in its tracks (`windows.tracks`), with the model's name after it.
 METHOD = "baseline"
@@ -86,8 +87,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    absolute = lambda p: p if p.is_absolute() else REPO_ROOT / p                      # noqa: E731
-    out, checkpoint, executor = absolute(args.out), absolute(args.checkpoint), absolute(args.executor)
+    out, checkpoint, executor = repo_path(args.out), repo_path(args.checkpoint), repo_path(args.executor)
     if out.exists():
         raise SystemExit(f"{out} exists; a read is written once, into a new directory")
     git = git_state()
@@ -95,15 +95,15 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("the tree has uncommitted changes; a list is read from a commit")
     device = resolve_device(args.device)
     config, model, payload = load_checkpoint(checkpoint, device)
-    procedure_root, metar_root = absolute(args.procedure_root), absolute(args.metar_root)
+    procedure_root, metar_root = repo_path(args.procedure_root), repo_path(args.metar_root)
     if args.smoke is None:
-        selection = list_selection(absolute(args.windows), args.list, procedure_root, test=args.test)
+        selection = list_selection(repo_path(args.windows), args.list, procedure_root, test=args.test)
         trained_on = opened_from(selection.instructions) if args.test else selection.instructions
         if trained_on is None or not same_data(trained_on, payload["data_identity"]):
             raise SystemExit(f"{selection.instructions} is not the artefact {checkpoint} was trained on"
                              + (", nor a test artefact of it" if args.test else ""))
     else:
-        selection = smoke_selection(absolute(args.smoke), args.smoke_airport, float(args.interval_s), procedure_root)
+        selection = smoke_selection(repo_path(args.smoke), args.smoke_airport, float(args.interval_s), procedure_root)
         if opened_from(selection.instructions) is not None or not same_data(selection.instructions,
                                                                              payload["data_identity"]):
             raise SystemExit(f"{selection.instructions} is not the development artefact {checkpoint} was trained on")

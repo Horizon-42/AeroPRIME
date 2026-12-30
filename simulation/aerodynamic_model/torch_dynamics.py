@@ -9,14 +9,11 @@ from __future__ import annotations
 
 import torch
 
+from aircraft.aero_params import AERO_ROW_FIELDS
+
 from .common import GRAVITY_MPS2
+from .isa import ISA_DENSITY_EXPONENT, ISA_LAPSE_K_PER_M, ISA_RHO0_KG_M3, ISA_T0_K
 
-
-ISA_T0_K = 288.15
-ISA_LAPSE_K_PER_M = 0.0065
-ISA_RHO0_KG_M3 = 1.225
-ISA_DENSITY_EXPONENT = 4.25588
-AERO_PARAMETER_NAMES = ("S", "Cl_max", "Cd0", "k", "stall_threshold", "k_stall")
 STATE_NAMES = ("lat_deg", "lon_deg", "alt_m", "V", "psi", "gamma", "mass_kg")
 
 
@@ -39,7 +36,8 @@ def aerodynamic_coefficients(
     aero_params: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Return ``(Cl, Cd, stalled)`` with CasADi-identical stall handling."""
-    _require_last_dim(aero_params, len(AERO_PARAMETER_NAMES), "aero_params")
+    _require_last_dim(aero_params, len(AERO_ROW_FIELDS), "aero_params")
+    # the aero row in `aircraft.aero_params.AERO_ROW_FIELDS`' order (a mirror: unpacked by position)
     area, cl_max, cd0, induced_k, stall_threshold, k_stall = aero_params.unbind(-1)
     cl_required = (
         load_factor * mass_kg * GRAVITY_MPS2

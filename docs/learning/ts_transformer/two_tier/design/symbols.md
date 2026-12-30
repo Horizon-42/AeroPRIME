@@ -22,7 +22,7 @@ Paths: `S/` = `simulation/`, `L/` = `learning/ts_transformer/`, `D/` = `data_pip
 
 | Code word | Meaning | Thesis word |
 |---|---|---|
-| column | one of the five primitives | primitive $q$ |
+| column | one of the four columns of the code (the thesis's five primitives, alt and fpa in one column) | primitive $q$ |
 | word | a value of a primitive; also a whole instruction step | instruction $u_i^q$, $u_i$ |
 | sentence | an instruction sequence | $U$ |
 | row | an instruction step on the $\Delta$ grid; also a 2 s data row | step $i$; sample $k$ |
@@ -43,15 +43,15 @@ Paths: `S/` = `simulation/`, `L/` = `learning/ts_transformer/`, `D/` = `data_pip
 | $\mathcal N_k$, $\nu$ | surrounding aircraft | recorded aircraft, `recorded` | `L/post/scene.py`, `L/multi/windows.py` |
 | $D_{\mathrm h}$, $D_{\mathrm v}$ | separation minima | `FAA_RADAR_NM`, `FAA_VERTICAL_FT` | `S/traffic_scene/runway_schedule.py` |
 | $\mathrm{Exec}$ | the executor | `Executor`, `SingleExecutor` | `S/executor/` |
-| $\mathbb I_{\mathrm{land}}$ | landing indicator | outcome `landed` | `S/judge/landing.py` |
+| $\mathbb I_{\mathrm{land}}$ | landing indicator | outcome `landed` | `S/landing_judge.py` |
 
 ### Vocabulary
 
 | Thesis | Meaning | Code | Where |
 |---|---|---|---|
-| rwy, hdg, alt, fpa, spd | the primitives | `"runway"`, `"heading"`, `"altitude"`, `"angle"`, `"speed"` (`COLUMNS`) | `S/vocabulary/words.py` |
+| rwy, hdg, alt, fpa, spd | the primitives | `"runway"`, `"heading"`, `"altitude"`, `"speed"` (`COLUMNS`): alt and fpa are one column, its angle classes and level classes | `S/vocabulary/words.py` |
 | $\bar u_i$ | instructions in force | `InForce`, `words_in_force` | `S/vocabulary/`, `L/prior/batch.py` |
-| $T_{\mathrm{lead}}$ | lead | `heading_lead_s`, `angle_lead_s`, `speed_lead_s`; `L` in docstrings | `S/vocabulary/spec.py` |
+| $T_{\mathrm{lead}}$ | lead | none: a word says the value one step $\Delta$ after it is heard (step targets) | `S/vocabulary/interval.py` |
 | $\Delta$ | instruction interval | `interval_s`, `row_interval_s` | `S/vocabulary/interval.py` |
 | $\epsilon$ | altitude tolerance | `altitude_tolerances`, `altitude_tolerance_m` | `S/vocabulary/words.py` |
 | $N_{\mathrm{cand}}$ | candidates of the runway primitive | `len(candidates)` | `S/vocabulary/airport.py` |
@@ -70,9 +70,9 @@ Paths: `S/` = `simulation/`, `L/` = `learning/ts_transformer/`, `D/` = `data_pip
 | $d_{i,k}$, $y_{i,k}$, $\Delta h_{i,k}$ | distance, cross-track, height above threshold | `before_threshold`, `right_of_final`, `height_above_threshold` | `L/prior/batch.py` |
 | $\sin/\cos(\chi_i-\psi_k)$ | track angle error | `motion_minus_course_sin`, `_cos` | `L/prior/batch.py` |
 | $\Delta h_{i,k} - g_k(d_{i,k})$ | height above the glidepath | `height_above_glidepath` | `L/prior/batch.py` |
-| $\mathbf o_{i,j}$ | traffic features | `TOKEN_FEATURES` (edge + motion features) | `L/post/edges.py` |
-| $\zeta_i^j - \zeta_i$ | in-trail distance | `clock_ahead` (on the approach clock) | `L/post/edges.py` |
-| $\tau^\star_{i,j}$ | time to the closest approach | `cpa_time` | `L/post/edges.py` |
+| $\mathbf o_{i,j}$ | traffic features | `TOKEN_FEATURES` (edge + motion features, `post-edges-v2`) | `L/post/edges.py` |
+| — | separation the judge compares, its minimum | `lateral`, `lateral_required`, `vertical`, `vertical_required` | `L/post/edges.py` |
+| $\zeta_i^j - \zeta_i$, $\tau^\star_{i,j}$ | in-trail distance, time to the closest approach | none since `post-edges-v2` (2026-11-23); the thesis's Table 4.5 shows v1 | — |
 
 ### Prior: network
 
@@ -131,13 +131,13 @@ Paths: `S/` = `simulation/`, `L/` = `learning/ts_transformer/`, `D/` = `data_pip
 | $\xi$ | number of go-arounds | `go_arounds` | `L/post/reward.py` |
 | $\mathcal P_a$ | conflict partners | `conflict_partners` | `L/multi/credit.py` |
 | $\tilde r_a$ | credited reward | `conflict_rewards` | `L/multi/credit.py` |
-| responsible | responsible for a loss | `Answering`, "answers" | `L/multi/separation.py` |
+| responsible | responsible for a loss | `Answering`, "answers" | `L/traffic_windows/answering.py` |
 | $M$ | runs of a group | `continuations`, `CONTINUATIONS` | `L/post/branches.py` |
-| $r_{\mathrm{smooth}}$; $n_{\mathrm{hdg}}$, $n_{\mathrm{fpa}}$ | smooth term; reversal counts | `reversal_advantages`; `heading_reversals`, `angle_reversals` | `L/post/branches.py`, `L/post/turns.py` |
+| $r_{\mathrm{smooth}}$; $n_{\mathrm{hdg}}$, $n_{\mathrm{fpa}}$ | smooth term; reversal counts | `reversal_advantages`; `heading_reversals` ($n_{\mathrm{fpa}}$ has no code: the angle column's count was deleted with it) | `L/post/branches.py`, `L/post/turns.py` |
 | $r_{\mathrm{cap}}$ | capacity term | minus `waste_s` (`wastes`, reference `LEADER`) | `L/multi/spacing.py` |
 | $k$, $c$ (capacity) | margin, cap | `waste_margin`, `waste_cap` | `L/campaign/multi_settings.py` |
-| $r_{\mathrm{surv}}$, $t_{\mathrm{loss}}$ | survival term, time to the loss | `late_advantages`, `lost_s` | `L/post/branches.py` |
-| $\lambda_{\mathrm{smooth}}$, $\lambda_{\mathrm{cap}}$, $\lambda_{\mathrm{surv}}$ | tied-term weights | `reversal_weight`, `waste_weight`, `late_weight`; $\beta$, $\beta_w$ in a docstring | `L/campaign/multi_settings.py`, `L/post/branches.py` |
+| $r_{\mathrm{surv}}$, $t_{\mathrm{loss}}$ | survival term (deleted 2026-11-24), time to the loss | `lost_s` (the term's code deleted) | `L/post/branches.py` |
+| $\lambda_{\mathrm{smooth}}$, $\lambda_{\mathrm{cap}}$, $\lambda_{\mathrm{surv}}$ | tied-term weights | `reversal_weight`, `waste_weight`, `late_weight` (kept at 0, `D_KEPT`); $\beta$, $\beta_w$ in a docstring | `L/campaign/multi_settings.py`, `L/post/branches.py` |
 | — (not in the thesis) | margin shortfall $s$, its band $k_{\mathrm m}$ and weight $\lambda_{\mathrm m}$ (design names, `training.md` §5) | `Sentence.shortfall`, `shortfall_margin`, `shortfall_weight`; λ_m and k in docstrings | `L/campaign/window_loop.py`, `L/post/branches.py`, `L/campaign/multi_settings.py` |
 | — (not in the thesis) | failed windows flown again, their number $N$ | `replay_windows`, `with_replayed` | `L/campaign/multi_replay.py` |
 | $\sigma_a$ | spread of the credited rewards | `Group.spread` | `L/post/branches.py` |
@@ -156,20 +156,22 @@ others contradict a thesis statement.
 
 ### Vocabulary and labelling
 
-1. The heading primitive has 72 classes plus "unchanged" (`Words.n_heading`), not 71 + 1.
-2. The speed primitive is a ground speed, not an airspeed; the executor flies it as $V^* = V_g^*/\cos\gamma$.
-3. The labeller reads on the 2 s data rows and then puts the values on the $\Delta$ grid (`interval`); it does not
-   read once every $\Delta$.
-4. There is no "merge adjacent segments under thresholds" step: the heading uses hysteresis (a new value when the
-   track leaves the value by more than half a step), the altitude, angle and speed use piecewise-straight fits.
-5. There are three leads, one per kind of target (heading, angle, speed); the altitude and go-around values move with
-   the angle lead. All three are 4 s, so $T_{\mathrm{lead}} = 4$ s holds.
+1. There are four columns, not five: the altitude column holds 3 signed angle classes (climb, level flight, descent)
+   and 40 level classes (`Words`, `vocabulary.md` §1). An angle class is flown as the angle said until a new altitude
+   word; a level class is captured gradually with no due time. There is no "no level-off".
+2. A heading, altitude or speed word is a class and a position $p$ in the class's band (the value lower + $p$ · width);
+   a row may update the position alone (`vocabulary.positions`).
+3. There is no lead: a word says the value one step $\Delta$ after it is heard (step targets); $\Delta = 8$ s.
+4. The heading and speed words are air-referenced (the heading, the indicated airspeed); the angle stays over the
+   ground. The heading primitive has 72 classes plus "unchanged" (`Words.n_heading`), not 71 + 1.
+5. The labeller reads on the 2 s data rows and then puts the words on the $\Delta$ grid (`interval`); it does not read
+   once every $\Delta$. The angle is the joined line's angle over the next step, held within 0.1°; level runs of at
+   least 16 s are said as level classes from where the capture starts.
 6. The closed-loop reading flies from $i_0$ to the end of the flight (past the end of the observed track), not over a
-   fixed horizon. Its corrections are heading and descent angle only; the speed is never corrected; the tolerance
-   narrows while "no level-off" is in force, and on the lined-up final the references are the centreline and the
-   published glidepath.
-7. *(left out)* The angle primitive also holds "level" and "climb".
-8. *(left out)* The 16 s of observation are counted from the flight's first step on the $\Delta$ grid.
+   fixed horizon. At every row it says the heading toward a point 2 km ahead and the angle to the observed height one
+   step later (on the lined-up final: the centreline and the glidepath's point at the threshold), clamped into the
+   masks; the speed is held within the speed masks. 40 % of the flights are first told a decoy runway.
+7. *(left out)* The 16 s of observation are counted from the flight's first step on the $\Delta$ grid.
 
 ### Prior
 
@@ -179,11 +181,10 @@ others contradict a thesis statement.
 12. $\mathbf r_0$ is used only before the first runway value (a go-around keeps the runway in force).
 13. The procedure masks and the grammar apply whenever the speaker speaks: free generation of the base model as well
     as post-training.
-14. The traffic masks are the caller's, in post-training, one of them per campaign (the setting `speed_mask`): the
-    speed mask, on the speed column, when both aircraft are established (under the default rule `crossing` only while
-    the commanded one is more than 5 NM out; the rule `least-gap`, D307, has no such bound), or the separation mask
-    (the rule `separation`, D310): every column of a row, from a 96 s prediction judged by the separation rules
-    (`training.md` §5).
+14. The masks are rules named by a contract (`vocabulary.md` §5.5, the setting `mask_contract`; `approach-v10` by
+    default): the grammar (always), the procedure rules, the speed floor, ceiling and target, the separation mask. The separation mask (D310's mask with D311's and
+    D317's final, D319's and D321's pairs) masks every column of a row from a 96 s prediction judged by the separation
+    rules (`training.md` §5).
 15. *(left out)* A third go-around is masked (`MOST_GO_AROUNDS = 2`), so $\xi \le 2$.
 16. *(left out)* $\tau^\star_{i,j} = 120$ s when the relative speed is 0.
 17. The base model's epoch is chosen on the selection days, not the validation days.
@@ -200,9 +201,12 @@ others contradict a thesis statement.
 22. Each cycle is two RK4 steps of 0.5 s, and the lags are integrated by RK4, not by the closed form.
 23. *(left out)* The plant integrates $(v_e, v_n, v_u)$ with the transport term $-\boldsymbol\omega\times\mathbf v$,
     which is equivalent to the thesis's transport terms on $\dot\gamma$, $\dot\psi$.
-24. *(left out)* After a level is captured (or the stop angle binds), the path-angle rate closes the gap in one cycle;
-    a go-around climbs at the thrust ceiling's steady angle, clamped to 1.885°–3°.
-25. *(left out)* "Unspecified" speed flies the middle of the judge's speed window; the target speed is floored at stall.
+24. The vertical law is the angle law (the angle said reached linearly over the step) or the level capture
+    (SESAR TCAP's 0.05 g, Sperry's time constant), not a target path angle toward a level; the load factor's lag is the
+    executor's own. A go-around climbs by its altitude words (mask rule 13 keeps them between the aircraft and $M$),
+    its bank limited to 15° under $M$.
+25. *(left out)* Every row has a speed word in force; the target speed is floored at $1.23\,V_s$. The executor flies in
+    the MADIS wind field.
 26. *(left out)* The thrust ceiling is OpenAP's thrust share at the height and speed, not $\delta \le 1$.
 27. *(left out)* Only an approach crossing of the runway in force, with no go-around in force, inside the landing screen,
     can land. Other ends: crossing another runway, a failed crossing, ground contact, a dynamics failure (a stall ends
@@ -238,6 +242,9 @@ others contradict a thesis statement.
     \bar s)$, with $s$ the time inside $1 + k_{\mathrm m}$ times the minimum against the aircraft it must give way to.
 42. *(left out)* Failed windows flown again in the next round (D302; `training.md` §5), 0 by default and not used in
     phase 2.
+
+43. Each term of the KL loss is capped at 10 (`PULL_CAP`, a term above it adds no gradient); the thesis's formula has
+    no cap.
 
 ### Notes on the code
 

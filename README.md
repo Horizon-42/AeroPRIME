@@ -12,8 +12,9 @@ airspace, with a terrain and procedure digital twin. The repository combines
 
 ## Branches
 
-- `main` (this branch): the version of the paper.
-- `dev`: the newest development.
+- `main`: the version of the paper.
+- `dev` (this branch): the newest development. Its instruction vocabulary differs from the paper's, so it refuses the
+  paper's labelled data and models; to reproduce the paper, use `main`.
 
 ## Architecture
 
@@ -42,8 +43,9 @@ learning/       the learned model
   run_ts.py                 the door to every experiment runner
 optimization/   the trajectory optimizer (collocation/, traffic/, scenario_solve.py, traffic_optimization.py)
 apps/
-  frontend/                 CesiumJS viewer + Python CZML tooling (frontend/python/)
+  frontend/                 CesiumJS viewer
   aeroviz_backend/          simulation / solve / observed-track API for the viewer
+  publishing/               the CZML builders
   evaluation/               batch evaluation CLI and HTML report
 scripts/        the run scripts of the thesis's experiments (see below)
 data/           inputs and the data stage (git-ignored): downloads, harvest*/, flight_scenarios/, airports/
@@ -67,7 +69,7 @@ OpenSky history DB
              └─> evaluation / judge       pass rates, ADE/FDE, landing verdicts -> reports + comparison CZML
 ```
 
-Static airport data: ARINC 424 CIFP and FAA charts → `apps/frontend/python/preprocess_*.py` → `data/airports/<ICAO>/`
+Static airport data: ARINC 424 CIFP and FAA charts → `data_pipe/airport_data/preprocess_*.py` → `data/airports/<ICAO>/`
 (runways, waypoints, procedures, terrain).
 
 Further reading:
@@ -144,7 +146,7 @@ data_pipe/preprocess_aeroviz_airport.sh KRDU
 data_pipe/generate_aeroviz_airport_procedure_data.sh KRDU      # procedures + chart index only
 
 # FAA RNAV(GPS)/RNAV(RNP) approach charts -> data/RNAV_CHARTS/<ICAO>/ (published by the step above)
-python apps/frontend/python/download_faa_rnav_charts.py KRDU --cycle 2604 [--dry-run] [--modes RNAV_GPS]
+./py -m airport_data.download_faa_rnav_charts KRDU --cycle 2604 [--dry-run] [--modes RNAV_GPS]
 
 # Preview, then delete, one airport's regenerable outputs (an allow-list; downloads and products are never touched)
 python data_pipe/clean_pipeline_data.py --airport KRDU --dry-run
@@ -188,7 +190,7 @@ python apps/publish_ts_experiment_trajectories.py --help  # publish flown record
 ./start_app.sh                   # backend (port 8765) + Vite frontend, supervised; restart after backend changes
 cd apps/frontend && npm run dev  # frontend only
 scripts/start_demo_tunnel.sh     # public demo through a Cloudflare quick tunnel (needs the backend running)
-./run_all_tests.sh               # every Python suite (three pytest groups in parallel, ~3 min)
+./run_all_tests.sh               # every Python suite (two pytest groups in parallel, ~3 min)
 ```
 
 ## Conventions worth knowing
@@ -202,7 +204,7 @@ scripts/start_demo_tunnel.sh     # public demo through a Cloudflare quick tunnel
 ## Known issue: two colour definitions for the comparison CZML
 
 The comparison CZML bakes a colour into every path packet
-(`apps/frontend/python/build_scenario_comparison_czml.py`: `PREDICTION_COLOR`, `LOOKBACK_COLOR`, …), but the viewer
+(`apps/publishing/comparison_sources.py`: `PREDICTION_COLOR`, `LOOKBACK_COLOR`, …), but the viewer
 repaints most paths from its own legend (`apps/frontend/src/utils/trajectoryRenderModel.ts`,
 `useComparisonTrajectoryLayer.ts`): the builder bakes predictions purple, the viewer draws each group in its
 terminal-verdict colour (green pass, red fail, gray indeterminate). A consumer without the viewer sees the old purple.

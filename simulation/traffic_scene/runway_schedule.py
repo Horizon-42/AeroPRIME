@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 import numpy as np
-from geokit import FT_M, METRES_PER_DEG_LAT, NM_M, metres_per_deg_lon
+from geokit import FT_M, METRES_PER_DEG_LAT, NM_M, metres_per_deg_lon, wrap180_deg
 
 #: The repository root: this package sits directly under it.
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -51,7 +51,7 @@ SAME = "same"                  # one runway
 SINGLE = "single"              # a parallel pair close enough to be separated as one runway
 DEPENDENT = "dependent"        # dependent (staggered) parallel approaches
 INDEPENDENT = "independent"    # independent parallel approaches: no mutual minimum
-UNRELATED = "unrelated"        # another direction (crossing / converging operations are not modelled)
+UNRELATED = "unrelated"        # another direction (a departure's crossing path: `judge_rules.j8_crossing_paths`)
 
 
 @dataclass(frozen=True)
@@ -153,7 +153,7 @@ def parallel_relations(
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             ta, tb = targets[a], targets[b]
-            if abs((float(ta["course_deg"]) - float(tb["course_deg"]) + 180.0) % 360.0 - 180.0) > max_course_diff_deg:
+            if abs(wrap180_deg(float(ta["course_deg"]) - float(tb["course_deg"]))) > max_course_diff_deg:
                 continue
             east = (float(tb["lon"]) - float(ta["lon"])) * metres_per_deg_lon(float(ta["lat"]))
             north = (float(tb["lat"]) - float(ta["lat"])) * METRES_PER_DEG_LAT

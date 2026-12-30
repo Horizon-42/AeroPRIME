@@ -104,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
                         answer = backend.fly({"clientId": "check_live", "seq": seq, "airport": airport,
                                               "setId": args.set_id, "flightKey": flight["flightKey"],
                                               "rowIntervalS": float(interval), "column": COLUMNS[event["column"]],
-                                              "row": event["row"]})
+                                              "row": event["row"], "windOn": True})
                     except ExecutorDiffers as error:        # the service's own refusal (D73): a segment that differs
                         segments += 1
                         differing.append({"airport": airport, "flightKey": flight["flightKey"], "rowIntervalS": interval,

@@ -91,7 +91,7 @@ export interface TrainingStageCResults {
 }
 /** A cell of stage D's readout at an airport (its ``all`` span and kind): its windows and commanded aircraft, their
  *  reward sum, outcomes, go-arounds said and silent ones, and the windows with a loss of each pair
- *  (`multi.separation.PAIRS`, once a pair a window). */
+ *  (`traffic_windows.answering.PAIRS`, once a pair a window). */
 export interface TrainingMultiCell {
   windows: number;
   aircraft: number;

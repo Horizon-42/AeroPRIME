@@ -11,11 +11,10 @@ from __future__ import annotations
 
 import numpy as np
 
-from ts_transformer.data.channels import IDX, POSITION_IDX
+from flight_series.channels import IDX, POSITION_IDX
 from aerodynamic_model.coordinate_frames import CoordinateFrame
-from ts_transformer.geometry.ground import (
-    chart_geodetic, distance_3d_m, east_north_m, ecef_m, horizontal_distance_m, local_enu_rotation,
-)
+from geokit.ecef import ecef_m, local_enu_rotation
+from ts_transformer.geometry.ground import chart_geodetic, distance_3d_m, east_north_m, horizontal_distance_m
 
 # Reported percentiles. p95 mirrors judge.stats.magnitude_spread so the ML-side and
 # gate-side summaries can be read against each other.

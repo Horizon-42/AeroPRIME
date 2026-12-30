@@ -10,6 +10,7 @@
  */
 
 import type { TrainingColumn, TrainingFlownEnd } from "../data/trainingSample";
+import type { TrainingTrafficClass } from "../data/trainingWindowSample";
 
 /** The sentence bar's surface — every colour here is validated against it; `index.css` draws `.training-sentence-bar` in it
  *  at 0.94 opacity (MIRROR: CSS cannot import it). The bar shades with it. */
@@ -61,6 +62,20 @@ export const TRAINING_ENVELOPE_ALPHA = {
 /** A window's recorded traffic, and a commanded aircraft from the row it is silent on (stage D, D144: it flies on its
  *  words in force, the model no longer speaking to it) — slate (frontend §5.4). */
 export const TRAINING_TRAFFIC_COLOR = "#94a3b8";
+/** A window's recorded DEPARTURE (the user, 2026-11-22: a grey other than the recorded arrivals', that stands out from
+ *  the globe and reads as recorded traffic, never as a flown trajectory) — the arrivals' grey lighter and without its
+ *  blue: OKLab ΔE 9 from the arrivals' slate, 13 from the observed track's near-white (a wider line), 27 from a city's
+ *  grey on the imagery and 47 from its forest (the stone grey before it: 3 and 22). */
+export const TRAINING_DEPARTURE_TRAFFIC_COLOR = "#bcbcbc";
+/** Each class of a window's traffic: an aircraft on its record, window A's inserted one, window D's moved one. */
+export const TRAINING_TRAFFIC_CLASS_COLOR: Record<TrainingTrafficClass, string> = {
+  recorded: TRAINING_TRAFFIC_COLOR,
+  departure: TRAINING_DEPARTURE_TRAFFIC_COLOR,
+  inserted: "#f472b6",
+  moved: "#fbbf24",
+};
+/** The opacity of a window's traffic tracks: nearly full — they are told from the commanded aircraft's by their width. */
+export const TRAINING_TRAFFIC_TRACK_ALPHA = 0.95;
 
 /** Every candidate runway (the runway word's choices) — and the one the flight lands on. */
 export const TRAINING_CANDIDATE_COLOR = "#94a3b8";
@@ -78,6 +93,9 @@ export const TRAINING_EXECUTOR_COLOR = "#14b8a6";
  *  beyond the second — the hue of the corrections that answer it, never the failure red or the selection's yellow. Close
  *  to the observed track the path keeps its kind's colour. */
 export const TRAINING_DEVIATION_COLOR = { 1: "#fdba74", 2: "#ea580c" } as const;
+/** The edges of those steps (m): within the first, close to the observed track; beyond the second, far from it. Also the
+ *  live segment's edge (`trainingAutopilot.ts`): farther than the first off the drawn flown path, it is red. */
+export const TRAINING_DEVIATION_EDGES_M = [25, 60] as const;
 
 /** EACH KIND OF SENTENCE HAS ITS COLOUR (frontend §3 item 11, D159; the instruction-v3 view's validated palette, its
  *  §4.8, checked on the bar's surface #0f131e): the observed track near-white and the labelled sentence flown by the
@@ -113,8 +131,8 @@ export const TRAINING_SENTENCE_FAMILY: Record<Exclude<TrainingSentenceKind, "obs
  *  ≥ 9.3 under simulated colour blindness, contrast ≥ 3:1. */
 export const TRAINING_AUTOPILOT_COLOR = "#2563eb";
 /** A FAILURE: where a flight failed, drawn as the answer to the question it was flown for — louder than the per-row
- *  `TRAINING_OUTSIDE_COLOR`: the flight list's outcome tag, the DA check that failed, the live segment flown on to an
- *  outcome other than a landing. ΔE 41.6 from the autopilot blue (29.0 under CVD); contrast 5.0:1. */
+ *  `TRAINING_OUTSIDE_COLOR`: the flight list's outcome tag, the DA check that failed, the live segment off the drawn
+ *  flown path. ΔE 41.6 from the autopilot blue (29.0 under CVD); contrast 5.0:1. */
 export const TRAINING_FAILURE_COLOR = "#ff2d2d";
 
 /** The DA point — the decision-altitude check of the crossing: green when it passed, the failure red when it did not;

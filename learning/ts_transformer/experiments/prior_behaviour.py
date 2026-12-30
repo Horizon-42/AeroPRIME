@@ -3,8 +3,8 @@
 The check writes, as JSON: the losses of two steps of training on a fixed synthetic set, and the words and
 probabilities the speaker draws with fixed numbers — on the CPU, with one thread. With them: the configuration values a
 run reads from the code (`TrainConfig`'s and `PriorConfig`'s defaults: `prior_train`'s), the first-step runway readout
-of the trained model, the inputs of fixed rows (`inputs.state_inputs`, `inputs.Heard.inputs` after the words said), the
-inputs of a fixed instruction sequence (`inputs.sentence_rows`, its flight key of the real format), the step of a
+of the trained model, the inputs of fixed rows (`inputs.state_inputs`, `inputs.Heard.inputs` after the words and
+positions said), the inputs of a fixed instruction sequence (`inputs.sentence_rows`, its flight key of the real format), the step of a
 speaker's closed loop (`speaking_loop.SpeakingLoop`) on an executor
 that flies straight (`Straight`): its words, states and records; the selection (`selection.left_out`) over every rule,
 stored outcome and mark; `prior_select`'s rule on fixed tables of scores (`select_rules`: a score at exactly twice the
@@ -38,28 +38,56 @@ import torch
 from flight_scenarios.procedure_final import DEFAULT_PROCEDURE_ROOT
 from scenes.day_split import DaySplit
 from vocabulary.airport import AirportGeometry
-from judge.landing import OUTCOMES
+from landing_judge import OUTCOMES
 from labeller.artefact import STATE_COLUMNS, SentenceRows as ClosedLoopRows
 from labeller.artefact import load_candidates, load_day_split, load_spec
 from vocabulary.interval import on_interval_rows
 from ts_transformer.campaign.speaking_loop import SpeakingLoop, flight_numbers
 from vocabulary.words import COLUMNS, RUNWAY, UNCHANGED, Words
 from ts_transformer.prior.batch import (
-    CANDIDATE_MOTION_FEATURES, IN_FORCE_WORDS, OWN_FEATURES, OWN_MOTION_FEATURES, SentenceRows, collate,
+    CANDIDATE_MOTION_FEATURES, IN_FORCE_WORDS, OWN_FEATURES, OWN_MOTION_FEATURES, POSITION_COLUMNS, SentenceRows,
+    collate,
     variant_features,
 )
 from ts_transformer.prior.inputs import Heard, sentence_rows, state_inputs
 from ts_transformer.prior.model import Prior, PriorConfig
-from vocabulary.masks.procedure import Final
+from executor.speed import ApproachWindow
+from vocabulary.masks.procedure import Final, ProcedureRules
 from labeller.procedure import airport_finals
 from ts_transformer.prior.runs import Run, RunData
 from ts_transformer.prior.selection import RULES, kept, left_out, side
-from ts_transformer.prior.speaker import Position, Speaker
+from ts_transformer.prior.speaker import NUMBERS_PER_ROW, Position, Reach, Speaker
 from ts_transformer.prior.train import TrainConfig, first_step_runway, train
-from ts_transformer.repo_layout import REPO_ROOT
+from data_roots import repo_path
+from executor.in_wind import FlightWinds
+from traffic_scene.grid import parse_utc
+from wind import field as wind_field
 
 #: The fixed set: sentences, rows, the first predicted step's row, the rows said and the seed.
 SENTENCES, ROWS, FIRST, SAID, SEED = 4, 24, 6, 12, 1337
+#: Under an air-referenced vocabulary, the fixed wind (east, north, m/s) everywhere and the fixed true airspeed (m/s)
+#: the check's aircraft fly at (`fixed_wind`; design `docs/wind_air_referenced_words.md` W6)
+FIXED_WIND_MPS, FIXED_AIRSPEED_MPS = (5.0, -3.0), 100.0
+
+
+def fixed_wind(airport: str, around_utc: str) -> wind_field.WindField:
+    """`FIXED_WIND_MPS` everywhere on the field's grid, a day either side of ``around_utc`` (ISO text): the wind of the
+    check's aircraft under an air-referenced vocabulary."""
+    start = (int(parse_utc(around_utc).timestamp()) // 86_400 - 1) * 86_400
+    times = np.arange(start, start + 3 * 86_400, wind_field.TIME_STEP_S, dtype=np.int64)
+    heights = np.arange(wind_field.HEIGHT_BOTTOM_M, wind_field.HEIGHT_TOP_M + 1.0, wind_field.HEIGHT_STEP_M)
+    shape = (len(times), len(heights))
+    zeros = np.zeros(shape, dtype=np.int32)
+    return wind_field.WindField(airport, times, heights, np.full(shape, FIXED_WIND_MPS[0]),
+                                np.full(shape, FIXED_WIND_MPS[1]), zeros, np.zeros(shape, dtype=np.int8), zeros)
+
+
+def fixed_air(count: int, words: Words) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """`Position.air` of ``count`` aircraft under an air-referenced vocabulary (`FIXED_AIRSPEED_MPS`,
+    `FIXED_WIND_MPS`); None under a ground-referenced one."""
+    if words.spec.words_frame != "air":
+        return None
+    return (np.full(count, FIXED_AIRSPEED_MPS), np.full(count, FIXED_WIND_MPS[0]), np.full(count, FIXED_WIND_MPS[1]))
 
 
 def fixed_sentences(words: Words, candidates: int, word_values: Sequence[int], *, seed: int = SEED
@@ -93,10 +121,22 @@ def fixed_sentences(words: Words, candidates: int, word_values: Sequence[int], *
         in_force[FIRST + 1:] = targets[FIRST, 2:]
         since = np.zeros((ROWS, len(COLUMNS)), dtype=np.float32)
         since[FIRST + 1:] = rng.random((ROWS - FIRST - 1, len(COLUMNS))).astype(np.float32)
+        # the positions: every class said says one, the altitude every row (lawful under either way); now and then one
+        # alone in a class in force
+        positions = np.full((ROWS, len(POSITION_COLUMNS)), np.nan, dtype=np.float32)
+        positions_in_force = np.zeros((ROWS, len(POSITION_COLUMNS)), dtype=np.float32)
+        for r in range(FIRST, ROWS):
+            if r > FIRST:
+                positions_in_force[r] = np.where(~np.isnan(positions[r - 1]), positions[r - 1],
+                                                 positions_in_force[r - 1])
+            said = ((targets[r, RUNWAY + 1:] != UNCHANGED) | (rng.random(len(POSITION_COLUMNS)) < 0.1)
+                    | (np.array(POSITION_COLUMNS) == "altitude"))
+            positions[r, said] = rng.random(int(said.sum()))
         out.append(SentenceRows(flight_key=f"BEHAVIOUR:{k}", airport="BEHAVIOUR", split="train", first_step=FIRST,
                                 time_s=time_s, own=own, candidates=vectors, runway_in_force=runway,
                                 go_around=np.zeros(ROWS, dtype=bool), heading_in_force=heading,
-                                words_in_force=in_force, since=since, targets=targets))
+                                words_in_force=in_force, since=since, positions_in_force=positions_in_force,
+                                targets=targets, target_positions=positions))
     return out
 
 
@@ -115,23 +155,36 @@ def fixed_inputs(geometry: AirportGeometry) -> dict[str, Any]:
     return {"full": {"own": hexed(own), "candidates": hexed(candidates)}}
 
 
+#: The normal acceleration of the check's reach (m/s²; `prior.speaker.Reach`): a fixed input of the check, the path
+#: angle turning at once (the executor's own setting is not read: a prior runner takes from the executor only its
+#: interface, D67).
+NORMAL_ACCEL_MPS2 = 0.0
+
+
 class Straight:
     """An executor of a loop (the start's `Loop`, as `SpeakingLoop` reads it) whose flights fly on in a straight line,
     120 m east and 6 m lower each 2 s row, flight b done after ``3 + 2 b`` rows."""
 
-    def __init__(self, starts: np.ndarray, every: int, most_go_arounds: int) -> None:
+    def __init__(self, starts: np.ndarray, every: int, most_go_arounds: int, winds: FlightWinds | None) -> None:
         self.state, self.every, self.most_go_arounds, self.row_cycles = starts.copy(), every, most_go_arounds, 2
+        self.winds = winds          # each flight's wind (`Loop.winds`): exactly under an air-referenced vocabulary
         self.ends = 3 + 2 * np.arange(len(starts))
         self.steps = 0
         self.halted = np.zeros(len(starts), dtype=bool)
         self.join_ticks = np.zeros(len(starts), dtype=np.int64)        # every flight joins at the first tick
         self.given = np.zeros(len(starts), dtype=np.int64)             # no flight taken over
         self.executor = type("Done", (), {"done_cycle": torch.as_tensor(2 * every * self.ends - 1)})()
+        # the reach of a step reads the executor's largest normal acceleration (`SpeakingLoop`: ``loop.params``)
+        self.params = type("Params", (), {"normal_accel_max_mps2": NORMAL_ACCEL_MPS2})()
 
     def rows(self) -> np.ndarray:
         return self.state.copy()
 
-    def step(self, words_row: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def approach_window(self, flight: int) -> ApproachWindow:
+        """Every flight an A320 at 60 t (the speed floor and ceiling read it)."""
+        return ApproachWindow.of("A320", 60_000.0)
+
+    def step(self, words_row: np.ndarray, positions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         flown = []
         for _ in range(self.every):
             self.state[~self.halted, 0] += 120.0
@@ -151,20 +204,26 @@ def speaking(model: Prior, words: Words, finals: Sequence[Final], days: DaySplit
     states = np.zeros((count, start * every + 1, 6))
     states[:, :, 0] = -14_000.0 + 120.0 * np.arange(start * every + 1)[None] + 2_000.0 * np.arange(count)[:, None]
     states[:, :, 2] = geometry.elevation_m + 900.0 - 6.0 * np.arange(start * every + 1)[None]
+    states[:, :, 4], states[:, :, 5] = 60.0, -3.0                 # 120 m east and 6 m lower each 2 s row
     rows = {b: type("Rows", (), {"rows": type("R", (), {"start": start, "first_row": 0, "states": states[b]})()})()
             for b in range(count)}
     flights = {b: {"airport": geometry.code, "entry_time_utc": f"{days.days['train'][0]}T11:50:00Z",
                    "dataset_id": f"{geometry.code}:L{b}"} for b in range(count)}
     observed = {b: states[b, : start * every] for b in range(count)}
-    loop = SpeakingLoop(model, Straight(states[:, -1], every, 2), list(range(count)), rows, observed, flights,
+    entry = flights[0]["entry_time_utc"]
+    winds = (None if words.spec.words_frame != "air" else      # cycle 0 of each flight: its first predicted row
+             FlightWinds([fixed_wind(geometry.code, entry)] * count,
+                         np.full(count, parse_utc(entry).timestamp() + start * every * words.spec.step_s)))
+    loop = SpeakingLoop(model, Straight(states[:, -1], every, 2, winds), list(range(count)), rows, observed, flights,
                         {geometry.code: geometry}, {geometry.code: finals}, words, interval_s=4.0,
                         variant="full", device=torch.device("cpu"))
     while loop.observing:
         loop.observe()
     numbers = [flight_numbers(SEED, 0, b) for b in range(count)]
     while loop.alive.any():
-        loop.step(np.stack([n.random(len(COLUMNS)) for n in numbers]))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) for n in numbers]))
     return {"words": [loop.said(b).tolist() for b in range(count)],
+            "positions": [hexed(loop.positions(b)) for b in range(count)],
             "states": [hexed(loop.states(b)) for b in range(count)],
             "probabilities": hexed(np.stack(loop.speaker.drawn_probability))}
 
@@ -175,11 +234,11 @@ def speaking(model: Prior, words: Words, finals: Sequence[Final], days: DaySplit
 NOT_WRITTEN = ("flight_key", "airport", "split", "given")
 
 
-def fixed_sentence(said: Sequence[Sequence[int]], geometry: AirportGeometry, words: Words, days: DaySplit
-                   ) -> dict[str, Any]:
+def fixed_sentence(said: Sequence[Sequence[int]], positions: Sequence[np.ndarray], geometry: AirportGeometry,
+                   words: Words, days: DaySplit) -> dict[str, Any]:
     """The inputs and targets of a fixed closed-loop sentence (`inputs.sentence_rows`, the variant ``full``) at Δ = 4 s: the
-    words ``said`` from its first predicted step (`FIRST`) where the speaker said them (`behaviour`'s first aircraft:
-    the same heights, so the grammar takes them) and a flight key of the real format
+    words ``said`` and their positions ``positions`` from its first predicted step (`FIRST`) where the speaker said them
+    (`behaviour`'s first aircraft: the same heights, so the grammar takes them) and a flight key of the real format
     (``<airport>:<id>_<runway>_<icao24>_<landing time>``)."""
     every, rows = 2, (FIRST + len(said) - 1) * 2 + 1
     states = np.zeros((rows, len(STATE_COLUMNS)))
@@ -190,6 +249,7 @@ def fixed_sentence(said: Sequence[Sequence[int]], geometry: AirportGeometry, wor
     flight = {"airport": geometry.code, "entry_time_utc": f"{day}T11:50:00Z",
               "dataset_id": f"{geometry.code}:BEH123_{runway}_abc123_{day.replace('-', '')}T115031Z"}
     sentence = ClosedLoopRows(first_row=3, start=FIRST, grid=np.array(said, dtype=np.int16),
+                              positions=np.array(positions, dtype=np.float64),
                               correction=np.zeros((len(said), len(COLUMNS)), dtype=bool), states=states,
                               on_interval=on_interval_rows(rows, every))
     got = sentence_rows(sentence, flight, geometry, words, interval_s=4.0, split="train", variant="full")
@@ -269,23 +329,28 @@ def behaviour(words: Words, finals: Sequence[Final], days: DaySplit) -> dict[str
         model.eval()
         rows = collate(sentences, cpu)
         at = [Position(np.full(SENTENCES, -15_000.0 + 400.0 * r) + 3_000.0 * np.arange(SENTENCES),
-                       np.zeros(SENTENCES), np.full(SENTENCES, 900.0 - 10.0 * r), np.full(SENTENCES, 100.0))
+                       np.zeros(SENTENCES), np.full(SENTENCES, 900.0 - 10.0 * r), np.full(SENTENCES, 100.0),
+                       np.full(SENTENCES, 1.5), fixed_air(SENTENCES, words))
               for r in range(FIRST + SAID)]
-        numbers = np.random.default_rng(SEED).random((SAID, SENTENCES, len(COLUMNS)))
-        speaker = Speaker(model, words, [finals] * SENTENCES, capacity=8)
+        numbers = np.random.default_rng(SEED).random((SAID, SENTENCES, NUMBERS_PER_ROW))
+        speaker = Speaker(model, words, [finals] * SENTENCES, capacity=8, rules=ProcedureRules(due_s=4.0),
+                          reach=Reach(4.0, NORMAL_ACCEL_MPS2, words.spec.flyable_angles_deg()))
         speaker.observe(rows.between(0, FIRST), at[:FIRST])
-        said = [speaker.speak(rows.between(r, r + 1), at[r], numbers[r - FIRST]).tolist()
-                for r in range(FIRST, FIRST + SAID)]
+        said, positions = [], []
+        for r in range(FIRST, FIRST + SAID):
+            said.append(speaker.speak(rows.between(r, r + 1), at[r], numbers[r - FIRST]).tolist())
+            positions.append(speaker.positions_row.copy())
         probabilities = hexed(np.stack(speaker.drawn_probability))
         runway = first_step_runway(model, sentences, config.tokens_per_batch, cpu)
         heard = Heard(finals[0].geometry, words)
-        for r, row in enumerate(said):
-            heard.hear(np.array(row[0]), float(at[FIRST + r].height_m[0]), (FIRST + r) * 4.0)
-        runway_in_force, go_around, heading, levels, since = heard.inputs((FIRST + SAID) * 4.0)
+        for r, (row, position) in enumerate(zip(said, positions)):
+            heard.hear(np.array(row[0]), position[0], (FIRST + r) * 4.0)
+        runway_in_force, go_around, heading, levels, since, held = heard.inputs((FIRST + SAID) * 4.0)
         heard_inputs = {"runway": int(runway_in_force), "go_around": bool(go_around), "heading": hexed(heading),
-                        "words": levels.tolist(), "since": hexed(since)}
+                        "words": levels.tolist(), "since": hexed(since), "positions": hexed(held)}
         inputs = fixed_inputs(finals[0].geometry)
-        sentence = fixed_sentence([row[0] for row in said], finals[0].geometry, words, days)
+        sentence = fixed_sentence([row[0] for row in said], [position[0] for position in positions],
+                                  finals[0].geometry, words, days)
         loop = speaking(model, words, finals, days)
     finally:
         torch.set_num_threads(threads)
@@ -308,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--instructions", type=Path, required=True)
     parser.add_argument("--procedure-root", type=Path, default=DEFAULT_PROCEDURE_ROOT)
     args = parser.parse_args(argv)
-    instructions = args.instructions if args.instructions.is_absolute() else REPO_ROOT / args.instructions
+    instructions = repo_path(args.instructions)
     geometries = load_candidates(instructions)
     first = geometries[sorted(geometries)[0]]
     print(json.dumps(behaviour(Words(load_spec(instructions)), airport_finals(first, root=args.procedure_root),

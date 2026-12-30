@@ -49,7 +49,7 @@ from aeroviz_backend.simulation_backend import (
 from aerodynamic_model.casadi_lag_dynamics import Actuators, start_actuators
 from aerodynamic_model.common import GeodeticState
 
-from dynamics_comparison import (
+from optimization.dynamics_comparison import (
     REFERENCE_KEY,
     compare_lag_dynamics,
     error_series,

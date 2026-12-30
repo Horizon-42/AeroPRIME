@@ -13,7 +13,8 @@
  * time, its first predicted step, its start move (window B: `movedStart`, its observed rows to the first predicted step as
  * the start moved them) and, for each round of the campaign, the sentence that round's model said for it, flown (its
  * words, flown track and attitude, its outcome — the judge's, or `TRAINING_LOST_SEPARATION` —, its reward and the row
- * from which it is silent) —, the other aircraft on their records over the window (`traffic`), and each round's end: its
+ * from which it is silent) —, the other aircraft on their records over the window (`traffic`: recorded arrivals and, in a
+ * campaign at the level `departures`, recorded departures), and each round's end: its
  * losses of separation, each with its two aircraft, the ones that answer for it, the minimum it broke and whether it
  * costs W.
  *
@@ -106,10 +107,37 @@ export type TrainingWindowKind = (typeof TRAINING_WINDOW_KINDS)[number];
  *  moved one. */
 export const TRAINING_WINDOW_ROLES = ["recorded", "inserted", "moved"] as const;
 export type TrainingWindowRole = (typeof TRAINING_WINDOW_ROLES)[number];
+/** MIRROR of `window_training_export.DRAWN_KINDS`: a recorded aircraft of the traffic is an arrival or, in a campaign at
+ *  the level `departures` (the user, 2026-11-22), a departure. A set written before 2026-11-22 holds no kind: its traffic
+ *  reads as not recorded (null) and is drawn as an arrival — the export wrote arrivals only then. */
+export const TRAINING_WINDOW_TRAFFIC_KINDS = ["arrival", "departure"] as const;
+export type TrainingWindowTrafficKind = (typeof TRAINING_WINDOW_TRAFFIC_KINDS)[number];
 
-/** The procedure rules a loop speaks under: MIRROR of `simulation/vocabulary/procedure.py` PROCEDURE_RULES. */
-export const PROCEDURE_RULES = ["final", "lpv-cone", "full"] as const;
-export type ProcedureRules = (typeof PROCEDURE_RULES)[number];
+/** What the views tell a traffic aircraft by — its colour (`TRAINING_TRAFFIC_CLASS_COLOR`), its name and the counts: its
+ *  role, a recorded departure apart (a kind not recorded: an arrival). */
+export const TRAINING_TRAFFIC_CLASSES = ["recorded", "departure", "inserted", "moved"] as const;
+export type TrainingTrafficClass = (typeof TRAINING_TRAFFIC_CLASSES)[number];
+
+export function trafficClassOf({ kind, role }: TrainingWindowTraffic): TrainingTrafficClass {
+  return kind === "departure" ? "departure" : role;
+}
+
+/** The settings of the procedure mask group of a set written before the mask contracts (2026-11-21): MIRROR of the
+ *  deleted `vocabulary.masks.groups.PROCEDURES` (`vocabulary.masks.contracts.OLD_GROUPS` reads them). */
+export const PROCEDURE_MASKS = ["final", "full", "off"] as const;
+export type ProcedureMask = (typeof PROCEDURE_MASKS)[number];
+
+/** The mask groups a loop of a set written before the mask contracts spoke under: MIRROR of the deleted
+ *  `vocabulary.masks.groups.MaskGroups` record (snake case). */
+export interface MaskGroups {
+  procedure: ProcedureMask;
+  general: boolean;
+  goAround: boolean;
+  separation: boolean;
+}
+
+/** A mask contract by name, or the mask groups of a set written before the contracts. */
+export type MaskSetting = string | MaskGroups;
 
 /** A round of a campaign: the model at its start, or the model after a round. */
 export type TrainingWindowRound = number | typeof TRAINING_WINDOW_START;
@@ -137,14 +165,16 @@ export interface TrainingWindowModel {
   startCampaign: TrainingStartCampaign | null | undefined;
   /** The base model under it; undefined: a set written before the field (not recorded). */
   base: TrainingBaseModel | undefined;
-  /** The procedure rules the set's models spoke under (`model.procedureRules`, the export's ``--procedure-rules``) and
-   *  those their campaign trained under (`model.settings.procedure_rules`); undefined: a set written before the field
-   *  (not recorded). */
-  procedureRules: { spoken: ProcedureRules; trained: ProcedureRules } | undefined;
+  /** The masks the set's models spoke under and those their campaign trained under: a mask contract's name
+   *  (`vocabulary.masks.contracts`; `procedureMasks` and `model.settings.mask_contract`), or in a set written before the
+   *  contracts its mask groups (`model.masks`, `model.settings.masks`); undefined: a set written before either (not
+   *  recorded). */
+  masks: { spoken: MaskSetting; trained: MaskSetting } | undefined;
 }
 
-/** A set's windows (post-training D176, frontend §5.7): drawn by the export, or a window list's. */
-export type TrainingWindowCohort = TrainingWindowDrawn | TrainingWindowListed;
+/** A set's windows (post-training D176, frontend §5.7): drawn by the export, a window list's, or one case of the case
+ *  library (`case_export`, the user 2026-11-22). */
+export type TrainingWindowCohort = TrainingWindowDrawn | TrainingWindowListed | TrainingWindowCase;
 
 export interface TrainingWindowDrawn {
   form: "drawn";
@@ -176,6 +206,23 @@ export interface TrainingWindowListed {
   seed: number;
   /** This airport's listed windows that are none of the campaign's select windows, left out of the set. */
   notFound: TrainingWindowNotFound[];
+}
+
+/** One case of the case library, flown again with the random numbers it was seen with. */
+export interface TrainingWindowCase {
+  form: "case";
+  split: string;
+  windows: 1;
+  /** The case's id, title and why (the library's words). */
+  case: string;
+  title: string;
+  why: string;
+  /** Its numbers: run `draw` of window `place` of round `round`'s training draw, or draw `draw` of the selection
+   *  readout's window `place`. */
+  numbers: { from: "train"; round: number; place: number; draw: number } | { from: "select"; place: number; draw: number };
+  /** The library (repository-relative) and its sha256 when the set was exported. */
+  library: string;
+  sha256: string;
 }
 
 /** A listed window not found among a campaign's select windows: its (anchor) flight and the start of its window. */
@@ -271,12 +318,16 @@ export interface TrainingWindowSentence {
 /** Another aircraft of a window on its record's 2 s rows over the window, on the WINDOW's clock (s from its row 0). */
 export interface TrainingWindowTraffic {
   key: string;
+  /** Its kind; null: not recorded (a set written before the kinds, `TRAINING_WINDOW_TRAFFIC_KINDS`). */
+  kind: TrainingWindowTrafficKind | null;
   role: TrainingWindowRole;
   /** The shift of an inserted or moved aircraft (s); null for one on its record. */
   shiftS: number | null;
+  /** An arrival's landing runway (a candidate), a departure's departure runway (any runway of the airport). */
   runway: string;
   category: string | null;
-  landingS: number;
+  /** Its landing on the window's clock; null for a departure. */
+  landingS: number | null;
   tS: number[];
   lon: number[];
   lat: number[];
@@ -377,17 +428,43 @@ function parseModel(reader: Reader): TrainingWindowModel {
     startCampaign: reader.raw("startCampaign") === undefined ? undefined
       : reader.raw("startCampaign") === null ? null : parseStartCampaign(reader.child("startCampaign")),
     base: reader.raw("base") === undefined ? undefined : parseBaseModel(reader.child("base")),
-    procedureRules: reader.raw("procedureRules") === undefined ? undefined : {
-      spoken: reader.oneOf("procedureRules", PROCEDURE_RULES),
-      trained: reader.child("settings").oneOf("procedure_rules", PROCEDURE_RULES),
-    },
+    masks: parseMasks(reader),
   };
 }
 
+/** `TrainingWindowModel.masks`: a set of the contracts names its contract in its settings (``mask_contract``), one
+ *  before them its groups beside the settings' (``masks``). */
+function parseMasks(reader: Reader): TrainingWindowModel["masks"] {
+  const settings = reader.child("settings");
+  if (settings.raw("mask_contract") !== undefined) {
+    return { spoken: reader.string("procedureMasks"), trained: settings.string("mask_contract") };
+  }
+  if (reader.raw("masks") === undefined) return undefined;
+  return { spoken: parseMaskGroups(reader.child("masks")), trained: parseMaskGroups(settings.child("masks")) };
+}
+
+function parseMaskGroups(reader: Reader): MaskGroups {
+  return { procedure: reader.oneOf("procedure", PROCEDURE_MASKS), general: reader.boolean("general"),
+    goAround: reader.boolean("go_around"), separation: reader.boolean("separation") };
+}
+
 function parseCohort(reader: Reader): TrainingWindowCohort {
-  const form = reader.oneOf("form", ["drawn", "listed"] as const);
+  const form = reader.oneOf("form", ["drawn", "listed", "case"] as const);
   const split = reader.string("split");
   if (!(TRAINING_SPLITS as readonly string[]).includes(split)) reader.fail(`split ${split} is none of ${TRAINING_SPLITS}`);
+  if (form === "case") {
+    if (reader.count("windows", 1) !== 1) reader.fail("a case set holds one window");
+    const numbers = reader.child("numbers");
+    const from = numbers.oneOf("from", ["train", "select"] as const);
+    if (from !== split) reader.fail(`a case of the ${split} split with numbers from ${from}`);
+    return {
+      form, split, windows: 1, case: reader.string("case"), title: reader.string("title"), why: reader.string("why"),
+      numbers: from === "train"
+        ? { from, round: numbers.count("round"), place: numbers.count("place"), draw: numbers.count("draw") }
+        : { from, place: numbers.count("place"), draw: numbers.count("draw") },
+      library: reader.string("library"), sha256: reader.string("sha256"),
+    };
+  }
   if (form === "listed") {
     const listCount = reader.count("listCount", 1);
     const windows = reader.count("windows", 1);
@@ -474,7 +551,7 @@ function parseSentence(
   const flownFromRow = reader.count("flownFromRow");
   const words = parseGrid(reader, "words");
   if (reader.count("rows", 1) !== words.length) reader.fail(`rows is ${reader.raw("rows")}, but words holds ${words.length}`);
-  const events = parseEvents(reader, words, candidates, false);
+  const events = parseEvents(reader, words, candidates, false, vocabulary.wordsFrame);
   const wordProbability = parseWordProbability(reader, words);
   // a window's sentences start at its first predicted step; the executor flies a taken-over aircraft (D232) from the end
   // of its given rows — its first rows, each with no word probability (none was drawn). A sentence whose probabilities
@@ -487,7 +564,7 @@ function parseSentence(
       `${closed.firstRow} + ${closed.startRow} (${closed.flownFromRow}) and its ${given} given rows end at state row ${flownFrom}`);
   }
   const block = parseFlownBlock(reader, [...TRAINING_OUTCOMES, TRAINING_LOST_SEPARATION], candidates, cycleS, stepS,
-    firstRow + flownFromRow, head.haeMinusMslM, head.observed);
+    firstRow + flownFromRow, head.haeMinusMslM, head.observed, vocabulary.wordsFrame);
   const { outcome, crossing } = block;
   if (outcome === TRAINING_LOST_SEPARATION && crossing !== null) reader.fail("a flight ended at a loss of separation crossed no threshold");
   const silentFromRow = reader.nullableNumber("silentFromRow");
@@ -503,18 +580,24 @@ function parseSentence(
 }
 
 function parseTraffic(reader: Reader, candidates: TrainingCandidate[]): TrainingWindowTraffic {
+  const kind = reader.raw("kind") === undefined ? null : reader.oneOf("kind", TRAINING_WINDOW_TRAFFIC_KINDS);
+  const departure = kind === "departure";
   const role = reader.oneOf("role", TRAINING_WINDOW_ROLES);
+  if (departure && role !== "recorded") reader.fail(`a departure is ${role}: a departure is only recorded`);
   const shiftS = reader.nullableNumber("shiftS");
   if ((shiftS === null) !== (role === "recorded")) reader.fail(`an aircraft ${role} has ${shiftS === null ? "no" : "a"} shift`);
   const runway = reader.string("runway");
-  if (!candidates.some((candidate) => candidate.ident === runway)) reader.fail(`runway ${runway} is none of the candidates`);
+  // a departure's runway need not be a candidate (a runway no arrival is assigned to)
+  if (!departure && !candidates.some((candidate) => candidate.ident === runway)) reader.fail(`runway ${runway} is none of the candidates`);
+  const landingS = reader.nullableNumber("landingS");
+  if ((landingS === null) !== departure) reader.fail(`a${departure ? " departure" : "n arrival"} has ${landingS === null ? "no" : "a"} landing`);
   const times = reader.numbers("tS");
   const rows = times.length;
   const hae = reader.number("haeMinusMslM");
   const heights = reader.numbers("heightMslM", rows);
   return {
-    key: reader.string("key"), role, shiftS, runway, category: reader.nullableString("category"),
-    landingS: reader.number("landingS"), tS: times, lon: reader.numbers("lonDeg", rows),
+    key: reader.string("key"), kind, role, shiftS, runway, category: reader.nullableString("category"),
+    landingS, tS: times, lon: reader.numbers("lonDeg", rows),
     lat: reader.numbers("latDeg", rows), altitudeMslM: heights, altitudeHaeM: heights.map((value) => value + hae),
   };
 }
@@ -795,6 +878,11 @@ export function lossesOf(end: TrainingWindowRoundEnd, datasetId: string): Traini
 /** The other aircraft of a loss that ``datasetId`` is in. */
 export function otherOf(loss: TrainingWindowLoss, datasetId: string): string {
   return loss.aircraft[0] === datasetId ? loss.aircraft[1] : loss.aircraft[0];
+}
+
+/** The other aircraft of the losses the commanded aircraft on screen is in, in its round. */
+export function lostWith({ end, aircraft }: TrainingWindowOrigin): Set<string> {
+  return new Set(lossesOf(end, aircraft.datasetId).map((loss) => otherOf(loss, aircraft.datasetId)));
 }
 
 /** What a derived flight stands for: the set's window, the commanded aircraft, the round, its sentence and the window's

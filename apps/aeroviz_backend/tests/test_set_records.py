@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from judge.landing import Outcome
+from landing_judge import Outcome
 
 from aeroviz_backend.autopilot_segment.set_records import (
     NO_REFERENCE, NO_STATE, REPEATED, Item, block, unrecorded, with_repeats,
@@ -83,7 +83,7 @@ def test_a_window_item_is_referenced_by_its_unmoved_observed_flight_and_flown_fr
     still = {"turnDeg": 0.0, "heightM": 0.0, "speedScale": 1.0}
     turned = {"turnDeg": 20.0, "heightM": 0.0, "speedScale": 1.0}
     said = {"round": 1, "words": [[0, 0, 0, 0, 0]], "outcome": "landed", "track": {"lastCycle": 10}}
-    sample = {"model": {"rowIntervalS": 4.0},
+    sample = {"model": {"rowIntervalS": 4.0, "settings": {}},
               "flights": [{"datasetId": "X", "split": "select", "closedLoop": {"4": {"flownFromRow": 8}}}],
               "windows": [{"kind": "B", "rounds": [{"round": 1, "losses": []}],
                            "commanded": [{"datasetId": "X", "startMove": turned, "shiftS": None, "firstStepS": 16.0,
@@ -147,3 +147,37 @@ def test_a_loss_on_the_record_is_on_the_record_s_clock_and_the_file_must_name_th
     path.write_text(json.dumps({"schema": "other", "sets": {}}))
     with pytest.raises(ValueError, match="schema 'other'"):
         recorded_losses_of(path, "s", "KXXX", sample)
+
+
+def test_a_varied_set_s_window_item_flies_its_flight_at_its_campaign_s_draw(monkeypatch):
+    """A window set of a campaign with an executor variation (`window.set_variation`): its items carry it and
+    `fly_item` flies each flight at that flight's draw (`VariationSetting.flight` by its dataset id), as the export's
+    loop flew it."""
+    from aeroviz_backend.autopilot_segment import set_records
+    from executor.variation import VariationSetting
+    from ts_transformer.tests.test_autopilot import _params
+
+    flown_set = SimpleNamespace(batch=SimpleNamespace(observed=["observed"]), inputs="inputs", sentences=["sentence"],
+                                position={"X": 0})
+    monkeypatch.setattr(set_records, "on_words", lambda batch, j, sentence, grid, words: (batch, sentence))
+    still = {"turnDeg": 0.0, "heightM": 0.0, "speedScale": 1.0}
+    said = {"round": 1, "words": [[0, 0, 0, 0, 0]], "outcome": "landed", "track": {"lastCycle": 10}}
+    sample = {"model": {"rowIntervalS": 4.0, "settings": {"executor_variation": {"seed": 3, "floor": 0.7}}},
+              "flights": [{"datasetId": "X", "split": "select", "closedLoop": {"4": {"flownFromRow": 8}}}],
+              "windows": [{"kind": "real", "rounds": [{"round": 1, "losses": []}],
+                           "commanded": [{"datasetId": "X", "startMove": still, "shiftS": None, "firstStepS": 16.0,
+                                          "rounds": [{**said, "flownFromRow": 8}]}]}]}
+    params = _params()
+    (item,) = set_records.window_items(sample, SimpleNamespace(set_flown=lambda *args: flown_set),
+                                       ("instructions", params, SimpleNamespace(spec=SimpleNamespace(step_s=2.0))))
+    assert item.variation == VariationSetting(3, 0.7)
+    flown_with = []
+
+    def fly_single(batch, inputs, j, values, words, stop_cycle):
+        flown_with.append(values)
+        raise InterruptedError("enough")
+
+    monkeypatch.setattr(set_records.training_flights, "fly_single", fly_single)
+    with pytest.raises(InterruptedError):
+        set_records.fly_item(item, params, None)
+    assert flown_with == [VariationSetting(3, 0.7).flight(params, "X")] and flown_with[0] != params

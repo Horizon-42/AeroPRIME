@@ -2,16 +2,14 @@
 #
 # Run every Python test suite in the thesis project.
 #
-# Why three pytest invocations instead of one:
+# Why two pytest invocations instead of one:
 #   - Test files in different dirs share names (test_frame.py) and the test
 #     dirs have no __init__.py, so pytest's default importer collides. The modeling +
 #     backend group works around this with --import-mode=importlib.
-#   - apps/frontend/python has its own pytest.ini (pythonpath/testpaths), so it runs
-#     on its own.
 #   - ts_transformer's suite is split off the modeling group only so each group can be given
 #     its own number of workers.
 #
-# The three groups run AT THE SAME TIME, and each is spread over pytest-xdist workers
+# The two groups run AT THE SAME TIME, and each is spread over pytest-xdist workers
 # (--dist worksteal: a free worker takes the next test, so one slow file does not set the
 # time). Torch / MKL / OpenMP threads are pinned to 1 per worker — the tests are small
 # tensors, and N workers x the default 20 torch threads would fight over the cores.
@@ -23,8 +21,8 @@
 #   ./run_all_tests.sh            # run everything
 #   ./run_all_tests.sh -x         # extra args are forwarded to every pytest (stop on first fail)
 #   ./run_all_tests.sh -k rollout # ...or filter by keyword
-#   TS_TEST_WORKERS=0 MODELING_TEST_WORKERS=0 FRONTEND_TEST_WORKERS=0 ./run_all_tests.sh   # all serial
-# Workers per group (defaults 8 / 6 / 2; 0 = that group serial, still beside the others).
+#   TS_TEST_WORKERS=0 MODELING_TEST_WORKERS=0 ./run_all_tests.sh   # all serial
+# Workers per group (defaults 8 / 6; 0 = that group serial, still beside the others).
 #
 # Needs pytest-xdist in the thesis env (installed 2026-10-04) unless every group is 0.
 # Tests that read the git-ignored `data/` tree (CIFP) need it present — in a worktree, symlink it.
@@ -60,7 +58,6 @@ fi
 TS_SUITE=learning/ts_transformer/tests
 TS_WORKERS="${TS_TEST_WORKERS:-8}"
 MODELING_WORKERS="${MODELING_TEST_WORKERS:-6}"
-FRONTEND_WORKERS="${FRONTEND_TEST_WORKERS:-2}"
 
 # The other modeling + backend suites (geokit, aircraft, flight_scenarios, optimizer, backend).
 MODELING_SUITES=(
@@ -72,22 +69,25 @@ MODELING_SUITES=(
   simulation/geokit/tests
   data_pipe/trajectory_data_process
   data_pipe/tnm_elevation_downloader/tests
+  data_pipe/usgs_tnm/tests
   simulation/traffic_scene/tests
   data_pipe/scenes/tests
   data_pipe/traffic_windows/tests
   tests
   simulation/final_approach/tests
   apps/aeroviz_backend/tests
+  data_pipe/airport_data/tests
+  apps/publishing/tests
 )
 
-if { [ "$TS_WORKERS" -gt 0 ] || [ "$MODELING_WORKERS" -gt 0 ] || [ "$FRONTEND_WORKERS" -gt 0 ]; } \
+if { [ "$TS_WORKERS" -gt 0 ] || [ "$MODELING_WORKERS" -gt 0 ]; } \
    && ! python -c "import xdist" 2>/dev/null; then
   echo "error: pytest-xdist is not installed in this env; install it or set every *_TEST_WORKERS=0" >&2
   exit 2
 fi
 
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/run_all_tests.XXXXXX")"
-echo "logs: $LOG_DIR   (ts.log, modeling.log, frontend.log)"
+echo "logs: $LOG_DIR   (ts.log, modeling.log)"
 
 # workers_args <n>: the xdist options for n workers, nothing for 0.
 workers_args() {
@@ -109,16 +109,8 @@ pid_ts=$!
 ) > "$LOG_DIR/modeling.log" 2>&1 &
 pid_modeling=$!
 
-(
-  export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-  # shellcheck disable=SC2046
-  python -m pytest --continue-on-collection-errors $(workers_args "$FRONTEND_WORKERS") apps/frontend/python/tests "$@"
-) > "$LOG_DIR/frontend.log" 2>&1 &
-pid_frontend=$!
-
 wait "$pid_ts";       rc_ts=$?
 wait "$pid_modeling"; rc_modeling=$?
-wait "$pid_frontend"; rc_frontend=$?
 
 show() {  # show <title> <log>
   echo
@@ -127,9 +119,8 @@ show() {  # show <title> <log>
   echo "=================================================================="
   cat "$2"
 }
-show "1/3  ts_transformer suite ($TS_WORKERS workers)" "$LOG_DIR/ts.log"
-show "2/3  Other modeling + backend suites ($MODELING_WORKERS workers)" "$LOG_DIR/modeling.log"
-show "3/3  apps/frontend/python suite ($FRONTEND_WORKERS workers)" "$LOG_DIR/frontend.log"
+show "1/2  ts_transformer suite ($TS_WORKERS workers)" "$LOG_DIR/ts.log"
+show "2/2  Other modeling + backend suites ($MODELING_WORKERS workers)" "$LOG_DIR/modeling.log"
 
 echo
 echo "=================================================================="
@@ -137,10 +128,9 @@ echo " Summary"
 echo "=================================================================="
 echo "  ts_transformer     : exit $rc_ts"
 echo "  modeling + backend : exit $rc_modeling"
-echo "  apps/frontend/python  : exit $rc_frontend"
 echo "  logs               : $LOG_DIR"
 
 # Exit non-zero if any suite reported a problem.
-if [ "$rc_ts" -ne 0 ] || [ "$rc_modeling" -ne 0 ] || [ "$rc_frontend" -ne 0 ]; then
+if [ "$rc_ts" -ne 0 ] || [ "$rc_modeling" -ne 0 ]; then
   exit 1
 fi

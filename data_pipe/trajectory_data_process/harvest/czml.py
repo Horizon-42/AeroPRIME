@@ -29,10 +29,10 @@ the needle-shaped vertical peak in the observed layer. The stored track keeps th
 broadcast value; the render reports how many it replaced.
 
 RENDERING IS DELEGATED, not reimplemented: the CZML is built by
-``apps/frontend/python/generate_czml.py`` exactly as the old pipeline built it, so entity
+``apps/publishing/generate_czml.py`` exactly as the old pipeline built it, so entity
 ids, packet shape and clock handling cannot drift between the two. It is invoked as a
-subprocess because that tree is standalone frontend tooling and must not be imported
-from the modeling side.
+subprocess (with this checkout's lanes, `import_roots.child_env`) because it sits in the
+apps lane, above this one.
 """
 
 from __future__ import annotations
@@ -47,8 +47,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import import_roots
 from data_roots import STATIC_AIRPORTS_ROOT
-from flight_scenarios.identity import flight_key
+from trajectory_data_process.identity import flight_key
 from geokit import haversine_m
 
 from trajectory_data_process.harvest.altitude_filter import outlier_count
@@ -60,7 +61,7 @@ from trajectory_data_process.harvest.threshold_event import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_GENERATOR = REPO_ROOT / "apps" / "frontend" / "python" / "generate_czml.py"
+DEFAULT_GENERATOR = REPO_ROOT / "apps" / "publishing" / "generate_czml.py"
 
 
 @dataclass(frozen=True)
@@ -342,7 +343,7 @@ def _generate(
         cmd += ["--multiplier", str(multiplier)]
     if max_offset is not None:
         cmd += ["--max-offset", str(max_offset)]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, env=import_roots.child_env())
 
 
 def _remove_legacy_workdir(directory: Path) -> None:

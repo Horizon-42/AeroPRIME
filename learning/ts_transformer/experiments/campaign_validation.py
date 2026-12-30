@@ -50,24 +50,26 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import torch
 
-from labeller.closed_loop import open_closed_loop
+from ts_transformer.autopilot.closed_loop import open_closed_loop
 from traffic_windows.record import window_record
 from ts_transformer.campaign import multi_readout, multi_round, round_loop, round_readout
 from ts_transformer.campaign.multi_process import (PROFILED_PROCESS, add_worker_arguments, profiled_speakers,
                                                     require_profiles, workers_refused)
-from ts_transformer.campaign.multi_settings import MULTI_CLAIM_READER, multi_settings_of, span_key
+from ts_transformer.campaign.multi_settings import MULTI_CLAIM_READER, multi_settings_of
+from traffic_windows.multi import span_key
 from ts_transformer.campaign.multi_settings import MULTI_CAMPAIGN_SCHEMA
-from ts_transformer.campaign.round_settings import CAMPAIGN_SCHEMA, CLAIM_READER, open_context, split_data
+from ts_transformer.campaign.round_settings import CAMPAIGN_SCHEMA, CLAIM_READER, CampaignPaths, open_context, split_data
 from io_utils import file_sha256, utc_now, write_json_atomic
 from ts_transformer.prior.checkpoint import CLAIM_SPENT_BY, open_val_read, readable_identity
 from ts_transformer.prior.source import require_selection_of
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from ts_transformer.repo_layout import git_state
+from data_roots import repo_path
 
 #: The format of each stage's readout files (``config.json``, ``readout.json``).
 VALIDATION_SCHEMA = "ts-post-validation-v1"
@@ -85,7 +87,7 @@ def campaign_stage(argv: list[str] | None) -> str | None:
     campaign = parser.parse_known_args(argv)[0].campaign
     if campaign is None:
         return None
-    campaign = campaign if campaign.is_absolute() else REPO_ROOT / campaign
+    campaign = repo_path(campaign)
     schema = json.loads((campaign / "campaign.json").read_text(encoding="utf-8"))["schema"]
     if schema not in STAGE_OF_SCHEMA:
         raise SystemExit(f"{campaign} is a {schema} campaign, not one of {sorted(STAGE_OF_SCHEMA)}")
@@ -107,11 +109,68 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--speak-workers", type=int, required=True, help="the workers on --device")
         add_worker_arguments(parser)
     args = parser.parse_args(argv)
-    campaign, out = (p if p.is_absolute() else REPO_ROOT / p for p in (args.campaign, args.out))
+    campaign, out = (repo_path(p) for p in (args.campaign, args.out))
     record = json.loads((campaign / "campaign.json").read_text(encoding="utf-8"))
     if record["inputs"]["smoke"] and not args.smoke:
         parser.error(f"{campaign} is a smoke campaign: it has no formal read of the val days")
     return (_stage_c if stage == "C" else _stage_d)(parser, args, campaign, out, record)
+
+
+@dataclass(frozen=True)
+class _Opened:
+    """A val read opened (`_open_read`): its lock, its split, the tree's state, the campaign's inputs as this checkout
+    reads them, and the context with the read's split."""
+
+    val_read: Any
+    split: str
+    git: dict[str, Any]
+    paths: CampaignPaths
+    context: Any
+
+
+def _open_read(parser: argparse.ArgumentParser, args: argparse.Namespace, campaign: Path, out: Path,
+               inputs: dict[str, Any], settings: Any, split: str, reader: str, open_device: torch.device,
+               round_model: Any, claim: dict[str, Any]) -> tuple[_Opened, Any]:
+    """The part of a read both stages share: the val read's lock (taken before the output is looked at, kept to the
+    end), a clean tree unless a smoke, the closed loop and the census edges, the context opened on ``open_device``
+    with the round's model checked by ``round_model`` (the read's own options), the read claimed with ``claim`` on the
+    val days, and the context given the split's data. Returns the read and the round's model ``round_model`` gave."""
+    val_read = open_val_read(campaign, reader, out, split)
+    git = git_state()
+    if git["dirty"] and not args.smoke:
+        parser.error("a readout that is not a smoke needs a clean tree")
+    paths = CampaignPaths.of(inputs)
+    open_closed_loop(paths.instructions, paths.executor)
+    context = open_context(paths, open_device, masks=settings.masks, variation=settings.executor_variation,
+                           recorded_traffic=settings.recorded_traffic, recorded_losses=settings.recorded_losses,
+                           formal=not args.smoke,
+                           data=False, splits=())
+    model = round_model(context, settings, campaign, args.round)
+    if split == "val":
+        val_read.claim(claim)
+        require_selection_of(paths.instructions, context.interval_s, context.base_identity, split)
+    context = replace(context, splits={split: split_data(paths.instructions, split, context.words, context.interval_s,
+                                                         context.geometries, paths.executor)})
+    return _Opened(val_read, split, git, paths, context), model
+
+
+def _write_read(out: Path, opened: _Opened, schema: str, campaign: Path, args: argparse.Namespace,
+                inputs: dict[str, Any], device: torch.device, config: dict[str, Any], spent: dict[str, Any],
+                readout: dict[str, Any]) -> None:
+    """The read's ``config.json`` (the fields both stages write, then ``config``) and its readout (``spent`` and
+    ``readout``), which spends the read."""
+    checkpoint = campaign / f"round_{args.round}" / "checkpoint.pt"
+    out.mkdir(parents=True)
+    write_json_atomic(out / "config.json", {
+        "schema": schema, "written_utc": utc_now(), "campaign": str(campaign), "round": args.round,
+        "checkpoint_sha256": file_sha256(checkpoint), "base": readable_identity(opened.context.base_identity),
+        "settings": inputs["settings"], "instructions": str(opened.paths.instructions), "executor": str(opened.paths.executor),
+        "edges_reference": str(opened.paths.edges_reference), "git": opened.git, "smoke": args.smoke,
+        "device": str(device), **config})
+    write_json_atomic(out / CLAIM_SPENT_BY, {"schema": schema, "split": opened.split, "round": args.round, **spent,
+                                             "readout": readout})
+    opened.val_read.spend()                                                # its readout written: the read is spent
+    print(json.dumps({"out": str(out), "reward_mean": {code: r["reward_mean"] for code, r in readout.items()}}))
 
 
 def _stage_c(parser: argparse.ArgumentParser, args: argparse.Namespace, campaign: Path, out: Path,
@@ -124,46 +183,20 @@ def _stage_c(parser: argparse.ArgumentParser, args: argparse.Namespace, campaign
     if done < settings.rounds and not args.smoke:
         parser.error(f"{campaign} has done {done} of its {settings.rounds} rounds: the val days are read once the round "
                      f"is chosen on every round's selection readout (D7, D85)")
-    # the val read's lock, before the output is looked at, kept to the end
-    val_read = open_val_read(campaign, CLAIM_READER, out, split)
-    git = git_state()
-    if git["dirty"] and not args.smoke:
-        parser.error("a readout that is not a smoke needs a clean tree")
     inputs = round_loop.inputs_here(record["inputs"])         # the paths as this checkout reads them
-    instructions, executor = Path(inputs["instructions"]), Path(inputs["executor"])
-    open_closed_loop(instructions, executor)
-    edges_reference = Path(inputs["windows"]) / "conformance" / "edges.npz"
     device = torch.device(args.device)
-    context = open_context(Path(inputs["prior"]), instructions, executor, edges_reference, device,
-                           Path(inputs["procedure_root"]),
-                           procedure_rules=settings.procedure_rules, speed_mask=settings.speed_mask,
-                           formal=not args.smoke,
-                           data=False, splits=())
-    model = round_loop.round_model(context, settings, campaign, args.round)        # the read's own options, checked
-    if split == "val":
-        val_read.claim({"round": args.round, "device": str(device)})
-        require_selection_of(instructions, context.interval_s, context.base_identity, split)
-    context = replace(context, splits={split: split_data(instructions, split, context.words, context.interval_s,
-                                                         context.geometries, executor)})
+    opened, model = _open_read(parser, args, campaign, out, inputs, settings, split, CLAIM_READER, device,
+                               round_loop.round_model, {"round": args.round, "device": str(device)})
+    context = opened.context
     windows = round_readout.selection_windows(context, settings, split)
     readout = round_loop.selection_readout(model, context, windows, settings, split)
     real = Counter(w.scene.geometry.code for w in context.splits[split]["windows"])
     read = Counter(w.scene.geometry.code for w in windows)
     coverage = {code: {"real": real[code], "left_out_inside_loss": real[code] - len(pool), "read": read[code]}
                 for code, pool in round_readout.readout_pool(context, split).items()}
-    checkpoint = campaign / f"round_{args.round}" / "checkpoint.pt"
-    out.mkdir(parents=True)
-    write_json_atomic(out / "config.json", {
-        "schema": VALIDATION_SCHEMA, "written_utc": utc_now(), "campaign": str(campaign), "round": args.round,
-        "checkpoint_sha256": file_sha256(checkpoint), "base": readable_identity(context.base_identity),
-        "settings": inputs["settings"], "instructions": str(instructions), "executor": str(executor),
-        "edges_reference": str(edges_reference), "git": git, "smoke": args.smoke,
-        "device": str(device)})
-    write_json_atomic(out / CLAIM_SPENT_BY, {
-        "schema": VALIDATION_SCHEMA, "split": split, "round": args.round,
-        "coverage": coverage, "windows": [round_loop.window_record(w) for w in windows], "readout": readout})
-    val_read.spend()                                                       # its readout written: the read is spent
-    print(json.dumps({"out": str(out), "reward_mean": {code: r["reward_mean"] for code, r in readout.items()}}))
+    _write_read(out, opened, VALIDATION_SCHEMA, campaign, args, inputs, device, {},
+                {"coverage": coverage, "windows": [round_loop.window_record(w) for w in windows]},
+                readout)
     return 0
 
 
@@ -186,29 +219,15 @@ def _stage_d(parser: argparse.ArgumentParser, args: argparse.Namespace, campaign
         parser.error(f"{campaign} has done {done} of its {settings.rounds} rounds: the val days are read once the round "
                      f"is chosen on every round's selection readout (D7, D85)")
     inputs = round_loop.inputs_here(record["inputs"])         # the paths as this checkout reads them
-    here = [None if p is None else p if p.is_absolute() else REPO_ROOT / p for p in (args.profile, args.cpu_profile)]
+    here = [None if p is None else repo_path(p) for p in (args.profile, args.cpu_profile)]
     device = torch.device(args.device)
     require_profiles(here[0], here[1], settings, inputs, device)                    # before the val read's claim
-    # the val read's lock, before the output is looked at, kept to the end
-    val_read = open_val_read(campaign, MULTI_CLAIM_READER, out, split)
-    git = git_state()
-    if git["dirty"] and not args.smoke:
-        parser.error("a readout that is not a smoke needs a clean tree")
-    instructions, executor = Path(inputs["instructions"]), Path(inputs["executor"])
-    open_closed_loop(instructions, executor)
-    edges_reference = Path(inputs["windows"]) / "conformance" / "edges.npz"
     # the context is opened on the CPU: the workers are forked before this process uses the GPU
-    context = open_context(Path(inputs["prior"]), instructions, executor, edges_reference, torch.device("cpu"),
-                           Path(inputs["procedure_root"]),
-                           procedure_rules=settings.procedure_rules, speed_mask=settings.speed_mask,
-                           formal=not args.smoke,
-                           data=False, splits=())
-    multi_round.round_model(context, settings, campaign, args.round)               # the read's own options, checked
-    if split == "val":
-        val_read.claim({"round": args.round, "device": str(device), "rounds_done": done, "of_rounds": settings.rounds})
-        require_selection_of(instructions, context.interval_s, context.base_identity, split)
-    context = replace(context, splits={split: split_data(instructions, split, context.words, context.interval_s,
-                                                         context.geometries, executor)})
+    opened, _ = _open_read(parser, args, campaign, out, inputs, settings, split, MULTI_CLAIM_READER,
+                           torch.device("cpu"), multi_round.round_model,     # the CPU model checked, then dropped
+                           {"round": args.round, "device": str(device), "rounds_done": done,
+                            "of_rounds": settings.rounds})
+    context = opened.context
     stage = multi_round.stage_d()
     context, speakers, fit = profiled_speakers(context, settings, inputs, stage, args.speak_workers, device, device,
                                                here[0], here[1])
@@ -223,22 +242,12 @@ def _stage_d(parser: argparse.ArgumentParser, args: argparse.Namespace, campaign
     read = Counter((w.scene.geometry.code, span_key(w.span_s)) for w in windows)
     coverage = {code: {"anchors": anchors[code], "read": {span_key(span): read[code, span_key(span)]
                                                           for span in settings.spans_s}} for code in sorted(anchors)}
-    checkpoint = campaign / f"round_{args.round}" / "checkpoint.pt"
-    out.mkdir(parents=True)
-    write_json_atomic(out / "config.json", {
-        "schema": MULTI_VALIDATION_SCHEMA, "written_utc": utc_now(), "campaign": str(campaign), "round": args.round,
-        "checkpoint_sha256": file_sha256(checkpoint), "base": readable_identity(context.base_identity),
-        "settings": inputs["settings"], "instructions": str(instructions), "executor": str(executor),
-        "edges_reference": str(edges_reference), "git": git, "smoke": args.smoke,
-        "device": str(device), "rounds_done": done, "of_rounds": settings.rounds,
+    _write_read(out, opened, MULTI_VALIDATION_SCHEMA, campaign, args, inputs, device, {
+        "rounds_done": done, "of_rounds": settings.rounds,
         "workers": {"speak": args.speak_workers, "cpu": fit["cpu_workers"], "profile": str(args.profile),
                     "cpu_profile": None if args.cpu_profile is None else str(args.cpu_profile),
-                    "process": {name: fit[name] for name in PROFILED_PROCESS}, "profiled_fit": fit}})
-    write_json_atomic(out / CLAIM_SPENT_BY, {
-        "schema": MULTI_VALIDATION_SCHEMA, "split": split, "round": args.round, "coverage": coverage,
-        "windows": [window_record(w) for w in windows], "readout": readout})
-    val_read.spend()                                                       # its readout written: the read is spent
-    print(json.dumps({"out": str(out), "reward_mean": {code: r["reward_mean"] for code, r in readout.items()}}))
+                    "process": {name: fit[name] for name in PROFILED_PROCESS}, "profiled_fit": fit}},
+                {"coverage": coverage, "windows": [window_record(w) for w in windows]}, readout)
     return 0
 
 

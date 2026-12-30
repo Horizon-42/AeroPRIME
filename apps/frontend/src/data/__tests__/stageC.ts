@@ -60,6 +60,6 @@ export function windowRequestOf(answer: Record<string, any>, selection: Training
   return {
     airport: answer.airport, setId: answer.setId, flightKey: selection.flight.flightKey, rowIntervalS: answer.rowIntervalS,
     column: ["runway", "heading", "altitude", "angle", "speed"][answer.segment.column] as TrainingAutopilotRequest["column"],
-    row: answer.segment.row,
+    row: answer.segment.row, windOn: answer.wind.on,
   };
 }

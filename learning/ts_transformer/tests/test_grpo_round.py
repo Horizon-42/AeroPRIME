@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 import torch
 
+from ts_transformer.prior.speaker import NUMBERS_PER_ROW
 from ts_transformer.autopilot.conformance import STATE_BOUND_M as EXECUTOR_BOUND_M
 from ts_transformer.campaign import grpo_round
 from ts_transformer.campaign.grpo_round import stage_c_rules
@@ -19,7 +20,10 @@ from traffic_windows.motion import Move
 from ts_transformer.campaign.window_loop import LANDED, LOST_SEPARATION, LoopInputs
 from vocabulary.words import COLUMNS
 from ts_transformer.multi.spacing import LEADER, RECORD, window_wastes
-from ts_transformer.post.branches import STATE_BOUND_M, Group, Sentence, first_numbers, landed_numbers, samples
+from ts_transformer.post.branches import (
+    SHORTFALL_PER_RECORD, STATE_BOUND_M, Group, Sentence, first_numbers, landed_numbers, row_shortfall, samples,
+    samples_apart,
+)
 from ts_transformer.post.edges import TOKEN_FEATURES
 from ts_transformer.post.loss import passes
 from traffic_windows.kind_names import INSERTED, INSERTED_SUFFIX
@@ -67,7 +71,7 @@ def test_a_continuation_with_the_first_sentences_numbers_says_and_flies_the_firs
         second.observe()
     branch = second.speaking.start + 6
     while second.speaking.t < branch and second.speaking.alive.any():
-        second.step(np.stack([numbers.random(len(COLUMNS))]))
+        second.step(np.stack([numbers.random(NUMBERS_PER_ROW)]))
     assert second.speaking.alive.all(), "the first sentence is longer than the branch point"
     (again,) = second.copy([0]).finish([copy.deepcopy(numbers)])
     assert np.array_equal(again.words, result.words) and again.outcome == result.outcome
@@ -99,11 +103,10 @@ def test_a_round_gives_a_group_of_each_windows_draws_and_their_samples(setup):
     assert np.array_equal(group.first.rows.targets[start:], first.words)
     # every sentence lost: no gradient — a group whose rewards are all the same gives no sample
     assert not group.informative
-    # D280: each sentence's time to its loss, from the first predicted step to the step of the loss (a stage C window:
-    # its aircraft joins at step 0), the same in every draw here, so no later-loss term
+    # each sentence's time to its loss, from the first predicted step to the step of the loss (a stage C window: its
+    # aircraft joins at step 0), the same in every draw here
     assert first.outcome == LOST_SEPARATION and first.loss_step > start
     assert [x.lost_s for x in group.sentences] == [(first.loss_step - start) * DELTA] * 3
-    assert group.late_advantages(0.01) is None
     with pytest.raises(ValueError, match="no informative group"):
         samples(round_.groups, CPU)
     # rewards that differ: the advantage, on the rows from the first predicted step only
@@ -192,7 +195,7 @@ def test_d221_a_grpo_round_speaks_each_window_from_its_start_and_gives_one_group
         (alone,) = loop.run([landed_numbers(1337, 0, 0, d)])
         assert np.array_equal(sentence.rows.targets[start:], alone.words) and sentence.reward == alone.reward
         assert sentence.until is None                                   # stage C's: its rows end at its event
-        assert sentence.reversals == alone.turns.heading_reversals + alone.turns.angle_reversals      # D260
+        assert sentence.reversals == alone.turns.heading_reversals                       # D260 (no angle column)
         geometry = s["geometry"]
         assert [sentence.waste_s] == window_wastes(window, [alone.crossing if alone.outcome == LANDED else None],
                                                    loop.separations[geometry.code], geometry,
@@ -323,6 +326,7 @@ def test_d290_a_window_failed_in_every_draw_is_drawn_again_on_the_next_draws_num
         start = s["stored"].rows.start
         assert np.array_equal(group.sentences[d].rows.targets[start:], alone.words)
     assert sum(found.draw_outcomes.values()) == 3 and sum(found.extra_outcomes.values()) == 2   # apart
+    assert [r.run for r in found.runs] == [0, 1, 2, 3, 4]              # the rollouts hold the added draws too
     (window,) = s["windows"]
     real, rewards = grpo_round.WindowLoop.run, []
 
@@ -341,36 +345,146 @@ def test_d290_a_window_failed_in_every_draw_is_drawn_again_on_the_next_draws_num
         _round(s, model, [window], failed_extra_draws=-1)
 
 
-def test_d280_a_failed_group_gives_its_times_to_the_loss_less_their_mean_and_no_other_group_does():
-    """D280: a group whose rewards are all 0, whose aircraft lost separation in every sentence and whose times to the
-    loss differ gives each sentence +λ_late times its time less the group's mean (a later loss is better); a group above
-    0, whose rewards differ, with a sentence that did not lose separation, of equal times or at λ_late 0 gives none."""
+def test_a_window_landed_in_at_most_failed_extra_landed_draws_is_given_the_added_draws(setup, monkeypatch):
+    """The added runs for hard windows (the user 2026-12-18, "只对难窗口多加跑"): with ``failed_extra_landed`` 1 a window
+    whose aircraft landed in 1 of its 3 draws is drawn 2 more times, its group of 5; one landed in 2 is not; its
+    aircraft is not counted failed nor rescued (it landed in a draw). Refused: a count below 0, not below the draws, or
+    above 0 without added runs."""
+    s = setup
+    model = _with_module(s["base"])
+    (window,) = s["windows"]
+    real, rewards = grpo_round.WindowLoop.run, []
+
+    def given(loop, numbers):                                             # each run's own reward as given, in order
+        return [replace(e, reward=rewards.pop(0)) for e in real(loop, numbers)]
+
+    monkeypatch.setattr(grpo_round.WindowLoop, "run", given)
+    rewards[:] = [0.0, 1.0, 0.0, 1.0, 0.0]
+    hard = _round(s, model, [window], continuations=3, failed_extra_draws=2, failed_extra_landed=1)
+    assert len(hard.groups[0].sentences) == 5 and not rewards
+    assert (hard.extra_windows, hard.failed_aircraft, hard.rescued_aircraft) == (1, 0, 0)
+    assert [x.reward for x in hard.groups[0].sentences] == [0.0, 1.0, 0.0, 1.0, 0.0]
+    rewards[:] = [1.0, 1.0, 0.0]
+    easy = _round(s, model, [window], continuations=3, failed_extra_draws=2, failed_extra_landed=1)
+    assert len(easy.groups[0].sentences) == 3 and easy.extra_windows == 0 and not rewards
+    for count, extra in ((-1, 2), (3, 2), (1, 0)):
+        with pytest.raises(ValueError, match="landed in at most"):
+            _round(s, model, [window], continuations=3, failed_extra_draws=extra, failed_extra_landed=count)
+
+
+def test_a_failed_window_s_added_draws_are_drawn_at_their_temperature_and_give_a_batch_apart(setup, monkeypatch):
+    """The added runs' temperature (the user 2026-12-12): a window failed in its 3 draws at 1 is drawn 2 more times at
+    2, each added run the words a loop at 2 draws on its numbers, its records holding 2. Its group's samples are one
+    batch at each temperature (`samples_apart`), each advantage the group's over all 5 runs; one batch of both is
+    refused by name. Refused: a temperature other than 1 without added runs or beside runs at another, or not above
+    0."""
+    s = setup
+    model = _with_module(s["base"])
+    (window,) = s["windows"]
+    real, rewards = grpo_round.WindowLoop.run, []
+
+    def given(loop, numbers):                                             # each run's own reward as given, in order
+        return [replace(e, reward=rewards.pop(0)) for e in real(loop, numbers)]
+
+    monkeypatch.setattr(grpo_round.WindowLoop, "run", given)
+    rewards[:] = [0.0, 0.0, 0.0, 0.0, 1.0]
+    found = _round(s, model, [window], continuations=3, failed_extra_draws=2, failed_extra_temperature=2.0)
+    (group,) = found.groups
+    sentences = group.sentences
+    assert [x.permitted.temperature for x in sentences] == [1.0, 1.0, 1.0, 2.0, 2.0] and not rewards
+    monkeypatch.setattr(grpo_round.WindowLoop, "run", real)
+    start = s["stored"].rows.start
+    for d in (3, 4):
+        (alone,) = _window_loop(s, model, [window], temperature=2.0).run([landed_numbers(1337, 0, 0, d)])
+        assert np.array_equal(sentences[d].rows.targets[start:], alone.words)
+    cold, hot = samples_apart([group], CPU)
+    assert (cold.permitted.temperature, hot.permitted.temperature) == (1.0, 2.0)
+    assert (cold.advantage.shape[0], hot.advantage.shape[0]) == (3, 2)
+    for part, expected in ((cold, [-0.2] * 3), (hot, [-0.2, 0.8])):
+        for b, value in enumerate(expected):
+            assert part.counted[b].any()
+            assert torch.allclose(part.advantage[b][part.counted[b]], torch.tensor(value, dtype=part.advantage.dtype))
+    with pytest.raises(ValueError, match="one batch has one"):
+        samples([group], CPU)
+    for bad in ({"failed_extra_temperature": 2.0}, {"failed_extra_draws": 2, "failed_extra_temperature": 0.0},
+                {"failed_extra_draws": 2, "failed_extra_temperature": 2.0, "temperature": 1.5}):
+        with pytest.raises(ValueError, match="added runs' temperature"):
+            _round(s, model, [window], **bad)
+
+
+def test_a_failed_window_s_added_draws_heat_only_their_columns_and_give_a_batch_apart(setup, monkeypatch):
+    """The added runs' heated columns (the user 2026-12-13): a window failed in its 3 draws at 1 is drawn 2 more times
+    at 2 on the heading and speed columns alone, each added run the words a loop at 2 on those columns draws on its
+    numbers, its records holding them; its group's samples are one batch for the runs at 1 and one for the added runs
+    (`samples_apart`). Some columns only are refused at a temperature of 1, and columns not in order by name."""
+    from vocabulary.words import HEADING, SPEED
+
+    s = setup
+    model = _with_module(s["base"])
+    (window,) = s["windows"]
+    real, rewards = grpo_round.WindowLoop.run, []
+
+    def given(loop, numbers):                                             # each run's own reward as given, in order
+        return [replace(e, reward=rewards.pop(0)) for e in real(loop, numbers)]
+
+    monkeypatch.setattr(grpo_round.WindowLoop, "run", given)
+    rewards[:] = [0.0, 0.0, 0.0, 0.0, 1.0]
+    found = _round(s, model, [window], continuations=3, failed_extra_draws=2, failed_extra_temperature=2.0,
+                   failed_extra_heated=(HEADING, SPEED))
+    (group,) = found.groups
+    sentences = group.sentences
+    assert [(x.permitted.temperature, x.permitted.heated) for x in sentences] == \
+        [(1.0, (0, 1, 2, 3))] * 3 + [(2.0, (HEADING, SPEED))] * 2 and not rewards
+    monkeypatch.setattr(grpo_round.WindowLoop, "run", real)
+    start = s["stored"].rows.start
+    for d in (3, 4):
+        (alone,) = _window_loop(s, model, [window], temperature=2.0, heated=(HEADING, SPEED)).run(
+            [landed_numbers(1337, 0, 0, d)])
+        assert np.array_equal(sentences[d].rows.targets[start:], alone.words)
+    cold, hot = samples_apart([group], CPU)
+    assert (cold.permitted.heated, hot.permitted.heated) == ((0, 1, 2, 3), (HEADING, SPEED))
+    assert (cold.advantage.shape[0], hot.advantage.shape[0]) == (3, 2)
+    with pytest.raises(ValueError, match="some columns only"):
+        _round(s, model, [window], failed_extra_draws=2, failed_extra_heated=(HEADING, SPEED))
+    with pytest.raises(ValueError, match="heated columns"):
+        _round(s, model, [window], failed_extra_draws=2, failed_extra_temperature=2.0,
+               failed_extra_heated=(SPEED, HEADING))
+
+
+def test_the_tied_record_counts_each_term_by_kind_of_group_where_every_sentence_holds_it():
+    """The record of the tied terms (`tied_record`, the user 2026-11-24): of each term named and each kind of group
+    (`group_kind`: rewards that differ, tied above 0, lost in every sentence, other tied), the groups and sentences
+    whose every sentence holds the term, the values' sum and Σ|value − group mean|; every key present, zero where
+    nothing is counted; a group with a sentence without the term is left out of that term."""
+    from ts_transformer.post.branches import GROUP_KINDS, TERM_VALUES, group_kind, tied_record
+
     first_step, _, sentence = _three_sentences()
 
-    def group(rewards, times, wastes=(None, None, None), reversals=(0, 0, 0)):
-        made = [replace(sentence(i, reward), lost_s=time, waste_s=waste, reversals=count)
-                for i, (reward, time, waste, count) in enumerate(zip(rewards, times, wastes, reversals))]
+    def group(rewards, lost=(None, None, None), shortfalls=(None, None, None), wastes=(None, None, None),
+              reversals=(0, 0, 0)):
+        made = [replace(sentence(i, r), lost_s=t, shortfall=m, waste_s=w, reversals=c)
+                for i, (r, t, m, w, c) in enumerate(zip(rewards, lost, shortfalls, wastes, reversals, strict=True))]
         return Group(0, first_step, made[0], tuple(made[1:]))
 
-    failed = group([0.0, 0.0, 0.0], [40.0, 60.0, 80.0], reversals=(0, 2, 4))
-    assert np.allclose(failed.late_advantages(0.01), [-0.2, 0.0, 0.2])
-    assert failed.tied_advantages(0.1, 0.01) is None                    # D260 and D277 stay with groups above 0
-    assert np.allclose(failed.tied_advantages(0.1, 0.01, 0.01), [-0.2, 0.0, 0.2])
-    assert torch.allclose(samples([failed], CPU, late_weight=0.01).advantage[:, first_step],
-                          torch.tensor([-0.2, 0.0, 0.2]))
-    landed = group([1.0, 1.0, 1.0], [None, None, None], wastes=(0.0, 30.0, 60.0))
-    assert landed.late_advantages(0.01) is None
-    assert torch.equal(samples([landed], CPU, waste_weight=0.01, late_weight=0.01).advantage,
-                       samples([landed], CPU, waste_weight=0.01).advantage)
-    differ = group([1.0, 0.0, 0.0], [None, 60.0, 80.0])
-    assert differ.late_advantages(0.01) is None
-    assert torch.equal(samples([differ], CPU, late_weight=0.01).advantage, samples([differ], CPU).advantage)
-    for none in (group([0.0, 0.0, 0.0], [40.0, None, 80.0]), group([0.0, 0.0, 0.0], [60.0, 60.0, 60.0])):
-        assert none.late_advantages(0.01) is None
-        with pytest.raises(ValueError, match="no informative group"):
-            samples([none], CPU, late_weight=0.01)
-    with pytest.raises(ValueError, match="no informative group"):
-        samples([failed], CPU)
+    lost = group([0.0, 0.0, 0.0], lost=(40.0, 60.0, 80.0), shortfalls=(10.0, 40.0, 70.0), reversals=(0, 2, 4))
+    landed = group([1.0, 1.0, 1.0], shortfalls=(0.0, 3.0, 6.0), wastes=(5.0, 5.0, 8.0))
+    differ = group([1.0, 0.0, 1.0], lost=(None, 20.0, None), shortfalls=(0.0, 20.0, 1.0), wastes=(2.0, None, 2.0))
+    other = group([0.0, 0.0, 0.0], lost=(30.0, None, 30.0), shortfalls=(5.0, None, 5.0))     # a timeout among losses
+    assert [group_kind(g) for g in (differ, landed, lost, other)] == list(GROUP_KINDS)
+    record = tied_record([lost, landed, differ, other], tuple(TERM_VALUES))
+    assert set(record) == {f"{t}/{k}/{f}" for t in TERM_VALUES for k in GROUP_KINDS
+                           for f in ("groups", "sentences", "sum", "deviation")}
+    assert [record[f"shortfall/lost_every_run/{f}"] for f in ("groups", "sentences", "sum")] == [1, 3, 120.0]
+    assert record["shortfall/lost_every_run/deviation"] == pytest.approx(60.0)
+    assert [record[f"shortfall/tied_above_0/{f}"] for f in ("groups", "sum", "deviation")] == [1, 9.0, 6.0]
+    assert record["shortfall/differ/sum"] == 21.0 and record["shortfall/tied_other/groups"] == 0   # one has none
+    assert record["waste/tied_above_0/sum"] == 18.0 and record["waste/tied_above_0/deviation"] == pytest.approx(4.0)
+    assert record["waste/differ/groups"] == 0                                  # a sentence without its waste
+    assert record["reversals/lost_every_run/sum"] == 6 and record["reversals/tied_other/sentences"] == 3
+    assert tied_record([landed], ("waste",)) == {f"waste/{k}/{f}": (0.0 if k != "tied_above_0" else v)
+                                                 for k in GROUP_KINDS
+                                                 for f, v in (("groups", 1), ("sentences", 3), ("sum", 18.0),
+                                                              ("deviation", pytest.approx(4.0)))}
 
 
 def test_d301_a_tied_group_gives_its_shortfalls_less_their_mean_times_minus_the_weight_and_no_other_group_does():
@@ -390,14 +504,12 @@ def test_d301_a_tied_group_gives_its_shortfalls_less_their_mean_times_minus_the_
                            ([1.0, 1.0, 1.0], (50.0, 50.0, 50.0))):       # lost in every draw, its partner landed
         tied = group(rewards, [10.0, 40.0, 70.0], times)
         assert np.allclose(tied.shortfall_advantages(0.01), [0.3, 0.0, -0.3])
-        assert tied.tied_advantages(0.1, 0.01, 0.01) is None                # the other terms have nothing to read
-        assert np.allclose(tied.tied_advantages(0.0, 0.0, 0.0, 0.01), [0.3, 0.0, -0.3])
+        assert tied.tied_advantages(0.1, 0.01) is None                      # the other terms have nothing to read
+        assert np.allclose(tied.tied_advantages(0.0, 0.0, 0.01), [0.3, 0.0, -0.3])
         assert torch.allclose(samples([tied], CPU, shortfall_weight=0.01).advantage[:, first_step],
                               torch.tensor([0.3, 0.0, -0.3]))
         with pytest.raises(ValueError, match="no informative group"):
             samples([tied], CPU)
-    both = group([0.0, 0.0, 0.0], [10.0, 40.0, 70.0], times=(80.0, 60.0, 40.0))     # with the later-loss term (D280)
-    assert np.allclose(both.tied_advantages(0.0, 0.0, 0.01, 0.01), [0.2 + 0.3, 0.0, -0.2 - 0.3])
     differ = group([1.0, 0.0, 0.0], [10.0, 40.0, 70.0])
     assert differ.shortfall_advantages(0.01) is None
     assert torch.equal(samples([differ], CPU, shortfall_weight=0.01).advantage, samples([differ], CPU).advantage)
@@ -407,6 +519,61 @@ def test_d301_a_tied_group_gives_its_shortfalls_less_their_mean_times_minus_the_
         assert none.shortfall_advantages(0.01) is None
         with pytest.raises(ValueError, match="no informative group"):
             samples([none], CPU, shortfall_weight=0.01)
+
+
+def test_d325_the_shortfall_row_by_row_charges_each_row_its_shortfall_to_go_and_never_reorders_outcomes():
+    """D325: on each row r from the first predicted step each sentence gets −λ (G_r − Ḡ_r), G_r its shortfall charged
+    from row r on and Ḡ_r the mean over the sentences that still have row r (a row alone gives nothing); a higher
+    reward's G_r is cut to at most the least lower one's plus their difference of reward over λ, so its row keeps an
+    advantage at least the lower one's; the cuts and the deviation before them are counted; it is added to the
+    outcome's advantage in every group, a tied group's included; a sentence without its rows is refused by name."""
+    first_step, length, sentence = _three_sentences()
+    weight = 0.03
+
+    def group(rewards, charges):
+        made = []
+        for i, (reward, charge) in enumerate(zip(rewards, charges, strict=True)):
+            rows = np.zeros(charge[2])
+            rows[charge[0]] = charge[1]
+            made.append(replace(sentence(i, reward), shortfall_rows=rows))
+        return Group(0, first_step, made[0], tuple(made[1:]))
+
+    last = length - 1
+    # landed wide, landed close (40 charged at its last row), lost late (5 charged at its last row)
+    mixed = group([1.0, 1.0, 0.0], [(last, 0.0, length), (last, 40.0, length), (last, 5.0, length)])
+    found = row_shortfall(mixed, weight)
+    bound = 5.0 + 1.0 / weight                                       # 38.33: the close landing's G cut to it
+    mean = (0.0 + bound + 5.0) / 3
+    for d, g in enumerate((0.0, bound, 5.0)):
+        expected = np.zeros(length)
+        expected[first_step:] = -weight * (g - mean)
+        assert np.allclose(found.advantages[d], expected)
+    rows = length - first_step
+    assert found.counted == (rows, rows, rows) and found.rows == 3 * rows
+    assert found.cut_rows == rows and found.cut_sum == pytest.approx(rows * (40.0 - bound))
+    assert found.deviation == pytest.approx(rows * (abs(0 - 15) + abs(40 - 15) + abs(5 - 15)))
+    total = samples([mixed], CPU, shortfall_weight=weight, shortfall_rows=True).advantage[:, first_step:]
+    outcome = mixed.advantages()
+    assert torch.allclose(total, torch.as_tensor(np.stack([outcome[d] + found.advantages[d][first_step:]
+                                                           for d in range(3)]), dtype=torch.float32))
+    assert torch.all(total[1] >= total[2] - 1e-6) and torch.allclose(total[1], total[2])   # held, not reordered
+    unweighed = row_shortfall(mixed, 0.0)
+    assert unweighed.cut_rows == 0 and unweighed.deviation == found.deviation
+    assert all(not np.any(a) for a in unweighed.advantages)
+    # a shorter sentence counts on its own rows only; past them the two others compare between themselves
+    short = group([0.0, 0.0, 0.0], [(last, 10.0, length), (last, 0.0, length), (first_step, 6.0, first_step + 2)])
+    found = row_shortfall(short, weight)
+    assert found.counted == (rows, rows, 2) and found.cut_rows == 0
+    assert np.allclose(found.advantages[0][first_step + 2:], -weight * 5.0)
+    assert np.allclose(found.advantages[2][first_step + 1], -weight * (0.0 - 10.0 / 3))
+    tied = samples([short], CPU, shortfall_weight=weight, shortfall_rows=True)       # a tied group gives samples
+    assert torch.allclose(tied.advantage[0, first_step + 2:], torch.tensor(-weight * 5.0))
+    same = group([0.0, 0.0, 0.0], [(last, 3.0, length)] * 3)
+    with pytest.raises(ValueError, match="no informative group"):
+        samples([same], CPU, shortfall_weight=weight, shortfall_rows=True)
+    held = Group(0, first_step, sentence(0, 1.0), (sentence(1, 0.0),))
+    with pytest.raises(ValueError, match="without its shortfall_rows"):
+        row_shortfall(held, weight)
 
 
 def test_d301_d302_a_round_gives_each_sentence_its_shortfall_and_names_its_windows_that_did_not_land(
@@ -424,6 +591,19 @@ def test_d301_d302_a_round_gives_each_sentence_its_shortfall_and_names_its_windo
     assert all(x > 1.2 * DELTA for x in shortfalls) and counted.unlanded == [5]
     together = _round(s, model, [ahead], places=(5,), loop_options={"shortfall_margin": 0.2}, draws_together=3)
     assert [x.shortfall for x in together.groups[0].sentences] == pytest.approx(shortfalls)
+    # the shortfall per record time (the user 2026-11-28): each sentence's sum and rows divided by its aircraft's
+    # record time in the window, one positive time for every run of the group; the runs' own records keep the seconds
+    per = _round(s, model, [ahead], places=(5,), loop_options={"shortfall_margin": 0.2},
+                 shortfall_scale=SHORTFALL_PER_RECORD)
+    ratios = [a.shortfall / b.shortfall for a, b in zip(counted.groups[0].sentences, per.groups[0].sentences)]
+    assert ratios[0] > 0.0 and ratios == pytest.approx([ratios[0]] * 3)
+    for a, b in zip(counted.groups[0].sentences, per.groups[0].sentences):
+        assert b.shortfall_rows == pytest.approx(a.shortfall_rows / ratios[0])
+        assert b.shortfall_rows.sum() == pytest.approx(b.shortfall)
+    assert ([r.result.shortfall for r in per.runs] == pytest.approx([r.result.shortfall for r in counted.runs])
+            and all(r.result.record_s == pytest.approx(ratios[0]) for r in per.runs))
+    with pytest.raises(ValueError, match="shortfall scale 'minutes'"):
+        _round(s, model, [ahead], places=(5,), loop_options={"shortfall_margin": 0.2}, shortfall_scale="minutes")
     real, rewards = grpo_round.WindowLoop.run, []
     with monkeypatch.context() as patch:                 # an aircraft that ended by another failure holds no shortfall
         patch.setattr(grpo_round.WindowLoop, "run", lambda loop, numbers: [
@@ -453,3 +633,29 @@ def test_d221_draw_0_takes_the_first_sentences_numbers_and_fewer_than_two_draws_
     assert not np.array_equal(rules.draw(3, 0, 1).random(5), rules.draw(4, 0, 1).random(5))
     with pytest.raises(ValueError, match="at least two"):
         _round(setup, None, setup["windows"], continuations=1)
+
+
+def test_the_success_term_marks_the_landed_sentences_of_a_group_that_landed_in_few_runs():
+    """The success term's rows (`post.branches.distil_marks`, the user 2026-12-17): a group that landed in some of its
+    runs and in no more than the share of them marks the counted rows of each landed sentence (a landing after
+    go-arounds too, reward above 0); a group that landed in more, or in none, marks no row; without a share the samples
+    carry no marks. Each sentence of a mixed batch is marked by its own group."""
+    from ts_transformer.post.branches import Group, distil_marks, samples
+
+    first_step, _, sentence = _three_sentences()
+    few = Group(0, first_step, sentence(0, 0.9), (sentence(1, 0.0), sentence(2, 0.0)))          # 1 of 3 landed
+    many = Group(1, first_step, sentence(0, 1.0), (sentence(1, 1.0), sentence(2, 0.0)))         # 2 of 3 landed
+    assert distil_marks(few, 0.34) == [True, False, False]
+    assert distil_marks(few, 0.25) == [False] * 3 and distil_marks(many, 0.5) == [False] * 3
+    assert distil_marks(many, 2 / 3) == [True, True, False]
+    none = Group(2, first_step, sentence(0, 0.0), (sentence(1, 0.0), sentence(2, 0.0)))
+    assert distil_marks(none, 1.0) == [False] * 3
+    every = Group(3, first_step, sentence(0, 1.0), (sentence(1, 1.0), sentence(2, 0.9)))
+    assert distil_marks(every, 1.0) == [False] * 3                          # landed in every run: not hard
+    for bad in (0.0, 1.5):
+        with pytest.raises(ValueError, match="share"):
+            distil_marks(few, bad)
+    assert samples([few], CPU).distil is None
+    batch = samples([few, many], CPU, distil_share=0.34)
+    assert torch.equal(batch.distil[0], batch.counted[0]) and batch.counted[0].any()
+    assert not batch.distil[1:].any()

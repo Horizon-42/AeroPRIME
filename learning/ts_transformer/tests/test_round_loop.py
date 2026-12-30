@@ -13,6 +13,8 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+
+from ts_transformer.campaign.record_fields import MissingFields
 import torch
 
 import data_roots
@@ -21,21 +23,27 @@ from ts_transformer.autopilot.start import Start, start_moved
 from ts_transformer.campaign import round_draw, round_loop, round_pass, round_readout, round_settings, round_speak
 from ts_transformer.campaign.round_draw import batches, draw_round
 from ts_transformer.campaign.round_loop import (
-    STAGE_C, done_rounds, open_campaign, run_campaign, speak_round, start_model, window_record,
+    STAGE_C, done_rounds, open_campaign, run_campaign, speak_round, start_model, window_of_record, window_record,
 )
 from ts_transformer.campaign.round_pass import train_pass, update_pairs
 from ts_transformer.campaign.round_readout import selection_read
-from ts_transformer.campaign.round_settings import BY_RULE, INPUT_PATHS, KINDS, PASS_DRAWS_ON, Context, Settings
+from ts_transformer.campaign.round_settings import (
+    BY_RULE, DRAWN, INPUT_PATHS, KINDS, PASS_DRAWS_ON, SHUFFLED, Context, Settings,
+)
 from labeller.artefact import closed_loop_sentences
-from ts_transformer.post.branches import EQUAL, first_numbers, landed_numbers
+from ts_transformer.post.branches import EQUAL, SPREAD, TERM_VALUES, Group, first_numbers, landed_numbers, tied_record
 from ts_transformer.post.loss import DATA_WEIGHT, KL_WEIGHT
+from traffic_windows.answering import BY_RULES
 from traffic_windows.recorded import NO_START_MOVE
 from traffic_windows.kind_names import COMPRESSED, INSERTED, LEADER_MOVED, MOVED_START, REAL
 from ts_transformer.prior.checkpoint import claim_validation_read
 from ts_transformer.prior.source import ArtefactSource
-from ts_transformer.tests.test_grpo_round import _ahead, _round
+from ts_transformer.tests.test_grpo_round import _ahead, _round, _three_sentences
+from ts_transformer.tests.test_recorded_traffic_scene import _scene, world  # noqa: F401
 from ts_transformer.tests.test_window_loop import CPU, DELTA, setup  # noqa: F401
-from vocabulary.masks.procedure import PROCEDURE_MASKS
+from traffic_windows.kinds import inserted_window, leader_moved
+from traffic_windows.scene import commandable_windows
+from vocabulary.masks.contracts import DEFAULT_CONTRACT
 
 PER_KIND = {REAL: 1, INSERTED: 1, LEADER_MOVED: 1, MOVED_START: 1, COMPRESSED: 0}
 
@@ -58,14 +66,246 @@ def test_a_batch_is_spoken_with_its_campaigns_front_attention(monkeypatch, atten
     context = SimpleNamespace(start_loop=lambda split, batch: None, loop_inputs=lambda split: None)
     with pytest.raises(_Spoken):
         round_speak.speak_batch(None, context, [], [], _settings(front_attention=attention), 0, None, 0)
-    assert seen == {"attention": attention}
+    assert seen == {"attention": attention, "forced_go_around": frozenset(),         # no forced go-around unless set,
+                    "shortfall_margin": 0.0}                                         # no shortfall counted
+
+
+def test_stage_c_s_batch_counts_the_shortfall_with_a_margin_and_writes_the_tied_groups_only_with_a_weight(
+        monkeypatch, tmp_path):
+    """Stage C's margin shortfall and spacing waste (the user 2026-11-23; stage D's D301, D277): the batch gives its
+    loops the campaign's shortfall margin and `sampled_round` the waste's margin, reference and cap; with a margin the
+    record holds the outcome push and the tied groups whose shortfalls differ, their sentences and Σ|shortfall − mean|,
+    and the same of the wastes, at weight 0 too (the numbers that measure a weight); with a waste weight the outcome
+    push and the wastes' sums; without either none of them; the groups file
+    holds such a tied group beside the informative ones only with its term's weight. The draws added to a failed
+    window (D290) reach `sampled_round`, and the record holds their counts only with such draws."""
+    from vocabulary.masks.separation import TIERS
+
+    first_step, _, sentence = _three_sentences()
+
+    def group(rewards, shortfalls, lost=(None, None, None), wastes=(None, None, None)):
+        made = [replace(sentence(i, r), shortfall=m, lost_s=t, waste_s=w, reversals=0)
+                for i, (r, m, t, w) in enumerate(zip(rewards, shortfalls, lost, wastes, strict=True))]
+        return Group(0, first_step, made[0], tuple(made[1:]))
+
+    groups = [group([0.0, 0.0, 0.0], [10.0, 40.0, 70.0], lost=(50.0, 50.0, 50.0)),    # lost in every draw
+              group([1.0, 0.0, 1.0], [0.0, 20.0, 0.0], lost=(None, 50.0, None)),       # informative
+              group([1.0, 1.0, 1.0], [0.0, 3.0, 6.0], wastes=(5.0, 5.0, 9.0)),        # landed: both differ
+              group([0.0, 0.0, 0.0], [60.0, 60.0, 60.0], lost=(50.0, 50.0, 50.0))]     # equal shortfalls
+    handed, written = [], []
+
+    def spoken(*args, **kwargs):
+        handed.append(kwargs)
+        return SimpleNamespace(groups=groups, spoken_again=[], differed=[], draw_outcomes={}, runs=[],
+                               first=[SimpleNamespace(reward=1.0, faulty_steps=0, loss_reads_fault=False,
+                                                      outcome="landed", speed_mask_rows=0,
+                                                      separation_tier_rows=[0] * len(TIERS),
+                                                      final_go_around_rows=(0, 0))],
+                               extra_record=lambda: {"extra_windows": 1, "rescued_aircraft": 1})
+
+    monkeypatch.setattr(round_speak, "sampled_round", spoken)
+    monkeypatch.setattr(round_speak, "save_batch_file", lambda value, path: written.append(value))
+    monkeypatch.setattr(round_speak, "save_rollouts", lambda runs, directory, k: None)
+    context = SimpleNamespace(start_loop=lambda split, batch: None, loop_inputs=lambda split: None)
+    added = round_speak.speak_batch(None, context, [None], [0], _settings(failed_extra_draws=4), 0, tmp_path, 0)
+    assert handed[-1]["failed_extra_draws"] == 4                      # D290: the added draws reach the batch's
+    assert (added["extra_windows"], added["rescued_aircraft"]) == (1, 1)    # sampling, their counts its record
+    push = float(np.abs(groups[1].advantages()).sum() * round_pass.group_scale(groups[1]))
+    waste = {"waste_weight": 0.01, "waste_margin": 0.2, "waste_reference": "leader", "waste_cap": 1.0}
+    for changed, kept in (({}, [1]), ({"shortfall_margin": 0.2}, [1]),
+                          ({"shortfall_margin": 0.2, "shortfall_weight": 0.05}, [0, 1, 2]), (waste, [1, 2])):
+        settings = _settings(**changed)
+        record = round_speak.speak_batch(None, context, [None], [0], settings, 0, tmp_path, 0)
+        options = handed[-1]
+        assert options["failed_extra_draws"] == 0 and "extra_windows" not in record
+        assert options["loop_options"]["shortfall_margin"] == settings.shortfall_margin
+        assert (options["waste_margin"], options["waste_reference"], options["waste_cap"]) == (
+            settings.waste_margin, settings.waste_reference, settings.waste_cap)
+        assert written[-1] == [groups[i] for i in kept]
+        assert ("outcome_push" in record) == bool(changed)
+        if changed:
+            assert record["outcome_push"] == pytest.approx(push)
+        if settings.shortfall_margin:
+            assert (record["shortfall_groups"], record["shortfall_sentences"]) == (2, 6)
+            assert record["shortfall_deviation"] == pytest.approx(60.0 + 6.0)
+        else:
+            assert not {"shortfall_groups", "shortfall_sentences", "shortfall_deviation"} & set(record)
+        if changed:                                    # the waste's sums with a margin too, at weight 0
+            assert (record["waste_groups"], record["waste_sentences"]) == (1, 3)
+            assert record["waste_deviation"] == pytest.approx(16.0 / 3.0)
+        else:
+            assert not {"waste_groups", "waste_sentences", "waste_deviation"} & set(record)
+        tied = record["tied_terms"]                   # every term's record by kind of group, always (tied_record)
+        assert tied == tied_record(groups, tuple(TERM_VALUES))
+        assert tied["shortfall/lost_every_run/sum"] == 300.0 and tied["waste/tied_above_0/sum"] == 19.0
+
+
+def test_d325_a_batch_under_the_shortfall_rows_writes_every_group_with_a_row_advantage_and_records_the_measure(
+        monkeypatch, tmp_path):
+    """D325: under the shortfall credit `ROWS` the groups file holds every group with an advantage on some row (a tied
+    one too; none of equal shortfalls), and the record's ``shortfall_rows`` holds the groups and rows counted, the
+    deviation before any cut, the outcome push over the same rows and the cuts, at weight 0 too (the measure)."""
+    from vocabulary.masks.separation import TIERS
+
+    from ts_transformer.post.branches import row_shortfall
+
+    first_step, length, sentence = _three_sentences()
+
+    def group(rewards, last_charges):
+        made = []
+        for i, (r, c) in enumerate(zip(rewards, last_charges, strict=True)):
+            rows = np.zeros(length)
+            rows[-1] = c
+            made.append(replace(sentence(i, r), shortfall_rows=rows, reversals=0))
+        return Group(0, first_step, made[0], tuple(made[1:]))
+
+    groups = [group([0.0, 0.0, 0.0], [10.0, 40.0, 70.0]),         # tied, shortfalls differ
+              group([1.0, 0.0, 1.0], [0.0, 20.0, 0.0]),            # informative
+              group([0.0, 0.0, 0.0], [60.0, 60.0, 60.0])]          # tied, equal shortfalls
+    written = []
+    monkeypatch.setattr(round_speak, "sampled_round", lambda *args, **kwargs: SimpleNamespace(
+        groups=groups, spoken_again=[], differed=[], draw_outcomes={}, runs=[],
+        first=[SimpleNamespace(reward=1.0, faulty_steps=0, loss_reads_fault=False, outcome="landed",
+                               speed_mask_rows=0, separation_tier_rows=[0] * len(TIERS), final_go_around_rows=(0, 0))]))
+    monkeypatch.setattr(round_speak, "save_batch_file", lambda value, path: written.append(value))
+    monkeypatch.setattr(round_speak, "save_rollouts", lambda runs, directory, k: None)
+    context = SimpleNamespace(start_loop=lambda split, batch: None, loop_inputs=lambda split: None)
+    rows = length - first_step
+    for weight, kept in ((0.0, [1]), (0.02, [0, 1])):
+        settings = _settings(shortfall_credit=round_settings.ROWS, shortfall_margin=1.0, shortfall_weight=weight,
+                             group_weight=EQUAL)
+        record = round_speak.speak_batch(None, context, [None], [0], settings, 0, tmp_path, 0)
+        assert written[-1] == [groups[i] for i in kept]
+        measured = record["shortfall_rows"]
+        assert (measured["groups"], measured["rows"]) == (3, 9 * rows)
+        assert measured["deviation"] == pytest.approx(rows * (60.0 + 80.0 / 3))
+        assert measured["outcome_push"] == pytest.approx(rows * np.abs(groups[1].advantages()).sum())
+        assert measured["cut_rows"] == sum(row_shortfall(g, weight).cut_rows for g in groups)
+    plain = round_speak.speak_batch(None, context, [None], [0], _settings(shortfall_margin=1.0), 0, tmp_path, 0)
+    assert "shortfall_rows" not in plain
+
+
+def test_a_campaign_s_batch_draws_its_forced_go_arounds_each_round_and_records_them(monkeypatch):
+    """The forced go-around (the user 2026-11-21): stage C's settings take it exactly with a contract that has the rule;
+    a batch gives its window loops the commanded flights drawn for the round (`round_speak.forced_flights`, every run
+    alike) and its record their count and run 0's forced rows; a record without the setting reads as none."""
+    from collections import Counter
+    from pathlib import Path
+
+    from ts_transformer.tests.support import V9_FORCED_GO_AROUND_NO_SEPARATION
+    from vocabulary.masks.forced import ForcedGoAround
+
+    contract = V9_FORCED_GO_AROUND_NO_SEPARATION.name
+    forced = ForcedGoAround(seed=5, share=0.5)
+    with pytest.raises(ValueError, match="forced_go_around"):
+        _settings(mask_contract=contract)
+    with pytest.raises(ValueError, match="forced_go_around"):
+        _settings(forced_go_around=forced)
+    settings = _settings(mask_contract=contract, forced_go_around=forced.record(), start_scores="read")
+    assert settings.forced_go_around == forced and _settings().forced_go_around is None
+    windows = [SimpleNamespace(signal_indices=(i,), commanded_all=(SimpleNamespace(key=f"k{i}"),)) for i in range(40)]
+    drawn = round_speak.forced_flights(settings, 3, windows)
+    assert drawn == {i for i in range(40) if forced.drawn(3, f"k{i}")} and 0 < len(drawn) < 40
+    assert drawn != round_speak.forced_flights(settings, 4, windows)
+    assert round_speak.forced_flights(_settings(), 3, windows) == frozenset()
+    seen = {}
+
+    def spoken(*args, **kwargs):
+        seen.update(kwargs["loop_options"])
+        return SimpleNamespace(groups=[], spoken_again=[], differed=[], draw_outcomes={}, runs=[],
+                               first=[SimpleNamespace(reward=0.0, faulty_steps=0, loss_reads_fault=False,
+                                                      outcome="landed", forced_go_around_rows=(1, 2))])
+
+    monkeypatch.setattr(round_speak, "sampled_round", spoken)
+    monkeypatch.setattr(round_speak, "save_batch_file", lambda value, path: None)
+    context = SimpleNamespace(start_loop=lambda split, batch: None, loop_inputs=lambda split: None)
+    record = round_speak.speak_batch(None, context, windows, list(range(40)), settings, 3, Path("unused"), 0)
+    assert seen["forced_go_around"] == drawn
+    assert record["forced_go_around"] == {"drawn": len(drawn), "forced_rows": 1, "not_permitted_rows": 2}
+    summed = Counter()                                         # a round sums its batches' counts (`speak_round`)
+    for batch in (record["forced_go_around"], {"drawn": 2, "forced_rows": 4, "not_permitted_rows": 1}):
+        summed.update(batch)
+    assert dict(summed) == {"drawn": len(drawn) + 2, "forced_rows": 5, "not_permitted_rows": 3}
+
+
+def test_a_mixed_forced_go_around_forces_the_last_runs_of_each_group_and_records_every_run(monkeypatch):
+    """Rule 105 (the user 2026-11-25): stage C's settings take ``runs`` and ``weight`` exactly with the rule, fewer
+    forced runs than continuations; a batch gives `sampled_round` the forced runs (the last ``runs``) and the loops the
+    drawn flights with the word's weight, and its record counts the forced rows of every run (run 0 is never forced)."""
+    from pathlib import Path
+
+    from vocabulary.masks.forced import ForcedGoAround
+
+    from ts_transformer.tests.support import V9_FORCED_GO_AROUND_NO_SEPARATION, V9_FORCED_MIXED_NO_SEPARATION
+
+    contract = V9_FORCED_MIXED_NO_SEPARATION.name
+    mixed = ForcedGoAround(seed=5, share=0.5, runs=1, weight=0.5)
+    with pytest.raises(ValueError, match="rule 105"):
+        _settings(mask_contract=contract, forced_go_around=ForcedGoAround(5, 0.5).record())
+    with pytest.raises(ValueError, match="rule 105"):
+        _settings(mask_contract=V9_FORCED_GO_AROUND_NO_SEPARATION.name, forced_go_around=mixed.record())
+    with pytest.raises(ValueError, match="not forced"):
+        _settings(mask_contract=contract, forced_go_around=ForcedGoAround(5, 0.5, runs=2, weight=0.5).record())
+    with pytest.raises(ValueError, match=r"failed_extra_draws 4 \(D290\) with the mixed forced go-around"):
+        _settings(mask_contract=contract, forced_go_around=mixed.record(), failed_extra_draws=4, group_weight=EQUAL, start_scores="read")
+    # the user 2026-11-25: the mixed forced go-around takes the group weight equal; spread is refused by name
+    with pytest.raises(ValueError, match="the group weight 'spread' with the mixed forced go-around"):
+        _settings(mask_contract=contract, forced_go_around=mixed.record(), group_weight=SPREAD, start_scores="read")
+    # the recorded start scores: a forced word's recorded probability is the forced mask's, its record the lawful one's
+    with pytest.raises(ValueError, match="start_scores 'recorded' with the mixed forced go-around"):
+        _settings(mask_contract=contract, forced_go_around=mixed.record(), group_weight=EQUAL, start_scores="recorded")
+    settings = _settings(mask_contract=contract, forced_go_around=mixed.record(), group_weight=EQUAL,
+                         start_scores="read")
+    windows = [SimpleNamespace(signal_indices=(i,), commanded_all=(SimpleNamespace(key=f"k{i}"),)) for i in range(40)]
+    drawn = round_speak.forced_flights(settings, 3, windows)
+    seen = {}
+
+    def result(rows):
+        return SimpleNamespace(reward=0.0, faulty_steps=0, loss_reads_fault=False, outcome="landed",
+                               forced_go_around_rows=rows)
+
+    def spoken(*args, **kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(groups=[], spoken_again=[], differed=[], draw_outcomes={}, first=[result((0, 0))],
+                               runs=[SimpleNamespace(result=result((0, 0))), SimpleNamespace(result=result((3, 1)))])
+
+    monkeypatch.setattr(round_speak, "sampled_round", spoken)
+    monkeypatch.setattr(round_speak, "save_batch_file", lambda value, path: None)
+    monkeypatch.setattr(round_speak, "save_rollouts", lambda runs, directory, k: None)
+    context = SimpleNamespace(start_loop=lambda split, batch: None, loop_inputs=lambda split: None)
+    record = round_speak.speak_batch(None, context, windows, list(range(40)), settings, 3, Path("unused"), 0)
+    assert seen["forced_runs"] == {1} and seen["loop_options"]["forced_go_around"] == drawn
+    assert seen["loop_options"]["forced_weight"] == 0.5
+    assert record["forced_go_around"] == {"drawn": len(drawn), "forced_rows": 3, "not_permitted_rows": 1}
+
+
+def test_a_batch_s_unforced_runs_fly_without_the_forced_go_around(monkeypatch):
+    """`grpo_round.sampled_round`'s ``forced_runs`` (rule 105): the loop of a run not forced is started without the
+    options' forced flights and weight, a forced run's with them; forced runs go with one run a loop."""
+    from ts_transformer.campaign import grpo_round
+
+    seen = []
+    monkeypatch.setattr(grpo_round.WindowLoop, "started",
+                        staticmethod(lambda *args, **kwargs: seen.append(kwargs) or "loop"))
+    windows = [SimpleNamespace(signal_index=i, signal_indices=(i,)) for i in range(2)]
+    options = {"attention": "copied", "forced_go_around": {0}, "forced_weight": 0.5}
+    window_loop = grpo_round._batch_loop(None, None, windows, [0, 1], None, options)
+    hot = grpo_round.Heat(2.0, (1, 3))
+    assert window_loop([0, 1], True, grpo_round.Heat(1.0, (0, 1, 2, 3))) == "loop"
+    assert window_loop([0, 1], False, hot) == "loop"
+    assert [(k["temperature"], k["heated"]) for k in seen] == [(1.0, (0, 1, 2, 3)), (2.0, (1, 3))]
+    assert seen[0]["forced_go_around"] == {0} and seen[0]["forced_weight"] == 0.5
+    assert "forced_go_around" not in seen[1] and "forced_weight" not in seen[1] and seen[1]["attention"] == "copied"
+    with pytest.raises(ValueError, match="one run a loop"):
+        grpo_round.sampled_round(None, None, windows, [0, 1], None, split="train", draws=2, rules=None,
+                                 draws_together=2, forced_runs={1})
 
 
 def _settings(**changed):
     values = dict(rounds=2, per_kind=PER_KIND, batch_windows=2, continuations=2, seed=1337, prior_lr=1e-4,
                   traffic_lr=1e-3, weight_decay=0.0, update_groups=1, data_sentences=1, select_per_airport=1,
                   traffic_hidden=16, traffic_heads=4, start=None, method=round_settings.GRPO, select_seed=1337,
-                  **round_settings.C_KEPT)
+                  mask_contract=DEFAULT_CONTRACT.name, group_weight=SPREAD, **round_settings.C_KEPT)
     return Settings(**{**values, **changed})
 
 
@@ -110,8 +350,8 @@ def test_the_context_holds_the_base_on_its_device(monkeypatch, tmp_path):
     monkeypatch.setattr(round_settings, "load_spec", lambda instructions: None)
     monkeypatch.setattr(round_settings, "Words", lambda spec: None)
     monkeypatch.setattr(round_settings, "ArtefactSource", lambda *a: None)
-    context = round_settings.open_context(tmp_path, tmp_path, tmp_path, tmp_path, torch.device("meta"), tmp_path,
-                                      formal=False, procedure_rules="final", speed_mask="crossing",
+    context = round_settings.open_context(round_settings.CampaignPaths(*[tmp_path] * 5), torch.device("meta"),
+                                      formal=False, masks=DEFAULT_CONTRACT, recorded_losses=BY_RULES,
                                       data=False, splits=())
     assert next(context.base.parameters()).device.type == "meta" and not context.base.training
 
@@ -164,6 +404,42 @@ def test_d231_a_round_draws_its_compressed_windows_last_and_records_their_c(setu
     assert record["compression"] == windows[2].compression and 0.8 <= record["compression"] < 1.0
     assert all("compression" not in window_record(w) for w in windows[:2])
     assert batches(windows, 3) == [[0], [1], [2]]                # the three command the same flight
+
+
+def test_every_window_a_round_draws_is_built_again_from_its_record_on_its_real_window(setup):
+    """The case library's export builds a training window from its round's record (`window_of_record`), without the
+    round's draw: the real window, window B and the compressed window come back with their records and their moves."""
+    context = _context(setup)
+    windows, _ = draw_round(context, {**PER_KIND, COMPRESSED: 1}, np.random.default_rng([1, 0]))
+    real = context.splits["train"]["windows"][0]
+    for window in windows:
+        built = window_of_record(window_record(window), real)
+        assert window_record(built) == window_record(window) and built.kind == window.kind
+        assert asdict(built.start_move) == asdict(window.start_move)
+    assert window_of_record(window_record(windows[0]), real) is real
+
+
+def test_windows_a_and_d_are_built_again_from_their_records(world):
+    """Window A's inserted flight and window D's moved leader, each from its record: the moved flight at the drawn
+    window's time."""
+    scenes, signals = _scene(world, "departures")
+    a, b, _ = commandable_windows(scenes, signals, {})
+    drawn = [inserted_window(a, np.random.default_rng(3), landing_shift_s=(-180.0, 180.0), apart_s=3_600.0),
+             leader_moved(b, "KXXX:a", -8.0)]                    # the fixture's b has no aircraft ahead to draw
+    for window, real in zip(drawn, (a, b)):
+        built = window_of_record(window_record(window), real)
+        assert window_record(built) == window_record(window)
+        (key, _), = window.moved
+        assert built.scene.flight(key).start_s == window.scene.flight(key).start_s
+
+
+def test_a_window_record_is_refused_on_another_flight_s_window_or_with_a_kind_it_has_not(world):
+    scenes, signals = _scene(world, "arrivals")
+    a, b, _ = commandable_windows(scenes, signals, {})
+    with pytest.raises(ValueError, match="is not the real window"):
+        window_of_record(window_record(a), b)
+    with pytest.raises(ValueError, match="kind"):
+        window_of_record({**window_record(a), "kind": "Z"}, a)
 
 
 def test_d231_a_settings_record_without_compressed_windows_reads_none():
@@ -220,8 +496,16 @@ class _Piece:
 
 def _fake_samples(pieces_per_group: int = 1):
     """`samples` of one group as ``pieces_per_group`` pieces, each holding that group."""
-    return lambda groups, device, scale, reversal_weight, waste_weight, late_weight, shortfall_weight: (
-        SimpleNamespace(pieces=lambda windows: [_Piece(tuple(groups)) for _ in range(pieces_per_group)]))
+    return (lambda groups, device, scale, reversal_weight, waste_weight, shortfall_weight, shortfall_rows,
+            recorded_start=False, distil_share=None, easy=None:
+            SimpleNamespace(pieces=lambda windows: [_Piece(tuple(groups)) for _ in range(pieces_per_group)]))
+
+
+def _patch_samples(monkeypatch, fake) -> None:
+    """The pass's `samples` (packed pieces) and `samples_apart` (pieces by windows: one batch, a single temperature
+    here) replaced by ``fake``."""
+    monkeypatch.setattr(round_pass, "samples", fake)
+    monkeypatch.setattr(round_pass, "samples_apart", lambda *args, **kwargs: [fake(*args, **kwargs)])
 
 
 def _origin(group: int) -> tuple[int, int]:
@@ -236,8 +520,8 @@ def test_the_pass_shuffles_each_file_s_groups_by_the_round_s_numbers(tmp_path, m
     directory.mkdir()
     torch.save(list(range(8)), directory / "groups_0.pt")
     torch.save(list(range(10, 15)), directory / "groups_1.pt")
-    monkeypatch.setattr(round_pass, "samples", _fake_samples())                     # samples alone: one piece
-    monkeypatch.setattr(round_pass, "group_scale", lambda group: 1.0)              # the fixture's groups are numbers
+    _patch_samples(monkeypatch, _fake_samples())                     # samples alone: one piece
+    monkeypatch.setattr(round_pass, "group_scale", lambda group, weight: 1.0)       # the fixture's groups are numbers
     monkeypatch.setattr(round_pass, "collate", lambda sentences, device: None)
     settings = _settings(update_groups=3)
 
@@ -255,6 +539,158 @@ def test_the_pass_shuffles_each_file_s_groups_by_the_round_s_numbers(tmp_path, m
     assert any(max(c) - min(c) >= settings.update_groups for c in chunks)
 
 
+def test_a_group_s_pieces_at_two_temperatures_are_keyed_on_across_both_parts(tmp_path, monkeypatch):
+    """A group whose runs were drawn at two temperatures gives one batch each (`samples_apart`, the lowest first): its
+    pieces are keyed by its place and their number across both parts, (origin, 0) then (origin, 1), so that the pass
+    start keeps each piece's own scores and importance weights (`PassStart.scores`)."""
+    directory = tmp_path / "round"
+    directory.mkdir()
+    torch.save(list(range(3)), directory / "groups_0.pt")
+    monkeypatch.setattr(round_pass, "samples_apart", lambda groups, *args, **kwargs: [
+        SimpleNamespace(pieces=lambda windows, heat=heat: [_Piece((*groups, heat))]) for heat in (1.0, 2.0)])
+    monkeypatch.setattr(round_pass, "group_scale", lambda group, weight: 1.0)
+    drawn = list(update_pairs(directory, None, _settings(update_groups=3), np.random.default_rng(0), CPU))
+    pieces = [piece for update, _ in drawn for piece in update]
+    assert len(pieces) == 6
+    for piece in pieces:
+        group, heat = piece.groups
+        assert piece.key == (*_origin(group), {1.0: 0, 2.0: 1}[heat])
+    assert [piece.groups[1] for piece in pieces] == [1.0, 2.0] * 3
+
+
+def test_the_shuffled_update_order_draws_the_files_order_by_the_pass_s_numbers(tmp_path, monkeypatch):
+    """``update_order`` `SHUFFLED`: the groups files in an order drawn by the pass's numbers (the same numbers, the same
+    order; some numbers another order than the drawn one), each file's groups still together and each piece keyed by
+    its file's number; `DRAWN`: the files in the order spoken."""
+    directory = tmp_path / "round"
+    directory.mkdir()
+    for f in range(6):
+        torch.save([10 * f + g for g in range(3)], directory / f"groups_{f}.pt")
+    _patch_samples(monkeypatch, _fake_samples())
+    monkeypatch.setattr(round_pass, "group_scale", lambda group, weight: 1.0)
+    monkeypatch.setattr(round_pass, "collate", lambda sentences, device: None)
+
+    def files(order, seed):
+        drawn = list(update_pairs(directory, [0], _settings(update_groups=3, update_order=order),
+                                  np.random.default_rng(seed), CPU))
+        assert all(piece.key == (piece.groups[0] // 10, piece.groups[0] % 10, 0) for pieces, _ in drawn
+                   for piece in pieces)
+        updates = [sorted({g // 10 for piece in pieces for g in piece.groups}) for pieces, _ in drawn]
+        assert all(len(u) == 1 for u in updates)                     # a file's groups are one update here
+        return [u[0] for u in updates]
+
+    assert all(files(DRAWN, seed) == list(range(6)) for seed in range(4))
+    shuffled = [files(SHUFFLED, seed) for seed in range(4)]
+    assert all(sorted(s) == list(range(6)) for s in shuffled) and files(SHUFFLED, 2) == shuffled[2]
+    assert any(s != list(range(6)) for s in shuffled)
+    with pytest.raises(ValueError, match="update_order"):
+        _settings(update_order="by kind")
+
+
+def test_the_recorded_start_reaches_both_ways_of_cutting_and_each_update_s_first_piece_checks_its_file(tmp_path,
+                                                                                                      monkeypatch):
+    """``start_recorded`` (`START_RECORDED`, the user 2026-11-28): the samples of pieces by windows (stage C's) and of
+    packed pieces are built with ``recorded_start``, and each update's first piece carries its first group's file
+    (`Samples.check`), so that the pass start checks every file (one kind of window each); without it nothing is
+    marked."""
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class Piece:
+        key: tuple | None = None
+        check: int | None = None
+
+    directory = tmp_path / "round"
+    directory.mkdir()
+    for f in (0, 3):
+        torch.save([SimpleNamespace(window=w, g=w) for w in range(2)], directory / f"groups_{f}.pt")
+    asked = []
+
+    def fake(groups, device, scales, *weights, merge_windows=False, recorded_start=False, distil_share=None,
+             easy=None):
+        asked.append(recorded_start)
+        return SimpleNamespace(pieces=lambda windows: [Piece(), Piece()], packed=lambda memory, budget: [Piece()])
+
+    _patch_samples(monkeypatch, fake)
+    monkeypatch.setattr(round_pass, "group_scale", lambda group, weight: 1.0)
+    for packing in (None, (None, 1)):
+        for recorded in (False, True):
+            asked.clear()
+            drawn = list(update_pairs(directory, None, _settings(update_groups=2), np.random.default_rng(0), CPU,
+                                      packing=packing, start_recorded=recorded))
+            assert set(asked) == {recorded}
+            checks = [[p.check for p in pieces] for pieces, _ in drawn]
+            assert checks == ([[f] + [None] * (len(c) - 1) for f, c in zip((0, 3), checks)] if recorded
+                              else [[None] * len(c) for c in checks])
+
+
+def test_the_success_term_s_share_reaches_both_ways_of_cutting(tmp_path, monkeypatch):
+    """``distil_share`` (the success term, the user 2026-12-17): the samples of pieces by windows (stage C's) and of
+    packed pieces are built with it; None without it."""
+    directory = tmp_path / "round"
+    directory.mkdir()
+    torch.save([SimpleNamespace(window=w, g=w) for w in range(2)], directory / "groups_0.pt")
+    asked = []
+
+    def fake(groups, device, scales, *weights, merge_windows=False, recorded_start=False, distil_share=None,
+             easy=None):
+        asked.append(distil_share)
+        return SimpleNamespace(pieces=lambda windows: [_Piece(tuple(groups))],
+                               packed=lambda memory, budget: [_Piece(tuple(groups))])
+
+    _patch_samples(monkeypatch, fake)
+    monkeypatch.setattr(round_pass, "group_scale", lambda group, weight: 1.0)
+    for packing in (None, (None, 1)):
+        for share in (None, 0.25):
+            asked.clear()
+            list(update_pairs(directory, None, _settings(update_groups=2), np.random.default_rng(0), CPU,
+                              packing=packing, distil_share=share))
+            assert asked and set(asked) == {share}
+
+
+def test_whole_windows_keep_each_window_s_groups_in_one_update_and_merge_its_samples(tmp_path, monkeypatch):
+    """``whole_windows`` (stage D's `PER_WINDOW`, the user 2026-11-28): a file's groups shuffled window by window by the
+    pass's numbers, each update whole windows until it holds `update_groups` groups or more, its samples built with
+    ``merge_windows``; with ``carry_groups`` a file's short rest opens the next file's first update; refused by name
+    without the packing, and with the data term."""
+    directory = tmp_path / "round"
+    directory.mkdir()
+    window_of = lambda g: g // 10                                                    # noqa: E731
+    torch.save([SimpleNamespace(window=w, g=10 * w + m) for w in range(4) for m in range(w % 3 + 1)],
+               directory / "groups_0.pt")
+    torch.save([SimpleNamespace(window=w, g=10 * w + m) for w in range(4, 6) for m in range(2)],
+               directory / "groups_1.pt")
+    merged = []
+
+    def fake(groups, device, scales, *weights, merge_windows=False, recorded_start=False, distil_share=None,
+             easy=None):
+        merged.append(merge_windows)
+        return SimpleNamespace(packed=lambda memory, budget: [tuple(g.g for g in groups)])
+
+    _patch_samples(monkeypatch, fake)
+    monkeypatch.setattr(round_pass, "group_scale", lambda group, weight: 1.0)
+
+    def updates(seed, carry=False):
+        drawn = list(update_pairs(directory, None, _settings(update_groups=3), np.random.default_rng(seed), CPU,
+                                  packing=(None, 1), whole_windows=True, carry_groups=carry))
+        return [list(pieces[0]) for pieces, _ in drawn]
+
+    for seed in range(3):
+        for carry in (False, True):
+            chunks = updates(seed, carry)
+            assert sorted(g for c in chunks for g in c) == sorted([0, 10, 11, 20, 21, 22, 30, 40, 41, 50, 51])
+            for c in chunks:                                           # whole windows, every one in one update
+                assert all(sum(window_of(g) == w for g in c) in (0, (w % 3 + 1) if w < 4 else 2) for w in range(6))
+            assert all(len(c) >= 3 for c in chunks[:-1]) or not carry
+    assert all(merged)
+    assert updates(0) == updates(0) and any(updates(s) != updates(0) for s in (1, 2, 3))
+    with pytest.raises(ValueError, match="with packing only"):
+        list(update_pairs(directory, None, _settings(), np.random.default_rng(0), CPU, whole_windows=True))
+    with pytest.raises(ValueError, match="without the data term"):
+        list(update_pairs(directory, [0], _settings(), np.random.default_rng(0), CPU, packing=(None, 1),
+                          whole_windows=True))
+
+
 def test_d274_a_files_groups_past_its_last_full_update_go_first_into_the_next_files(tmp_path, monkeypatch):
     """Multi-aircraft control D274: with ``carry_groups`` every update but the round's last holds `update_groups`
     groups; a file's rest opens the next file's first update, before that file's own shuffled groups; without it, each
@@ -267,8 +703,8 @@ def test_d274_a_files_groups_past_its_last_full_update_go_first_into_the_next_fi
     monkeypatch.setattr(round_pass, "collate", lambda sentences, device: None)
 
     def updates(carry, pieces_per_group=1):
-        monkeypatch.setattr(round_pass, "samples", _fake_samples(pieces_per_group))
-        monkeypatch.setattr(round_pass, "group_scale", lambda group: 1.0)          # the fixture's groups are numbers
+        _patch_samples(monkeypatch, _fake_samples(pieces_per_group))
+        monkeypatch.setattr(round_pass, "group_scale", lambda group, weight: 1.0)   # the fixture's groups are numbers
         drawn = list(update_pairs(directory, [0], _settings(update_groups=3), np.random.default_rng(5), CPU,
                                   carry_groups=carry))
         # code review §8.1: a carried group keeps its own file's place; a group's pieces are told apart by their number
@@ -294,7 +730,8 @@ class _OneCall:
     def __init__(self, directory, executor):
         self.directory, self.executor = directory, executor
 
-    def moved(self, sentences, moves, *, most_go_arounds, device):
+    def moved(self, sentences, moves, *, most_go_arounds, device, variation):
+        assert variation is None                        # the one-call form flies the spec's values
         return start_moved(self.directory, "train", DELTA, sentences, self.executor, moves,
                            most_go_arounds=most_go_arounds, device=device)
 
@@ -355,9 +792,10 @@ def test_the_pass_memory_measures_one_group_alone_and_takes_the_largest_peak(mon
 
     asked = []
 
-    def measure(model, context, directory, settings, counts, *, windows_per_piece, piece_gib, data_term):
+    def measure(model, context, directory, settings, counts, *, windows_per_piece, piece_gib, data_term, tied, easy):
         asked.append(list(counts))
         assert windows_per_piece == 1 and piece_gib is None and data_term       # stage C: with the data term
+        assert tied == (0.0, 0.5, 0.25, False)
         return {"groups_written": 9, "updates": {"1": {"gpu_peak_reserved_gib": 1.0},
                                                  "1_densest": {"gpu_peak_reserved_gib": 3.0},
                                                  "4": {"gpu_peak_reserved_gib": 2.0}}, "piece_memory": None}
@@ -368,9 +806,21 @@ def test_the_pass_memory_measures_one_group_alone_and_takes_the_largest_peak(mon
     monkeypatch.setattr(torch.cuda, "memory_reserved", lambda device: 1 << 30)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
     out = round_loop.pass_memory_of(SimpleNamespace(device=torch.device("cuda")), SimpleNamespace(update_groups=4),
-                                    Path("groups"))
+                                    Path("groups"), tied=(0.0, 0.5, 0.25, False))
     assert asked == [[1, 4]]
     assert out == {"peak": (5 << 30) - (1 << 30) + (3 << 30), "now": 5 << 30, "groups": 9, "piece_memory": None}
+
+
+def test_stage_cs_pass_memory_measures_with_the_campaigns_tied_weights(monkeypatch):
+    """The memory check before the rounds measures the groups as the pass forms them: a group whose rewards are all the
+    same gives its samples by the campaign's waste and shortfall weights (stage C has no reversal weight). With 4 draws
+    such a group was the longest written, gave no sample with the weights left out, and refused the campaign."""
+    monkeypatch.setattr(round_loop, "pass_memory_of", lambda *args, **kwargs: kwargs)
+    settings = SimpleNamespace(waste_weight=0.5, shortfall_weight=0.065, shortfall_credit=round_settings.TIED,
+                               easy=None)
+    assert round_loop.STAGE_C.pass_memory(None, settings, None, round_loop.STAGE_C) == {
+        "tied": (0.0, 0.5, 0.065, False), "easy": None}
+
 
 
 def test_each_batch_is_spoken_on_the_device_its_place_gives_the_same_every_time():
@@ -445,7 +895,8 @@ def short_round(monkeypatch, s):
 
 def test_a_campaign_round_end_to_end(setup, tmp_path, monkeypatch):
     """One round through every step but the draw (`short_round`): the two passes, the pass, the selection readout (the
-    real window of the select days), the record and the checkpoint with its identity."""
+    real window of the select days), the record and the checkpoint with its identity; the round's rollouts kept (the
+    user 2026-11-23), every run's end of the one window, run 0's its record's outcome."""
     s = setup
     short_round(monkeypatch, s)
     settings = _settings(rounds=1, continuations=2)
@@ -461,12 +912,20 @@ def test_a_campaign_round_end_to_end(setup, tmp_path, monkeypatch):
     assert [w["kind"] for w in record["windows"]] == [INSERTED] and record["speaking"]["spoken_again"] == 1
     assert record["speaking"]["groups"] == 1 and record["speaking"]["outcomes"] == {"lost_separation": 1}
     assert record["groups_bytes"] > 0 and not list((out / "round_0").glob("groups_*.pt"))     # deleted after the round
+    rollouts = torch.load(out / "round_0" / "rollouts_0.pt", weights_only=False)
+    assert [(r["place"], r["run"], r["member"]) for r in rollouts] == [(0, 0, 0), (0, 1, 0)]
+    assert rollouts[0]["outcome"] == "lost_separation" and rollouts[0]["loss"]["kind"]
+    assert all(r["states"].ndim == 2 and len(r["words"]) == len(r["word_probability"]) for r in rollouts)
+    assert all(r["shortfall"] is None and r["waste_s"] is None and isinstance(r["reversals"], int)  # no margin; lost
+               for r in rollouts)
     assert record["speaking"]["windows"] == 1 and sum(record["speaking"]["outcomes"].values()) == 1
     readout = record["selection_readout"][s["geometry"].code]
     assert readout["windows"] == 1 and sum(readout["outcomes"].values()) == 1
     turns = record["turns_readout"]                       # D214: the same ends' turns, beside the readout
     assert set(turns) == {s["geometry"].code, "all"} and turns["all"]["aircraft"] == 1
     assert turns["all"] == turns[s["geometry"].code] and turns["all"]["spoken_s"] > 0
+    assert record["shortfall_readout"] == {}              # no margin: no shortfall counted
+    assert set(record["speaking"]["tied_terms"]) == set(tied_record([], tuple(TERM_VALUES)))  # summed key by key
     identity = torch.load(out / "round_0" / "checkpoint.pt", weights_only=False)["identity"]
     assert identity["schema"] == round_settings.POST_CHECKPOINT_SCHEMA and identity["base"] == {"base": "the fixture's"}
     assert identity["rounds"] == 1                                      # the count, not each round's windows
@@ -477,16 +936,20 @@ def test_a_campaign_round_end_to_end(setup, tmp_path, monkeypatch):
     assert round_loop.held_identity(state["identity"]) == identity
     assert round_loop.held_identity({"start": state["identity"], "rounds": 3}) == {"start": identity, "rounds": 3}
     assert not round_loop.round_model(_context(s), settings, out, 0).training        # a stored round opens
-    # the user, 2026-11-14: a round under the masks before the OCS floor opens under today's; another set does not
-    assert identity["procedure_masks"] == PROCEDURE_MASKS
-    for recorded, opens in (("procedure-masks-v5", True), ("procedure-masks-v4", False), ("another", False)):
-        state["identity"] = {**identity, "procedure_masks": recorded}
-        torch.save(state, out / "round_0" / "checkpoint.pt")
-        if opens:
-            assert not round_loop.round_model(_context(s), settings, out, 0).training
-        else:
-            with pytest.raises(ValueError, match="another base, masks"):
-                round_loop.round_model(_context(s), settings, out, 0)
+    # a round opens under its campaign's mask contract only (`contracts.held_by_checkpoint`); a round before the
+    # contracts (procedure-masks-v5/v6) speaks the angle column and is refused by name
+    from ts_transformer.tests.support import V9_NO_SEPARATION
+
+    assert identity["mask_contract"] == settings.mask_contract == DEFAULT_CONTRACT.name
+    old = {key: value for key, value in identity.items() if key != "mask_contract"}
+    state["identity"] = {**identity, "mask_contract": V9_NO_SEPARATION.name}
+    torch.save(state, out / "round_0" / "checkpoint.pt")
+    with pytest.raises(ValueError, match="another base, masks"):
+        round_loop.round_model(_context(s), settings, out, 0)
+    state["identity"] = {**old, "procedure_masks": "procedure-masks-v6"}
+    torch.save(state, out / "round_0" / "checkpoint.pt")
+    with pytest.raises(ValueError, match="angle column"):
+        round_loop.round_model(_context(s), settings, out, 0)
 
 
 def test_the_listed_formats_name_today_s_checkpoint_formats():
@@ -511,7 +974,8 @@ def test_a_round_stopped_after_some_batches_resumes_by_its_batches(setup, tmp_pa
     whole.mkdir()
     stopped.mkdir()
     record = speak_round(model, context, windows, settings, 0, whole)
-    assert sorted(p.name for p in whole.iterdir()) == ["groups_0.pt", "groups_1.pt", "record_0.json", "record_1.json"]
+    assert sorted(p.name for p in whole.iterdir()) == ["groups_0.pt", "groups_1.pt", "record_0.json", "record_1.json",
+                                                       "rollouts_0.pt", "rollouts_1.pt"]
     direct = tmp_path / "groups_0.pt"                          # the bytes of a file written in place
     torch.save(torch.load(whole / "groups_0.pt", weights_only=False), direct)
     assert direct.read_bytes() == (whole / "groups_0.pt").read_bytes()
@@ -537,7 +1001,7 @@ def test_a_round_stopped_after_some_batches_resumes_by_its_batches(setup, tmp_pa
     spoken.clear()
     assert speak_round(model, context, windows, settings, 0, stopped) == record
     assert spoken == [1] and not list(stopped.glob("*.tmp"))
-    for name in ("groups_0.pt", "groups_1.pt"):
+    for name in ("groups_0.pt", "groups_1.pt", "rollouts_0.pt", "rollouts_1.pt"):    # a resumed round's rollouts too
         assert (stopped / name).read_bytes() == (whole / name).read_bytes()
     spoken.clear()
     assert speak_round(model, context, windows, settings, 0, stopped) == record and spoken == []   # all read back
@@ -575,13 +1039,15 @@ def test_a_resumed_campaign_is_the_campaign_run_through(setup, tmp_path, monkeyp
     for bit; other settings are refused, and a directory that holds no campaign."""
     s = setup
     context = _context(s)
-    settings = _settings(rounds=2, per_kind={**dict.fromkeys(KINDS, 0), REAL: 1}, update_groups=1)
+    # the same groups every round, spoken by the start model: their recorded probabilities are not a later round's
+    settings = _settings(rounds=2, per_kind={**dict.fromkeys(KINDS, 0), REAL: 1}, update_groups=1, start_scores="read")
     model, _ = start_model(context, settings)
     (group,) = _round(s, model, [_ahead(s["windows"][0])]).groups
     rewarded = replace(group, continuations=(replace(group.continuations[0], reward=1.0), group.continuations[1]))
 
     def speak(model, context, windows, settings, round_, directory, speakers, *, stage, launch):
         torch.save([rewarded, rewarded], directory / "groups_0.pt")
+        (directory / "rollouts_0.pt").write_bytes(b"rollouts")
         return {"windows": len(windows)}
 
     monkeypatch.setattr(round_loop, "speak_round", speak)
@@ -592,6 +1058,8 @@ def test_a_resumed_campaign_is_the_campaign_run_through(setup, tmp_path, monkeyp
     run_campaign(through, settings, context)
     record = json.loads((through / "round_1" / "round.json").read_text())
     assert record["pass"]["updates"] == 2 and done_rounds(through) == 2
+    # the newest round's rollouts kept, the round before's cleared when the next one started (the user 2026-11-23)
+    assert not (through / "round_0" / "rollouts_0.pt").exists() and (through / "round_1" / "rollouts_0.pt").exists()
     state = torch.load(through / "round_1" / "checkpoint.pt", weights_only=False)
     broken = tmp_path / "broken"
     open_campaign(broken, inputs, {"head": "x", "dirty": False}, {})
@@ -643,7 +1111,8 @@ def test_a_campaign_raised_to_more_rounds_is_the_campaign_of_that_count_from_its
     raises its count and adds the resume's entry."""
     s = setup
     context = _context(s)
-    three = _settings(rounds=3, per_kind={**dict.fromkeys(KINDS, 0), REAL: 1}, update_groups=1)
+    three = _settings(rounds=3, per_kind={**dict.fromkeys(KINDS, 0), REAL: 1}, update_groups=1,
+                      start_scores="read")   # groups spoken by the start model (as above)
     two = replace(three, rounds=2)
     model, _ = start_model(context, three)
     (group,) = _round(s, model, [_ahead(s["windows"][0])]).groups
@@ -691,7 +1160,8 @@ def test_a_campaign_starts_from_a_round_of_another_campaign_with_a_new_optimizer
 
     s = setup
     context = _context(s)
-    settings = _settings(rounds=1, per_kind={**dict.fromkeys(KINDS, 0), REAL: 1}, update_groups=1)
+    settings = _settings(rounds=1, per_kind={**dict.fromkeys(KINDS, 0), REAL: 1}, update_groups=1,
+                         start_scores="read")   # groups spoken by the start model (as above)
     model, _ = start_model(context, settings)
     (group,) = _round(s, model, [_ahead(s["windows"][0])]).groups
     rewarded = replace(group, continuations=(replace(group.continuations[0], reward=1.0), group.continuations[1]))
@@ -776,18 +1246,13 @@ def test_a_resume_may_lower_the_rounds_to_the_rounds_done_and_raise_them_again(t
 
 def test_a_resume_may_change_the_rule_of_the_cpus_batches_and_records_it(tmp_path):
     """D191 (the user, 2026-10-10: the next round spoken on both devices): a resume may change the rule as the rounds,
-    the record's from then on and each entry holding it before and after; a record without the rule (before D191) is
-    left without it while the rule holds; any other setting changed with it is still refused."""
+    the record's from then on and each entry holding it before and after; any other setting changed with it is still
+    refused."""
     git = {"head": "x", "dirty": False}
     out = tmp_path / "campaign"
     open_campaign(out, _inputs(_settings(), tmp_path), git, {})
-    record = json.loads((out / "campaign.json").read_text())
-    for added in ("cpu_batches", "cpu_period", "gpu_squares"):              # a record from before D191
-        del record["inputs"]["settings"][added]
-    (out / "campaign.json").write_text(json.dumps(record))
     held = open_campaign(out, _inputs(_settings(), tmp_path), git, {})
-    assert "cpu_batches" not in held["inputs"]["settings"] and held["resumed"][-1]["rule"] == {"before": [0, 1, 0],
-                                                                                              "after": [0, 1, 0]}
+    assert held["resumed"][-1]["rule"] == {"before": [0, 1, 0], "after": [0, 1, 0]}
     mixed = open_campaign(out, _inputs(_settings(cpu_batches=6, cpu_period=13, gpu_squares=150), tmp_path), git, {})
     assert [mixed["inputs"]["settings"][name] for name in round_loop.RULE] == [6, 13, 150]
     assert mixed["resumed"][-1]["rule"] == {"before": [0, 1, 0], "after": [6, 13, 150]}
@@ -836,41 +1301,47 @@ def test_a_resume_may_change_the_learning_rates_and_the_next_round_steps_at_them
         assert torch.equal(held[0]["exp_avg"], optimizer.state_dict()["state"][0]["exp_avg"])    # Adam's moments kept
 
 
-def test_a_setting_added_after_a_record_reads_as_its_default_and_a_resume_compares_it(tmp_path):
-    """D168 under the user's standing permission (2026-10-07): a campaign recorded before `Settings.clip_norm` (its
-    record without the field, left as it was) opens with the default, None, and resumes with it; another value is
-    refused by name, as a campaign recorded with a clip refuses a resume without it. Only the settings named added
-    carry a default."""
+def test_a_record_without_a_field_is_refused_by_name_until_the_field_is_added_explicitly(tmp_path):
+    """The user 2026-11-28: a reader takes every field from the record — a campaign recorded before a field existed
+    (its record without it) is refused by name by `settings_of` and by a resume, until `add_record_fields` writes the
+    field: its value before it existed (`BEFORE_ADDED`) or one given, a log entry beside the record; a field already
+    held or not a setting is refused. A clip is compared on a resume as every setting."""
+    from ts_transformer.experiments import add_record_fields
+
     git = {"head": "x", "dirty": False}
     out = tmp_path / "campaign"
     open_campaign(out, _inputs(_settings(), tmp_path), git, {})
-    record = json.loads((out / "campaign.json").read_text())
-    del record["inputs"]["settings"]["clip_norm"]                           # a record from before D168
-    (out / "campaign.json").write_text(json.dumps(record))
-    assert round_loop.settings_of(record) == _settings()
+    path = out / "campaign.json"
+    record = json.loads(path.read_text())
+    for added in ("clip_norm", "epochs", "decay_scope"):                    # a record from before D168, D169, 11-28
+        del record["inputs"]["settings"][added]
+    path.write_text(json.dumps(record))
+    with pytest.raises(MissingFields, match="written before clip_norm, decay_scope, epochs existed"):
+        round_loop.settings_of(record)
+    with pytest.raises(MissingFields, match="written before clip_norm, decay_scope, epochs existed"):
+        open_campaign(out, _inputs(_settings(), tmp_path), git, {})
+    for wrong, why in ((["clip_norm", "seed"], "already in the record"), (["speed"], "not a field")):
+        with pytest.raises(SystemExit, match=why):
+            add_record_fields.add_fields(path, wrong)
+    assert json.loads(path.read_text()) == record and not (out / add_record_fields.LOG_NAME).exists()
+    assert add_record_fields.add_fields(path, ["clip_norm", "epochs=1", "decay_scope"]) == {
+        "clip_norm": None, "epochs": 1, "decay_scope": "all"}
+    assert round_loop.settings_of(json.loads(path.read_text())) == _settings(decay_scope="all")
+    (entry,) = json.loads((out / add_record_fields.LOG_NAME).read_text())["entries"]
+    assert entry["record"] == "campaign.json" and entry["added"]["decay_scope"] == "all"
+    assert len(open_campaign(out, _inputs(_settings(decay_scope="all"), tmp_path), git, {})["resumed"]) == 1
     with pytest.raises(SystemExit, match="other inputs or settings"):
-        open_campaign(out, _inputs(_settings(clip_norm=1.0), tmp_path), git, {})
-    reopened = open_campaign(out, _inputs(_settings(), tmp_path), git, {})
-    assert "clip_norm" not in reopened["inputs"]["settings"] and len(reopened["resumed"]) == 1
+        open_campaign(out, _inputs(_settings(), tmp_path), git, {})
     clipped = tmp_path / "clipped"
     open_campaign(clipped, _inputs(_settings(clip_norm=1.0), tmp_path), git, {})
     with pytest.raises(SystemExit, match="other inputs or settings"):
         open_campaign(clipped, _inputs(_settings(), tmp_path), git, {})
-    defaults = {f.name for f in dataclasses.fields(Settings) if f.default is not dataclasses.MISSING}
-    assert defaults == set(round_loop.SETTINGS_ADDED)
     for wrong in (0.0, -1.0):
         with pytest.raises(ValueError, match="clip_norm"):
             _settings(clip_norm=wrong)
-    record = json.loads((out / "campaign.json").read_text())
-    for added in ("epochs", "segment_only", "branch_every_s"):              # and from before D169, D170
-        del record["inputs"]["settings"][added]
-    (out / "campaign.json").write_text(json.dumps(record))
-    assert round_loop.settings_of(record) == _settings()
-    assert len(open_campaign(out, _inputs(_settings(), tmp_path), git, {})["resumed"]) == 2
-    with pytest.raises(SystemExit, match="other inputs or settings"):
-        open_campaign(out, _inputs(_settings(epochs=2), tmp_path), git, {})
     with pytest.raises(ValueError, match="epochs"):
         _settings(epochs=0)
+
 
 
 def test_stage_c_speaks_by_its_rules_of_the_campaigns_seed_and_round(monkeypatch):
@@ -969,8 +1440,8 @@ def test_a_formal_context_refuses_a_fold_or_a_smoke_prior(monkeypatch, tmp_path)
 
     def context(prior, formal):
         monkeypatch.setattr(round_settings, "open_prior", lambda *a, **k: prior)
-        return round_settings.open_context(tmp_path, tmp_path, tmp_path, tmp_path, CPU, tmp_path, formal=formal,
-                                       procedure_rules="final", speed_mask="crossing", data=False, splits=())
+        return round_settings.open_context(round_settings.CampaignPaths(*[tmp_path] * 5), CPU, formal=formal,
+                                       masks=DEFAULT_CONTRACT, recorded_losses=BY_RULES, data=False, splits=())
 
     with pytest.raises(SystemExit, match="is a fold"):
         context(opened("KSJC", None), True)
@@ -1068,6 +1539,41 @@ def test_a_round_opens_as_a_start_through_one_function(setup, tmp_path, monkeypa
     round_loop.round_start(context, smoke_start, seed=2024)              # a smoke campaign's context opens it
 
 
+def test_a_start_with_new_traffic_modules_takes_the_rounds_prior_alone(setup, tmp_path, monkeypatch):
+    """`Settings.start_traffic` `NEW` (post-edges-v2, 2026-11-23): the campaign starts from the round's prior with the
+    new zero-output traffic modules of its own seed, whatever the round's modules read (their features' version is not
+    compared); `KEPT`, the default, still refuses a round of another traffic input by name; `NEW` without a start is
+    refused."""
+    from ts_transformer.post.traffic_attention import TrafficAttention, traffic_modules
+
+    s = setup
+    short_round(monkeypatch, s)
+    settings = _settings(rounds=1, continuations=2)
+    out = tmp_path / "campaign"
+    open_campaign(out, {"settings": asdict(settings), "smoke": False}, {"head": "x", "dirty": False}, {})
+    context = _context(s)
+    run_campaign(out, settings, context)
+    path = out / "round_0" / "checkpoint.pt"
+    state = torch.load(path, weights_only=False)
+    old = {**state["identity"]["traffic"], "edges_schema": "post-edges-v1"}       # a round of the old features
+    state["identity"] = {**state["identity"], "traffic": old}
+    torch.save(state, path)
+    start = round_loop.start_of(out, 0, formal=False)
+    with pytest.raises(ValueError, match="traffic shape"):
+        round_loop.campaign_start(context, _settings(start=start, seed=2024))
+    new = _settings(start=start, seed=2024, start_traffic=round_settings.NEW)
+    model, _ = round_loop.campaign_start(context, new)
+    fresh, _ = round_loop.start_model(context, new)
+    prefixes = tuple(f"{n}." for n, m in model.named_modules() if isinstance(m, TrafficAttention))
+    for name, value in model.state_dict().items():
+        expected = fresh.state_dict()[name] if name.startswith(prefixes) else state["model"][name]
+        assert torch.equal(value, expected), name
+    assert all(not m.out.weight.any() for m in traffic_modules(model))
+    assert any(not torch.equal(state["model"][n], v) for n, v in model.state_dict().items() if n.startswith(prefixes))
+    with pytest.raises(ValueError, match="only with a start"):
+        _settings(start_traffic=round_settings.NEW)
+
+
 def test_a_batch_commands_each_flight_once_with_windows_of_several_aircraft():
     """Multi-aircraft control D146: windows that share any commanded flight (an anchor or a later aircraft) go to
     different batches; stage C's windows of one aircraft as before."""
@@ -1092,15 +1598,18 @@ def test_a_pass_gives_its_data_weight_to_each_update(monkeypatch):
     round_pass.train_pass(None, SimpleNamespace(base=None, data=None, device=None, pass_draws_on="cpu"), None, None, None,
                           np.random.default_rng(0), data_weight=0.25)
     taken["step"](1, 2, 3, 4, 5)
-    assert given == {"data_weight": 0.25, "dual_clip": None, "kl_weight": KL_WEIGHT}
+    assert given == {"data_weight": 0.25, "dual_clip": None, "kl_weight": KL_WEIGHT, "distil_weight": 0.0,
+                     "kl_easy_weight": None}
     round_pass.train_pass(None, SimpleNamespace(base=None, data=None, device=None, pass_draws_on="cpu"), None, None, None,  # D219 (2)
                           np.random.default_rng(0), dual_clip=1.5)
     taken["step"](1, 2, 3, 4, 5)
-    assert given == {"data_weight": DATA_WEIGHT, "dual_clip": 1.5, "kl_weight": KL_WEIGHT}
+    assert given == {"data_weight": DATA_WEIGHT, "dual_clip": 1.5, "kl_weight": KL_WEIGHT, "distil_weight": 0.0,
+                     "kl_easy_weight": None}
     round_pass.train_pass(None, SimpleNamespace(base=None, data=None, device=None, pass_draws_on="cpu"), None, None, None,  # D297
                           np.random.default_rng(0), kl_weight=0.01)
     taken["step"](1, 2, 3, 4, 5)
-    assert given == {"data_weight": DATA_WEIGHT, "dual_clip": None, "kl_weight": 0.01}
+    assert given == {"data_weight": DATA_WEIGHT, "dual_clip": None, "kl_weight": 0.01, "distil_weight": 0.0,
+                     "kl_easy_weight": None}
 
 
 def test_a_pass_draws_its_updates_where_the_context_says(monkeypatch):
@@ -1152,8 +1661,8 @@ def test_d221_a_rounds_record_sums_each_count_of_outcomes_by_name(tmp_path, monk
 
 def test_d221_each_group_of_an_update_is_divided_by_its_rewards_standard_deviation(tmp_path, monkeypatch):
     """D221 (`post.branches.SPREAD`): a group's advantages divided by the standard deviation of its rewards (GRPO's
-    normalised reward), each group by its own; the equal weight and the minority side's (D195) are archived and refused
-    by name."""
+    normalised reward), each group by its own; under `EQUAL` (back for the mixed forced go-around, the user 2026-11-25)
+    as they are; the minority side's (D195) is archived and refused by name."""
     from ts_transformer.post.branches import SPREAD, Group, samples
     from ts_transformer.tests.test_grpo_round import _three_sentences
 
@@ -1172,6 +1681,10 @@ def test_d221_each_group_of_an_update_is_divided_by_its_rewards_standard_deviati
         (piece,) = pieces
         expected = samples([groups[g]], CPU).advantage / groups[g].spread
         assert torch.allclose(piece.advantage, expected) and not torch.equal(piece.advantage, expected * groups[g].spread)
+    equal = list(update_pairs(directory, [0], _settings(update_groups=1, group_weight=EQUAL), np.random.default_rng(0),
+                              CPU))
+    for (pieces, _), g in zip(equal, order):                          # EQUAL: the advantages as they are
+        assert torch.allclose(pieces[0].advantage, samples([groups[g]], CPU).advantage)
     tied = Group(2, first_step, replace(sentence(0, 1.0), reversals=0), (replace(sentence(1, 1.0), reversals=3),
                                                                          replace(sentence(2, 1.0), reversals=3)))
     torch.save([tied], directory / "groups_0.pt")                 # D260: weight 1, not over its spread of 0
@@ -1184,15 +1697,9 @@ def test_d221_each_group_of_an_update_is_divided_by_its_rewards_standard_deviati
     both = samples([wasted], CPU, reversal_weight=0.5, waste_weight=0.01).advantage
     assert torch.allclose(piece.advantage, both)
     assert not torch.allclose(both, samples([wasted], CPU, reversal_weight=0.5).advantage)
-    failed = Group(2, first_step, replace(sentence(0, 0.0), lost_s=40.0),
-                   tuple(replace(sentence(k, 0.0), lost_s=t) for k, t in ((1, 60.0), (2, 80.0))))
-    torch.save([failed], directory / "groups_0.pt")               # D280: the later loss reaches the pass, weight 1
-    ((piece,), _), = update_pairs(directory, [0], _settings(), rng, CPU, late_weight=0.01)
-    assert torch.allclose(piece.advantage, samples([failed], CPU, late_weight=0.01).advantage)
     assert _settings().group_weight == SPREAD
-    for archived in (EQUAL, "minority-side"):
-        with pytest.raises(ValueError, match="group_weight"):
-            _settings(group_weight=archived)
+    with pytest.raises(ValueError, match="group_weight"):
+        _settings(group_weight="minority-side")
 
 
 def test_a_readout_by_the_rule_is_refused_by_name_without_speaking_workers():
@@ -1296,3 +1803,26 @@ def test_the_pass_draws_its_updates_ahead_in_a_thread_in_their_order():
         assert drawn == list(range(k + 2))
     endless.close()                                                # stops and joins the thread
     assert not [t for t in threading.enumerate() if t.name == "prefetched"]
+
+
+def test_the_forced_go_around_options_go_together():
+    """``--forced-go-around-seed`` and ``--forced-go-around-share`` (`arguments.forced_of`): both or neither."""
+    import argparse
+
+    from ts_transformer.campaign import arguments
+    from vocabulary.masks.forced import ForcedGoAround
+
+    def args(seed, share, runs=None, weight=None):
+        return argparse.Namespace(forced_go_around_seed=seed, forced_go_around_share=share,
+                                  forced_go_around_runs=runs, forced_go_around_weight=weight)
+
+    assert arguments.forced_of(args(None, None)) is None
+    assert arguments.forced_of(args(4, 0.2)) == ForcedGoAround(4, 0.2)
+    assert arguments.forced_of(args(4, 0.2, 4, 0.5)) == ForcedGoAround(4, 0.2, 4, 0.5)
+    for half in (args(4, None), args(None, 0.2)):
+        with pytest.raises(ValueError, match="go together"):
+            arguments.forced_of(half)
+    with pytest.raises(ValueError, match="need --forced-go-around-seed"):
+        arguments.forced_of(args(None, None, 4, 0.5))
+    with pytest.raises(ValueError, match="go together"):
+        arguments.forced_of(args(4, 0.2, 4, None))

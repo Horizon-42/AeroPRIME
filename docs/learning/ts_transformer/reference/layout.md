@@ -118,7 +118,7 @@ another test file. The two-tier files that still do (`test_closed_loop`, `test_a
 ### L22 · `ts_transformer` is a package; every import is qualified
 
 **`ts_transformer` is a PACKAGE (2026-09-09, review §4.1), and every import is qualified:**
-`from ts_transformer.config import TSConfig`, `import ts_transformer.data.channels as ch`,
+`from ts_transformer.config import TSConfig`, `import flight_series.channels as ch`,
 `from dynamics.envelope import …`. What goes on `sys.path` is `4dTrajectory/`
 (the package's parent — `__main__.py`, `tests/conftest.py` and every runner do it; `pip
 install -e 4dTrajectory` makes it unnecessary, like `geokit`), NEVER `ts_transformer/`
@@ -217,7 +217,7 @@ figures. Torch-free; inside the package it imports only `data.channels`, `data.c
 (`tests/test_architecture.py::test_the_instructions_package_sits_below_the_models`), and only the runners, the
 executor (`autopilot/`, L31) and the prior (`prior/`, L32) consume it
 (`test_only_the_runners_the_executor_and_the_prior_reach_the_instructions_package`). The
-closed-loop reading flies the executor, so it lives in `data_pipe/labeller/closed_loop.py`; its file format stays here, torch-free,
+closed-loop reading flies the executor, so it lives in `learning/ts_transformer/autopilot/closed_loop.py`; its file format stays here, torch-free,
 for a reader that must not import the executor (the prior, stage B). The frontend's Training files (`display`,
 `training_files`) are archived with instruction-v3; stage D rebuilds them.
 
@@ -305,7 +305,7 @@ split, torch-free, C39) → `scenes` (an airport's aircraft at one UTC anchor ti
 `frame` (the relative frame, C39) → `batches` (padded scenes and an agent mask) → `models` (the vendored PatchTST and iTransformer run on
 each agent alone; `maiformer` reads the scene) → `training` (fit, the epoch kept by the select loss, checkpoint) →
 `rollout` (a model rolled from a flight's start, the recorded traffic around it). It has no evaluation of its own: the
-rolled tracks are judged and recorded by `campaign/baseline_judge.py` (the executor's events, the evaluation package,
+rolled tracks are judged by `data_pipe/track_judge.py` and recorded by `campaign/baseline_records.py` (the executor's events, the evaluation package,
 stage A's record format, stage C's separation judge), which imports no module of `baselines/`; the runner joins them (C39, R85). Its imports
 are `baselines.`, `backbone.vendor.`, `labeller.signals` (the schema name) and `io_utils` only — no module of the
 one-tier line, whose channels carry the fitted velocity; only the `baseline_*` runners import it
@@ -331,8 +331,8 @@ development_cohorts}.py`, `geometry/terminal_state_loss.py`, `run_naming.py`, an
   supervision row after them — `training.train.usable_series` under the default `TSConfig`; the same flights on 28,597
   KRDU and KSJC train/select flights and on 28 cut series at the boundary (checked once).
 - `geometry/arc_length_geometry.py` keeps only the numpy resampler that `geometry/geometric_metrics.py` reads (the
-  paper's `docs/paper_materials/results/scripts/arc_metrics.py` reads that module); `data/synthetic.py` stays (tests of
-  live code read it).
+  paper's `docs/paper_materials/results/scripts/arc_metrics.py` reads that module); `data/synthetic.py` stayed (tests of
+  live code read it; moved to `tests/support_synthetic.py` 2026-11-20, architecture review §5).
 - `apps/publish_ts_experiment_trajectories.py` keeps the executor and generation modes; the split prefix of a label
   (`SPLIT_DISPLAY`, `category_display_label`) moved into it from `run_naming`, the same wording.
 - `outputs/__init__.py` is a package docstring: `outputs/` holds the shared dynamics, the envelope and the

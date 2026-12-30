@@ -55,10 +55,10 @@ import numpy as np
 import torch
 
 from ts_transformer.campaign.host_clock import host_info
-from vocabulary.words import COLUMNS
 from io_utils import utc_now, write_json_atomic
 from ts_transformer.post.reward import LANDED
-from ts_transformer.repo_layout import REPO_ROOT, git_state, repo_relative
+from ts_transformer.repo_layout import git_state, repo_relative
+from data_roots import repo_path
 
 #: The format of ``kv_cache.json``.
 KV_CACHE_SCHEMA = "ts-kv-cache-v1"
@@ -75,7 +75,7 @@ RUNS = {"cached": True, "uncached": False}
 @dataclass
 class Spoken:
     """One run of one loop: each row's key (its flight; in stage D its window's place and its member too), words
-    ``[M, 5]``, their probabilities and outcome, in the loop's row order; and each tick's seconds and the rows the
+    ``[M, 4]``, their probabilities and outcome, in the loop's row order; and each tick's seconds and the rows the
     speaker held after it."""
 
     keys: list[dict[str, int]]
@@ -105,9 +105,11 @@ def clock(device: torch.device) -> Callable[[], float]:
 def driven(loop: Any, speaking: Any, numbers: Sequence[np.random.Generator], limit: int | None,
            device: torch.device) -> tuple[list[float], list[int], float]:
     """Speak ``loop`` (a `SpeakingLoop`, or a `WindowLoop` whose ``speaking`` is its speaking loop) to its end, each
-    row said with its own numbers (five for each step said, as the readouts draw them), each tick timed on the clock of
-    the model's ``device``; stops (`Stopped`) after ``limit`` ticks when given. Each tick's seconds, the rows held
-    after it, the whole time."""
+    row said with its own numbers (`NUMBERS_PER_ROW` for each step said, as the readouts draw them), each tick timed on
+    the clock of the model's ``device``; stops (`Stopped`) after ``limit`` ticks when given. Each tick's seconds, the
+    rows held after it, the whole time."""
+    from ts_transformer.prior.speaker import NUMBERS_PER_ROW
+
     now = clock(device)
     tick_s, held = [], []
     begin = now()
@@ -119,7 +121,7 @@ def driven(loop: Any, speaking: Any, numbers: Sequence[np.random.Generator], lim
             loop.observe()
         else:
             said = speaking.said_now()
-            loop.step(np.stack([n.random(len(COLUMNS)) if s else np.zeros(len(COLUMNS))
+            loop.step(np.stack([n.random(NUMBERS_PER_ROW) if s else np.zeros(NUMBERS_PER_ROW)
                                 for n, s in zip(numbers, said)]))
         tick_s.append(now() - start)
         held.append(speaking.t)
@@ -164,6 +166,7 @@ def prior_loop(run: PriorRun, group: Sequence[int], seed: int, cache: bool, limi
     from traffic_windows.motion import NO_MOVE
     from ts_transformer.campaign.speaking_loop import SpeakingLoop, flight_numbers
     from ts_transformer.prior.speaker import MOST_GO_AROUNDS
+    from ts_transformer.prior.source import artefact_winds
 
     model = run.prior.checkpoint.model
     loop, order, observed = start_moved(run.instructions, SPLIT, run.prior.interval_s,
@@ -172,7 +175,8 @@ def prior_loop(run: PriorRun, group: Sequence[int], seed: int, cache: bool, limi
                                         device=run.device)
     speaking = SpeakingLoop(model, loop, order, run.sentences, observed, run.flights, run.prior.geometries, run.finals,
                             loop.words, interval_s=run.prior.interval_s, variant=model.config.variant,
-                            device=run.device, cache=cache)
+                            device=run.device, cache=cache,
+                            winds=artefact_winds(run.instructions, loop.words.spec, model.config.variant))
     tick_s, held, loop_s = driven(speaking, speaking, [flight_numbers(seed, 0, i) for i in order], limit, run.device)
     generated = speaking.generated()
     return Spoken([{"flight": int(g.index), "firstTick": speaking.start} for g in generated],
@@ -198,14 +202,12 @@ def open_round_run(campaign: Path, record: Mapping[str, Any], round_: str, forma
     from ts_transformer.campaign.multi_round import round_model, stage_d
     from ts_transformer.campaign.multi_settings import multi_settings_of
     from ts_transformer.campaign.round_loop import inputs_here
-    from ts_transformer.campaign.round_settings import open_context
+    from ts_transformer.campaign.round_settings import CampaignPaths, open_context
 
     settings = multi_settings_of(dict(record))
     inputs = inputs_here(record["inputs"])
-    context = open_context(Path(inputs["prior"]), Path(inputs["instructions"]), Path(inputs["executor"]),
-                           Path(inputs["windows"]) / "conformance" / "edges.npz", device,
-                           Path(inputs["procedure_root"]),
-                           procedure_rules=settings.procedure_rules, speed_mask=settings.speed_mask,
+    context = open_context(CampaignPaths.of(inputs), device, masks=settings.masks, variation=settings.executor_variation,
+                           recorded_traffic=settings.recorded_traffic, recorded_losses=settings.recorded_losses,
                            formal=formal, data=False,
                            splits=(SPLIT,))
     model = (stage_d().start(context, settings)[0] if round_ == "start"
@@ -244,7 +246,7 @@ def window_loop(run: RoundRun, group: Sequence[int], cache: bool, limit: int | N
 
 # ---- the readout
 def first_difference(cached: np.ndarray, uncached: np.ndarray) -> int | None:
-    """The first step where one row's words of the two runs (``[M, 5]`` each) differ: None where they are the same; the
+    """The first step where one row's words of the two runs (``[M, 4]`` each) differ: None where they are the same; the
     shorter's length where one is the start of the other."""
     common = min(len(cached), len(uncached))
     differ = np.flatnonzero((cached[:common] != uncached[:common]).any(axis=1))
@@ -372,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--campaign reads its artefact and executor spec from its campaign.json")
     if min(args.per_airport, args.batch, args.threads) < 1:
         parser.error("--per-airport, --batch and --threads are at least 1")
-    out = args.out if args.out.is_absolute() else REPO_ROOT / args.out
+    out = repo_path(args.out)
     if out.exists():
         parser.error(f"{out} exists; a readout is never overwritten")
     git = git_state()
@@ -380,11 +382,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("a readout that is not a smoke needs a clean tree")
     device = torch.device(args.device)
     torch.set_num_threads(args.threads)
-    from labeller.closed_loop import open_closed_loop
+    from ts_transformer.autopilot.closed_loop import open_closed_loop
 
     with torch.no_grad():
         if args.prior is not None:
-            prior_dir, instructions, executor = (p if p.is_absolute() else REPO_ROOT / p
+            prior_dir, instructions, executor = (repo_path(p)
                                                  for p in (args.prior, args.instructions, args.executor))
             open_closed_loop(instructions, executor)
             run = open_prior_run(prior_dir, instructions, executor, args.per_airport, args.seed, device)
@@ -396,7 +398,7 @@ def main(argv: list[str] | None = None) -> int:
             from ts_transformer.campaign.round_draw import batches
             from ts_transformer.campaign.round_loop import inputs_here
 
-            campaign = args.campaign if args.campaign.is_absolute() else REPO_ROOT / args.campaign
+            campaign = repo_path(args.campaign)
             record = json.loads((campaign / "campaign.json").read_text(encoding="utf-8"))
             inputs = inputs_here(record["inputs"])
             open_closed_loop(Path(inputs["instructions"]), Path(inputs["executor"]))

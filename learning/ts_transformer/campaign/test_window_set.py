@@ -13,10 +13,11 @@ from __future__ import annotations
 
 from typing import Sequence
 
+from traffic_windows.multi import SPANS_S
 from traffic_windows.scene import Window
 
-#: The spans T_w of stage D's campaigns (min).
-SPANS_MIN = (5.0, 10.0, 20.0)
+#: The spans T_w of stage D's windows (`traffic_windows.multi.SPANS_S`), min.
+SPANS_MIN = tuple(span_s / 60.0 for span_s in SPANS_S)
 #: The seed of the test windows (its own: no campaign's readout seed).
 SEED = 20261109
 #: The methods that read the set and why a flight that may be commanded is one a method cannot fly.

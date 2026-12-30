@@ -10,7 +10,10 @@ gets a new ID here and ONE new line in the index.**
 
 ## Population: who gets into a dataset
 
-### FS1 · `build_scenarios_from_arrivals` is strict; `dataset.build_scenario_dataset` is the batch layer
+### FS1 · `build_scenario` is strict (the batch layer `dataset.build_scenario_dataset` deleted 2026-11-20)
+
+- **2026-11-20**: the scenario-set CLI, `build_scenarios_from_arrivals`, `dataset.py` and its per-runway cap (FS2) were
+  deleted (architecture review §5: no consumer). The text below is their record.
 
 - **`build_scenarios_from_arrivals` is strict; `dataset.build_scenario_dataset` is the batch
   layer.** The strict builder raises on any flight it cannot build, which is right for a
@@ -187,7 +190,7 @@ gets a new ID here and ONE new line in the index.**
 
 ## Scene context
 
-### FS9 · `scene_context` — what a neighbour is, and what is not measured (2026-09-25)
+### FS9 · `scene_context` — what a neighbour is, and what is not measured (2026-09-25; the module and its test deleted 2026-11-20, architecture review §5: the text below is their record)
 
 - No live consumer (the scene encoder was not built: the L4 gate failed on the measurement the plane was
   built for). What it guarantees, pinned by `tests/test_scene_context.py`:
@@ -199,7 +202,7 @@ gets a new ID here and ONE new line in the index.**
     ego's over the caller's ground speed — proxies, not along-path times.
   - **Two samples at one time are refused by name** (the `max(dt, 1e-3)` floor turned a duplicate into
     a 1000× speed; 0 of the 436,643 stored tracks has one).
-  - The on-final membership constants are MIRRORS of ts `geometry/final_approach_geometry` (not
+  - The on-final membership constants are MIRRORS of `flight_series.final_approach_geometry` (not
     importable here), pinned to it by a test; `hour_utc` / `weekday` are UTC, not local time
     (pooled over airports they conflate time zones — stated, not converted).
   - The ego's position needs no altitude (`chart_axes`); the `ego_alt_hae_m` argument nothing read is

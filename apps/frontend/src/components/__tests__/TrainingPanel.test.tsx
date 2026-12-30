@@ -93,6 +93,16 @@ describe("TrainingPanel", () => {
       expect(page.textContent).toContain("made from the instruction language instruction_language and the executor executor");    // one line of provenance, by run name
     });
 
+    it("lists the newest set first and opens it: the index lists the sets in the order they were written", async () => {
+      const index = stageAIndex();
+      index.sets = [{ ...index.sets[0], id: "older", file: "older/sample.json" }, index.sets[0]];
+      serve({ [INDEX_PATH]: index, [SAMPLE_PATH]: stageASampleFile() });
+      render(<TrainingPanel hidden={false} />);
+      const select = (await screen.findByLabelText("Set")) as HTMLSelectElement;
+      expect([...select.options].map((option) => option.value)).toEqual(["fixture_set", "older"]);
+      await waitFor(() => expect(lastPublished()?.setId).toBe("fixture_set"));
+    });
+
     it("says in the flight list how many of the flight's closed-loop sentences landed, each one's outcome in its tooltip", async () => {
       render(<TrainingPanel hidden={false} />);
       const tag = (await screen.findAllByText(/landed/)).find((node) => node.classList.contains("training-flight-executor"))!;
@@ -151,8 +161,11 @@ describe("TrainingPanel", () => {
       await screen.findByText("test");
       expect(screen.getAllByRole("checkbox").map((box) => box.parentElement!.textContent)).toEqual([
         "Observed track", "Heading bands", "Altitude tubes", "Other candidate runways", "Aircraft labels", "Failure labels", "Runway labels"]);
+      for (const name of ["Aircraft labels", "Failure labels", "Runway labels"]) {
+        expect((screen.getByLabelText(name) as HTMLInputElement).checked).toBe(false);   // off until switched on
+      }
       fireEvent.click(screen.getByLabelText("Failure labels"));
-      expect((screen.getByLabelText("Failure labels") as HTMLInputElement).checked).toBe(false);
+      expect((screen.getByLabelText("Failure labels") as HTMLInputElement).checked).toBe(true);
       fireEvent.click(screen.getByLabelText("Failure labels"));
       fireEvent.click(screen.getByLabelText("Heading bands"));
       expect(setTrainingLayer).toHaveBeenCalledWith("headingBands", false);

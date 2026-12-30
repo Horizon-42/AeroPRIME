@@ -3,6 +3,9 @@ through the start of a closed loop, the judge decides — on a synthetic artefac
 
 from __future__ import annotations
 
+import math
+
+from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
@@ -15,19 +18,23 @@ from ts_transformer.campaign.free_generation import speak_and_fly
 from ts_transformer.campaign.speaking_loop import flight_numbers
 from labeller.artefact import load_candidates, signals_flights
 from vocabulary.grammar import apply
-from vocabulary.words import COLUMNS, UNCHANGED
+from vocabulary.words import ALTITUDE, COLUMNS, DESCENT, UNCHANGED, Words
 from traffic_windows.recorded import utc_s
 from ts_transformer.prior.model import Prior, PriorConfig
 from vocabulary.masks.procedure import Final
-from ts_transformer.tests.support import MISSED_M
-from ts_transformer.prior.speaker import MOST_GO_AROUNDS
+from executor.params import LATER_SETTINGS
+from ts_transformer.tests.support import (MISSED_M, V9_FULL_NO_GO_AROUND_NO_SEPARATION, V9_NO_SEPARATION, holding_altitude,
+                                          instruction_spec)
+from ts_transformer.prior.speaker import MOST_GO_AROUNDS, NUMBERS_PER_ROW
 from ts_transformer.tests import test_start
+from vocabulary.masks.contracts import (DEFAULT_CONTRACT, Group,
+                                        MaskContract, add_contract_argument, contract_given, rules_of)
 
 CPU = torch.device("cpu")
 
 
 def real_key(record, runway, landing_time_utc):
-    """``record`` with a flight key of the real format (`flight_scenarios.identity.flight_key`:
+    """``record`` with a flight key of the real format (`trajectory_data_process.identity.flight_key`:
     ``<id>_<runway>_<icao24>_<landing time stamp>``) of ``runway`` and ``landing_time_utc``."""
     import re
 
@@ -36,11 +43,11 @@ def real_key(record, runway, landing_time_utc):
 
 
 def generate(tmp_path, monkeypatch, *, interval_s=4.0, seed=0, most=MOST_GO_AROUNDS, spy=None, speaking=False,
-             procedure_rules="final"):
+             masks=DEFAULT_CONTRACT):
     """One flight of A26's synthetic artefact spoken and flown (`speak_and_fly`): ``(generated, stored, words,
     geometry)``; with ``speaking``, the `SpeakingLoop` flown to its end instead of the sentence ("start": at its first
-    predicted step). Its record has a flight key of the real format (`real_key`). ``procedure_rules``: the procedure
-    masks' rules (`PROCEDURE_RULES`)."""
+    predicted step). Its record has a flight key of the real format (`real_key`). ``masks``: the mask
+    contract (`vocabulary.masks.contracts`)."""
     directory, words, batch, stored, _ = test_start._artefact(tmp_path, monkeypatch, interval_s)
     loop, order, observed = start_moved(directory, "train", interval_s, {0: stored}, tmp_path / "executor",
                                         {0: NO_MOVE}, most_go_arounds=most, device=CPU)
@@ -54,23 +61,24 @@ def generate(tmp_path, monkeypatch, *, interval_s=4.0, seed=0, most=MOST_GO_AROU
     finals = {geometry.code: tuple(Final(geometry, k, 9_000.0, fas_course_geometry(c.length_m), (), MISSED_M)
                                    for k, c in enumerate(geometry.candidates))}
     torch.manual_seed(0)
-    model = Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4, feedforward=64)).eval()
+    model = holding_altitude(Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4,
+                                                          feedforward=64))).eval()
     if speaking:
         from ts_transformer.campaign.speaking_loop import SpeakingLoop
 
         loop_ = SpeakingLoop(model, loop, order, {0: stored}, observed, flights, geometries, finals, words,
-                             interval_s=interval_s, variant="full", device=CPU, procedure_rules=procedure_rules)
+                             interval_s=interval_s, variant="full", device=CPU, masks=masks)
         numbers = flight_numbers(seed, 0, 0)
         while loop_.observing:
             loop_.observe()
         if speaking == "start":                                   # at its first predicted step, for the caller
             return loop_, model
         while loop_.alive.any():
-            loop_.step(numbers.random((1, len(COLUMNS))))
+            loop_.step(numbers.random((1, NUMBERS_PER_ROW)))
         return loop_, model
     (generated,) = speak_and_fly(model, loop, order, {0: stored}, observed, flights, geometries, finals, words,
                                  interval_s=interval_s, variant="full", numbers=[flight_numbers(seed, 0, 0)],
-                                 device=CPU, procedure_rules=procedure_rules)
+                                 device=CPU, masks=masks)
     return generated, stored, words, geometry
 
 
@@ -83,7 +91,7 @@ def test_one_flight_spoken_and_flown_to_its_outcome(tmp_path, monkeypatch, inter
     state = None
     for row, words_row in enumerate(generated.words):                      # every row passes the grammar
         height = generated.states[(stored.rows.start + row) * every, 2] - geometry.elevation_m
-        state = apply(state, words_row, float(height), words, len(geometry.candidates))
+        state = apply(state, words_row, words, len(geometry.candidates), float(generated.positions[row, ALTITUDE]))
     # the observed rows, then the flown ones from the first predicted step; one row of states for each word row
     assert np.array_equal(generated.states[: stored.rows.start * every], stored.rows.states[: stored.rows.start * every])
     said_rows = (stored.rows.start + len(generated.words) - 1) * every + 1          # the states to the last row's start
@@ -106,13 +114,24 @@ def test_a_loop_started_with_another_bound_is_refused(tmp_path, monkeypatch):
         generate(tmp_path, monkeypatch, most=1)
 
 
+def labelled_sentence(grid, positions=None, start=2, states=None):
+    """A closed-loop sentence as the readout reads it: its words, positions, first predicted step and flown states
+    (one row of zeros when not given: too short for `end_readout`, which counts it)."""
+    grid = np.array(grid)
+    return SimpleNamespace(rows=SimpleNamespace(grid=grid, start=start, positions=np.full(grid.shape, np.nan)
+                                                if positions is None else np.array(positions, dtype=float),
+                                                states=np.zeros((1, 6)) if states is None else states))
+
+
 def test_the_readout_by_airport_and_stratum():
     from ts_transformer.campaign.free_generation import readout
     from ts_transformer.campaign.speaking_loop import Generated
 
     def sentence(index, outcome, words, go_arounds, probability, on_final):
-        return Generated(index=index, given=0, words=np.array(words), word_probability=np.full(np.shape(words), 0.5),
-                         states=np.zeros((1, 6)), outcome=outcome, crossing=None,
+        return Generated(index=index, given=0, words=np.array(words),
+                         positions=np.full(np.shape(words), np.nan), word_probability=np.full(np.shape(words), 0.5),
+                         position_log_p=np.zeros((len(words), 3)), truncated_mass=np.full(len(words), np.nan), states=np.zeros((1, 6)), outcome=outcome,
+                         crossing={"evaluation": {"load_factor": 1.1 + index / 10}} if outcome == "landed" else None,
                          timed_out=outcome == "timeout", go_arounds=go_arounds,
                          go_around_probability=np.array(probability), go_around_permitted=np.ones(len(words), bool),
                          on_final=np.array(on_final), blocked={})
@@ -121,14 +140,20 @@ def test_the_readout_by_airport_and_stratum():
     generated = [sentence(0, "landed", [[0, 1, 2, 1, 3], [u, 2, u, u, u]], 0, [0.0, 0.1], [False, True]),
                  sentence(0, "timeout", [[0, 1, 2, 1, 3], [-2, u, 4, 5, u]], 2, [0.0, 0.5], [False, False]),
                  sentence(1, "landed", [[1, 0, 2, 1, 3]], 0, [0.0], [True])]
+    labelled = {0: [[0, 1, 2, 1, 3], [u, 3, u, u, u], [u, 4, u, u, u]], 1: [[1, 0, 2, 1, 3]]}
     out = readout(generated, {0: "KXXX", 1: "KXXX"}, {0: "vectored", 1: "straight-in"},
-                  {0: np.array([[0, 1, 2, 1, 3], [u, 3, u, u, u], [u, 4, u, u, u]]), 1: np.array([[1, 0, 2, 1, 3]])})
+                  {i: labelled_sentence(grid) for i, grid in labelled.items()}, Words(instruction_spec()), 4,
+                  {"KXXX": SimpleNamespace(elevation_m=0.0)})
     vectored = out["KXXX"]["vectored"]
     assert vectored["sentences"] == 2 and vectored["outcomes"] == {"landed": 1, "timeout": 1}
+    assert vectored["judge_outcomes"] == vectored["outcomes"]       # no position said: no target is due
     assert vectored["timed_out"] == 1 and vectored["go_arounds"] == 2 and vectored["at_the_bound"] == 1
     assert vectored["words_per_sentence"]["heading"] == 1.5 and vectored["labelled_words_per_sentence"]["heading"] == 3
     assert vectored["go_around_probability_on_final"] == {"rows": 1, "mean": pytest.approx(0.1)}
     assert out["KXXX"]["straight-in"]["go_around_probability_on_final"] == {"rows": 1, "mean": 0.0}
+    load_factors = vectored["end"]["crossing_load_factor_q"]           # the judge's, under the crossing's evaluation
+    assert load_factors["1"] == load_factors["99"] == pytest.approx(1.1)       # the timeout's NaN left out
+    assert out["KXXX"]["straight-in"]["end"]["crossing_load_factor_q"]["50"] == pytest.approx(1.2)
 
 
 @pytest.mark.parametrize("interval_s", [2.0, 4.0, 8.0])
@@ -150,9 +175,11 @@ def test_the_loop_gives_the_speaker_the_rows_the_sentence_gives(tmp_path, monkey
         rows.append(tensors)
         return observe(self, tensors, positions, extra)
 
-    def spoken(self, tensors, at, numbers, caller=None, extra=None, accept=None, column_masks=None):
+    def spoken(self, tensors, at, numbers, caller=None, extra=None, accept=None, column_masks=None, speed_bounds=None,
+                silent=None):
         rows.append(tensors)
-        return speak(self, tensors, at, numbers, caller, extra, accept, column_masks=column_masks)
+        return speak(self, tensors, at, numbers, caller, extra, accept, column_masks=column_masks,
+                     speed_bounds=speed_bounds, silent=silent)
 
     monkeypatch.setattr(Speaker, "observe", observed)
     monkeypatch.setattr(Speaker, "speak", spoken)
@@ -160,14 +187,14 @@ def test_the_loop_gives_the_speaker_the_rows_the_sentence_gives(tmp_path, monkey
     generated, stored, words, geometry = generate(tmp_path, monkeypatch, interval_s=interval_s, spy=spy)
     every = int(round(interval_s / words.spec.step_s))
     count = (stored.rows.start + len(generated.words) - 1) * every + 1
-    sentence = replace(stored.rows, grid=generated.words.astype(np.int16), states=generated.states[:count],
-                       on_interval=on_interval_rows(count, every))
+    sentence = replace(stored.rows, grid=generated.words.astype(np.int16), positions=generated.positions,
+                       states=generated.states[:count], on_interval=on_interval_rows(count, every))
     expected = collate([sentence_rows(sentence, spy["flights"][0], geometry, words, interval_s=interval_s,
                                       split="train", variant="full")], CPU)
     assert len(rows) == stored.rows.start + len(generated.words)
     for r, row in enumerate(rows):
         for name in row._fields:
-            if name != "targets":
+            if name not in ("targets", "target_positions", "banded"):      # the words to come: not inputs
                 assert torch.equal(getattr(row, name), getattr(expected.between(r, r + 1), name)), (r, name)
 
 
@@ -180,7 +207,9 @@ class FakeLoop:
         self.ends, self.every, self.most_go_arounds, self.row_cycles = np.array(ends), every, most, 2
         self.steps, self.halted = 0, np.zeros(len(starts), dtype=bool)
         self.join_ticks = np.zeros(len(starts), dtype=np.int64)        # every flight from the first tick (D150)
+        self.words = Words(instruction_spec())
         self.given = np.zeros(len(starts), dtype=np.int64)             # no flight taken over (D232)
+        self.params = SimpleNamespace(normal_accel_max_mps2=LATER_SETTINGS["normal_accel_max_mps2"])  # the speaker's reach
         cycles = 2 * every * self.ends - 1
         self.executor = type("E", (), {"time_limit_s": torch.tensor([600.0] * len(starts)),
                                        "done_cycle": torch.as_tensor(cycles)})()
@@ -188,7 +217,12 @@ class FakeLoop:
     def rows(self):
         return self.state.copy()
 
-    def step(self, words_row):
+    def approach_window(self, flight):
+        from executor.speed import ApproachWindow
+
+        return ApproachWindow.of("A320", 60_000.0)
+
+    def step(self, words_row, positions):
         flown = []
         for _ in range(self.every):
             self.state[:, 0] += 100.0
@@ -224,9 +258,11 @@ def test_flights_done_at_different_rows_end_apart_and_never_feed_a_state_that_is
         """Says "go-around" for flight 0 once it is done (row 3 on), after the executor has flown the row (`accept`):
         words the executor never hears."""
 
-        def speak(self, row, at, numbers, caller=None, extra=None, accept=None, column_masks=None):
+        def speak(self, row, at, numbers, caller=None, extra=None, accept=None, column_masks=None, speed_bounds=None,
+                silent=None):
             made.append(self)
-            said = super().speak(row, at, numbers, caller, extra, accept, column_masks=column_masks)
+            said = super().speak(row, at, numbers, caller, extra, accept, column_masks=column_masks,
+                                 speed_bounds=speed_bounds, silent=silent)
             if len(self.go_around_probability) > 3 and self.go_arounds[0] < MOST_GO_AROUNDS:
                 said[0, RUNWAY] = RUNWAY_GO_AROUND
                 self._go_arounds[0] += 1
@@ -235,7 +271,8 @@ def test_flights_done_at_different_rows_end_apart_and_never_feed_a_state_that_is
     made = []
     monkeypatch.setattr(speaking, "Speaker", LateGoAround)
     torch.manual_seed(0)
-    model = Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4, feedforward=64)).eval()
+    model = holding_altitude(Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4,
+                                                          feedforward=64))).eval()
     observed = stored.rows.states[: stored.rows.start * 2]
     a, b = speak_and_fly(model, loop, [0, 1], {0: stored, 1: stored}, {0: observed, 1: observed}, flights, geometries,
                          finals, words, interval_s=4.0, variant="full",
@@ -283,7 +320,8 @@ def test_the_runner_writes_its_sentences_and_readout(tmp_path, monkeypatch, caps
     prior = tmp_path / "prior"
     prior.mkdir()
     torch.manual_seed(0)
-    model = Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4, feedforward=64))
+    model = holding_altitude(Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4,
+                                                          feedforward=64)))
     save_checkpoint(prior / "checkpoint.pt", model, model.state_dict(), identity=identity,
                     run={"airports": [geometry.code], "held_out": None, "sample": None}, train_config={})
     (prior / "config.json").write_text(json.dumps({"schema": CHECKPOINT_SCHEMA, "identity": identity}))
@@ -305,7 +343,7 @@ def test_the_runner_writes_its_sentences_and_readout(tmp_path, monkeypatch, caps
     monkeypatch.setattr("sys.stdin", io.StringIO("go\n"))
     assert runner.main([*argv[:-3], "--out", str(tmp_path / "early"), "--smoke", "--gate"]) == 0
     with np.load(out / "sentences.npz") as now, np.load(tmp_path / "early" / "sentences.npz") as early:
-        assert all(np.array_equal(now[key], early[key]) for key in now.files)
+        assert all(np.array_equal(now[key], early[key], equal_nan=now[key].dtype.kind == "f") for key in now.files)
     # D119: the options are checked before the val read is claimed — an airport not of the artefact claims nothing
     monkeypatch.setattr(runner, "git_state", lambda: {"head": "test", "dirty": False})
     (tmp_path / "stopped").mkdir()                       # what a run stopped while writing leaves (D119)
@@ -336,7 +374,7 @@ def test_the_runner_writes_its_sentences_and_readout(tmp_path, monkeypatch, caps
     config = json.loads((out / "config.json").read_text())
     assert "checks" not in config and config["chunk"] == 400 and config["identity"] == identity
     assert config["selection"] == "landed"                             # the prior's own rule (D75)
-    assert config["procedure_rules"] == "final"                        # rules 1–3 unless --procedure-rules
+    assert config["mask_contract"] == DEFAULT_CONTRACT.name and "masks" not in config   # the default unless named
     assert config["checkpoint_sha256"] == file_sha256(prior / "checkpoint.pt")
     readout = json.loads((out / "readout.json").read_text())
     # the draw takes only flights inside the prior's selection (`draw_inside`); the readout keeps the outside sides,
@@ -382,7 +420,7 @@ def test_the_runner_writes_its_sentences_and_readout(tmp_path, monkeypatch, caps
     assert json.loads(claim.read_text())["options"] == {
         "airports": [geometry.code], "per_airport": 1, "samples": 2, "seed": 1337, "chunk": 400, "device": "cpu",
         "temperature": free_generation.TEMPERATURE, "most_go_arounds": MOST_GO_AROUNDS,
-        "procedure_rules": "final"}
+        "mask_contract": DEFAULT_CONTRACT.name}
     capsys.readouterr()
     with pytest.raises(ValueError, match=r"other \['samples'\]"):
         runner.main([*val, "--samples", "1"])
@@ -433,11 +471,13 @@ def test_the_runner_writes_its_sentences_and_readout(tmp_path, monkeypatch, caps
         handle.write(b"round")                                           # another model file than the base's
     asked_rounds = []
 
-    def a_round(campaign_dir, round_, instructions, executor, rules, parser):
-        asked_rounds.append((campaign_dir.name, round_, rules))
+    def a_round(campaign_dir, round_, instructions, executor, args, parser):
+        masks = contract_given(args)
+        asked_rounds.append((campaign_dir.name, round_, args.masks))
         return runner.CampaignRound(campaign=campaign_dir, round=round_, checkpoint=round_file, prior_dir=prior,
-                                    rules=rules or "final", reader="campaign_free_generation" + (f"_{rules}" if rules else ""),
-                                    instructions=instructions, executor=executor, inputs={}, settings=None)
+                                    masks=masks, reader="campaign_free_generation" + (
+                                        "" if masks == DEFAULT_CONTRACT else f"_{masks.name}"),
+                                    instructions=instructions, executor=executor, inputs={}, settings=SimpleNamespace(executor_variation=None))
     monkeypatch.setattr(runner, "campaign_round", a_round)
     monkeypatch.setattr(runner.CampaignRound, "model", lambda self, device, smoke: model.eval())
     by_round = ["--campaign", str(campaign), "--round", "3", *test[2:6], "--split", "test", "--per-airport", "1",
@@ -445,14 +485,15 @@ def test_the_runner_writes_its_sentences_and_readout(tmp_path, monkeypatch, caps
     with pytest.raises(SystemExit):
         runner.main([*by_round[:4], "--prior", str(prior), *by_round[4:], "--out", str(tmp_path / "both")])
     assert runner.main([*by_round, "--out", str(tmp_path / "round_test")]) == 0
-    assert runner.main([*by_round, "--procedure-rules", "full", "--out", str(tmp_path / "round_full")]) == 0
-    assert asked_rounds == [("campaign", 3, None), ("campaign", 3, "full")]
+    full = V9_FULL_NO_GO_AROUND_NO_SEPARATION
+    assert runner.main([*by_round, "--masks", full.name, "--out", str(tmp_path / "round_full")]) == 0
+    assert asked_rounds == [("campaign", 3, None), ("campaign", 3, full.name)]
     round_sha = file_sha256(round_file)
-    assert sorted(p.name for p in (tmp_path / "source.test_reads").iterdir() if round_sha in p.name) == [
-        f"campaign_free_generation_{round_sha}.json", f"campaign_free_generation_full_{round_sha}.json"]
+    assert {p.name for p in (tmp_path / "source.test_reads").iterdir() if round_sha in p.name} == {
+        f"campaign_free_generation_{full.name}_{round_sha}.json", f"campaign_free_generation_{round_sha}.json"}
     config = json.loads((tmp_path / "round_full" / "config.json").read_text())
-    assert (config["campaign"], config["round"], config["checkpoint_sha256"], config["procedure_rules"]) == (
-        str(campaign), 3, round_sha, "full")
+    assert (config["campaign"], config["round"], config["checkpoint_sha256"], config["mask_contract"]) == (
+        str(campaign), 3, round_sha, full.name)
     with pytest.raises(SystemExit):                                    # a round's val days are campaign_validation's
         runner.main([*by_round[:10], "val", *by_round[11:], "--out", str(tmp_path / "round_val")])
     config_text = (out / "config.json").read_text()
@@ -469,18 +510,18 @@ def test_the_runner_writes_its_sentences_and_readout(tmp_path, monkeypatch, caps
     with pytest.raises(ValueError, match="ts-prior-checkpoint-v6"):                # a prior of another format, by name
         runner.main([*argv[:-3], "--out", str(tmp_path / "older"), "--smoke"])
     (prior / "config.json").write_text(json.dumps({"schema": CHECKPOINT_SCHEMA, "identity": identity}))
-    # the user, 2026-11-14: a prior recorded under the masks before the OCS floor opens under today's; another set, or
-    # today's on another checkpoint or other procedure data, does not
+    # a prior opens under today's masks only (`procedure.EARLIER_MASKS` none: v5 and v6 speak the angle column);
+    # another set, or today's on another checkpoint or other procedure data, does not
     sha = file_sha256(prior / "checkpoint.pt")
-    for recorded in ("procedure-masks-v5", PROCEDURE_MASKS):
-        (prior / "procedure_masks.json").write_text(json.dumps({"set": recorded, "checkpoint_sha256": sha,
-                                                                "procedure_data": digests}))
-        assert opening.open_prior(prior, directory).interval_s == 4.0
-    for refused in ({"set": "procedure-masks-v4", "checkpoint_sha256": sha, "procedure_data": digests},
+    (prior / "procedure_masks.json").write_text(json.dumps({"set": PROCEDURE_MASKS, "checkpoint_sha256": sha,
+                                                            "procedure_data": digests}))
+    assert opening.open_prior(prior, directory).interval_s == 4.0
+    for refused in ({"set": "procedure-masks-v5", "checkpoint_sha256": sha, "procedure_data": digests},
+                    {"set": "procedure-masks-v4", "checkpoint_sha256": sha, "procedure_data": digests},
                     {"set": PROCEDURE_MASKS, "checkpoint_sha256": "0" * 64, "procedure_data": digests},
                     {"set": PROCEDURE_MASKS, "checkpoint_sha256": sha, "procedure_data": {}}):
         (prior / "procedure_masks.json").write_text(json.dumps(refused))
-        with pytest.raises(ValueError, match="procedure masks do not open under procedure-masks-v6"):
+        with pytest.raises(ValueError, match=f"procedure masks do not open under {PROCEDURE_MASKS}"):
             opening.open_prior(prior, directory)
     (prior / "procedure_masks.json").write_text(json.dumps({"set": "another", "checkpoint_sha256": "", "procedure_data": {}}))
     with pytest.raises(ValueError, match="procedure masks"):
@@ -498,7 +539,16 @@ def test_the_rows_a_loop_said_and_its_records_give_the_probabilities_the_speaker
     from ts_transformer.prior.speaker import Permitted
     from ts_transformer.prior.train import masked_log_probability
 
-    loops = [generate(tmp_path / str(seed), monkeypatch, seed=seed, speaking=True) for seed in (0, 5)]
+    # the go-around group off; the second flight ended by its caller after 100 rows (`SpeakingLoop.end`, as a loss of
+    # separation ends one), so the records differ in length
+    masks = MaskContract("no-go-around", rules_of(Group.FINAL, Group.GENERAL, Group.SEPARATION))
+    loops = [generate(tmp_path / "0", monkeypatch, seed=0, speaking=True, masks=masks)]
+    ended, model = generate(tmp_path / "17", monkeypatch, seed=17, speaking="start", masks=masks)
+    numbers = flight_numbers(17, 0, 0)
+    for _ in range(100):
+        ended.step(numbers.random((1, NUMBERS_PER_ROW)))
+    ended.end(np.ones(1, dtype=bool))
+    loops.append((ended, model))
     model = loops[0][1]
     lengths = [len(loop.speaker.drawn_probability) for loop, _ in loops]
     assert lengths[0] != lengths[1]                       # the join pads a shorter record
@@ -509,14 +559,18 @@ def test_the_rows_a_loop_said_and_its_records_give_the_probabilities_the_speaker
             assert sentence.rows == start + len(loop.speaker.drawn_probability)
             log_p = masked_log_probability(model, collate([sentence], CPU), loop.permitted([0])[0])
             drawn = torch.as_tensor(np.stack(loop.speaker.drawn_probability, axis=1), dtype=torch.float32)
-            torch.testing.assert_close(log_p[:, start:].exp(), drawn, rtol=1e-4, atol=1e-6)
+            torch.testing.assert_close(log_p[:, start:, :4].exp(), drawn, rtol=1e-4, atol=1e-6)
+            parts = torch.as_tensor(np.stack(loop.speaker.drawn_position_log_p, axis=1), dtype=torch.float32)
+            torch.testing.assert_close(log_p[:, start:, 4:], parts, rtol=1e-4, atol=1e-4)
         batch = collate([loop.sentences("train")[0] for loop, _ in loops], CPU)
         joined = Permitted.join([loop.permitted([0])[0] for loop, _ in loops])
         assert joined.time_s.shape == (2, max(lengths)) and np.isnan(joined.time_s[np.argmin(lengths), -1])
         log_p = masked_log_probability(model, batch, joined)
         for b, (loop, _) in enumerate(loops):
             drawn = torch.as_tensor(np.stack(loop.speaker.drawn_probability, axis=1)[0], dtype=torch.float32)
-            torch.testing.assert_close(log_p[b, start: start + lengths[b]].exp(), drawn, rtol=1e-4, atol=1e-6)
+            torch.testing.assert_close(log_p[b, start: start + lengths[b], :4].exp(), drawn, rtol=1e-4, atol=1e-6)
+            parts = torch.as_tensor(np.stack(loop.speaker.drawn_position_log_p, axis=1)[0], dtype=torch.float32)
+            torch.testing.assert_close(log_p[b, start: start + lengths[b], 4:], parts, rtol=1e-4, atol=1e-4)
     with pytest.raises(ValueError, match="temperatures"):
         Permitted.join([loops[0][0].permitted([0])[0], dataclasses.replace(loops[1][0].permitted([0])[0], temperature=0.5)])
 
@@ -546,9 +600,11 @@ def spoken_rows(monkeypatch):
         rows.append(tensors)
         return observe(self, tensors, positions, extra)
 
-    def spoken(self, tensors, at, numbers, caller=None, extra=None, accept=None, column_masks=None):
+    def spoken(self, tensors, at, numbers, caller=None, extra=None, accept=None, column_masks=None, speed_bounds=None,
+                silent=None):
         rows.append(tensors)
-        return speak(self, tensors, at, numbers, caller, extra, accept, column_masks=column_masks)
+        return speak(self, tensors, at, numbers, caller, extra, accept, column_masks=column_masks,
+                     speed_bounds=speed_bounds, silent=silent)
 
     monkeypatch.setattr(Speaker, "observe", observed)
     monkeypatch.setattr(Speaker, "speak", spoken)
@@ -586,16 +642,16 @@ def fly_changed(tmp_path, monkeypatch, interval_s, *, signals_after=False, limit
     spy = {}
     original = test_start._artefact
 
-    def artefact(*given):
-        out = original(*given)
+    def artefact(*given, **changes):
+        out = original(*given, **changes)
         anchor["row"] = out[4]
         directory = out[0]
         geometry = load_candidates(directory)[signals_flights(directory, "train")[0]["airport"]]
         monkeypatch.setattr(start_module, "load_signals", signals)
         monkeypatch.setattr(start_module, "flight_inputs", lambda series, flights, anchors, airports, rule, device, airframe="fleet":
                             executor_inputs(flights[0], geometry, anchors[0], rule=rule))
-        monkeypatch.setattr(start_module, "Loop", lambda inputs, geometries, ias, typecodes, limits, *a, **k:
-                            loop_class(inputs, geometries, ias, typecodes, [x * limit_factor for x in limits], *a, **k))
+        monkeypatch.setattr(start_module, "Loop", lambda inputs, geometries, typecodes, limits, *a, **k:
+                            loop_class(inputs, geometries, typecodes, [x * limit_factor for x in limits], *a, **k))
         return out
 
     monkeypatch.setattr(test_start, "_artefact", artefact)
@@ -615,12 +671,14 @@ def test_the_observed_samples_after_the_first_predicted_step_and_the_time_limit_
     assert len(a) == len(b) > 6 and np.array_equal(ga.words, gb.words)
     for r, (x, y) in enumerate(zip(a, b)):
         for name in x._fields:
-            assert torch.equal(getattr(x, name), getattr(y, name)), (r, name)
+            torch.testing.assert_close(getattr(x, name), getattr(y, name), rtol=0, atol=0, equal_nan=True,
+                                       msg=str((r, name)))
     c, gc = fly_changed(tmp_path / "c", monkeypatch, interval_s, limit_factor=0.35)
     assert 0 < len(c) <= len(a)
     for r, (x, y) in enumerate(zip(a, c)):
         for name in x._fields:
-            assert torch.equal(getattr(x, name), getattr(y, name)), (r, name)
+            torch.testing.assert_close(getattr(x, name), getattr(y, name), rtol=0, atol=0, equal_nan=True,
+                                       msg=str((r, name)))
     assert np.array_equal(gc.words, ga.words[: len(gc.words)])
 
 
@@ -660,7 +718,8 @@ def test_free_generation_reads_none_of_the_fields_it_must_not(tmp_path, monkeypa
     finals = {geometry.code: tuple(Final(geometry, k, 9_000.0, fas_course_geometry(c.length_m), (), MISSED_M)
                                    for k, c in enumerate(geometry.candidates))}
     torch.manual_seed(0)
-    model = Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4, feedforward=64)).eval()
+    model = holding_altitude(Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4,
+                                                          feedforward=64))).eval()
     (b,) = speak_and_fly(model, loop, order, {0: perturbed}, observed, {0: record}, load_candidates(spy["directory"]),
                          finals, words, interval_s=interval_s, variant="full",
                          numbers=[flight_numbers(seed, 0, 0)], device=CPU)
@@ -683,7 +742,8 @@ def two_candidate_loop(tmp_path, monkeypatch, starts, ends):
     finals = {geometry.code: tuple(Final(geometry, k, 9_000.0, fas_course_geometry(c.length_m), (), MISSED_M)
                                    for k, c in enumerate(geometry.candidates))}
     torch.manual_seed(0)
-    model = Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4, feedforward=64)).eval()
+    model = holding_altitude(Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4,
+                                                          feedforward=64))).eval()
     loop = SpeakingLoop(model, FakeLoop(starts, ends, 2, MOST_GO_AROUNDS), list(flights), {i: stored for i in flights},
                         {i: stored.rows.states[: stored.rows.start * 2] for i in flights}, flights,
                         {geometry.code: geometry}, finals, words, interval_s=4.0,
@@ -712,7 +772,7 @@ def test_on_the_final_is_read_under_the_runway_in_force_before_the_row(tmp_path,
     runway_words = column_words(RUNWAY, words, len(geometry.candidates))
     numbers = flight_numbers(0, 0, 0)
     for said in (0, UNCHANGED, 1, UNCHANGED):                     # candidate 0, then a change to candidate 1
-        loop.step(numbers.random((1, len(COLUMNS))), {RUNWAY: (runway_words == said)[None]})
+        loop.step(numbers.random((1, NUMBERS_PER_ROW)), {RUNWAY: (runway_words == said)[None]})
     (generated,) = loop.generated()
     assert generated.words[:, RUNWAY].tolist() == [0, UNCHANGED, 1, UNCHANGED]
     assert generated.on_final.tolist() == [False, True, True, False]
@@ -726,12 +786,12 @@ def test_a_flight_the_caller_ends_is_halted_and_keeps_its_sentence_to_the_row_it
     loop, words, *_ = two_candidate_loop(tmp_path, monkeypatch, [start, start], [6, 6])
     numbers = [flight_numbers(0, 0, i) for i in (0, 1)]
     for _ in range(2):
-        loop.step(np.stack([n.random(len(COLUMNS)) for n in numbers]))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) for n in numbers]))
     loop.end(np.array([False, True]))
     assert loop.alive.tolist() == [True, False] and loop.ended.tolist() == [False, True]
     assert loop.loop.halted.tolist() == [False, True]
     while loop.alive.any():
-        loop.step(np.stack([n.random(len(COLUMNS)) for n in numbers]))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) for n in numbers]))
     assert len(loop.said(0)) == 6 and len(loop.said(1)) == 2
     assert len(loop.states(1)) == len(loop.observed[1]) + 1 + 2 * 2
     assert [s.rows for s in loop.sentences("train")] == [loop.start + 6, loop.start + 2]
@@ -748,8 +808,8 @@ def test_a_copy_of_the_loop_says_and_flies_what_its_original_does(tmp_path, monk
     executor's bound, vocabulary D97 (3), to the same outcome) — and a copy taken before the first predicted step."""
     from ts_transformer.autopilot.conformance import STATE_BOUND_M
 
-    numbers = np.random.default_rng(7).random((2000, len(COLUMNS)))
-    other = np.random.default_rng(8).random((2000, len(COLUMNS)))
+    numbers = np.random.default_rng(7).random((2000, NUMBERS_PER_ROW))
+    other = np.random.default_rng(8).random((2000, NUMBERS_PER_ROW))
 
     def fly(loop, draws, start=0):
         k = start
@@ -808,7 +868,8 @@ def test_a_moved_start_s_rows_reach_the_inputs_of_the_first_predicted_step(tmp_p
     finals = {geometry.code: tuple(Final(geometry, k, 9_000.0, fas_course_geometry(c.length_m), (), MISSED_M)
                                    for k, c in enumerate(geometry.candidates))}
     torch.manual_seed(0)
-    model = Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4, feedforward=64)).eval()
+    model = holding_altitude(Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4,
+                                                          feedforward=64))).eval()
     speaking = SpeakingLoop(model, loop, order, {0: stored}, observed, spy["flights"], {geometry.code: geometry},
                             finals, words, interval_s=4.0, variant="full", device=CPU)
     with pytest.raises(ValueError, match="observed rows of shape"):
@@ -817,7 +878,7 @@ def test_a_moved_start_s_rows_reach_the_inputs_of_the_first_predicted_step(tmp_p
     while speaking.observing:
         speaking.observe()
     assert np.array_equal(speaking.observed[0], observed[0]) and np.array_equal(speaking.before[0], observed[0][-1])
-    speaking.step(flight_numbers(0, 0, 0).random((1, len(COLUMNS))))
+    speaking.step(flight_numbers(0, 0, 0).random((1, NUMBERS_PER_ROW)))
     first = rows[stored.rows.start]
     assert bool(first.first[0, 0])
     speed = float(first.own[0, 0, OWN_FEATURES.index("ground_speed")]) * SPEED_SCALE_MPS
@@ -843,15 +904,15 @@ def test_a_row_the_executor_refuses_leaves_the_loop_as_it_was(tmp_path, monkeypa
         loop, *_ = two_candidate_loop(tmp_path / name, monkeypatch, [start, start], [6, 6])
         step, calls = loop.loop.step, []
 
-        def refusing(words_row):
+        def refusing(words_row, positions):
             calls.append(words_row)
             if len(calls) == refuse_at:
                 raise RowRefused("flight 0: a stand-in's refusal", "stand-in")
-            return step(words_row)
+            return step(words_row, positions)
 
         loop.loop.step = refusing
         numbers = [flight_numbers(0, 0, i) for i in (0, 1)]
-        rows = [np.stack([n.random(len(COLUMNS)) for n in numbers]) for _ in range(6)]
+        rows = [np.stack([n.random(NUMBERS_PER_ROW) for n in numbers]) for _ in range(6)]
         for row in rows:
             if len(calls) + 1 == refuse_at:
                 before = state(loop)
@@ -866,26 +927,31 @@ def test_a_row_the_executor_refuses_leaves_the_loop_as_it_was(tmp_path, monkeypa
         assert all(np.array_equal(x, y) for x, y in zip(a, b)) if isinstance(a, list) else np.array_equal(a, b)
 
 
-def test_the_procedure_rules_reach_the_speaker_of_free_generation(tmp_path, monkeypatch):
-    """The rules of free generation (`speak_and_fly`'s ``procedure_rules``, `SpeakingLoop`): under "full" the loop's
-    speaker holds rules 4–6 with T = Δ + the heading lead, and the flight's record holds the heading column's blocked
-    words, none of them the word said there, never "unchanged"; under "final" (the default) the speaker holds no
-    optional rule and blocks no heading word. (The test
-    model does not reach the final: the rule acting while speaking is `test_prior_speaker`'s.)"""
+def test_the_mask_contract_reaches_the_speaker_of_free_generation(tmp_path, monkeypatch):
+    """The mask contract of free generation (`speak_and_fly`'s ``masks``, `SpeakingLoop`): under a contract with rules
+    4–6 the loop's speaker holds them with T = Δ + the heading lead, and the flight's record holds the heading
+    column's blocked words, none of them the word said there, never "unchanged"; under rules 1 and 3
+    alone (no rule 9) the speaker holds the rules of `ProcedureRules.of` and blocks
+    no heading word. (The test model does not reach the final: the rule acting while speaking is
+    `test_prior_speaker`'s.)"""
     from vocabulary.grammar import column_words
     from vocabulary.masks.procedure import ProcedureRules
     from vocabulary.words import HEADING
 
-    loop, _ = generate(tmp_path, monkeypatch, speaking=True, procedure_rules="full")
-    assert loop.speaker.procedure.rules == ProcedureRules.of("full", 4.0, loop.words.spec) == ProcedureRules(
-        4.0 + loop.words.spec.heading_lead_s, True, level_off_horizon_s=4.0 + loop.words.spec.angle_lead_s)
+    full = V9_FULL_NO_GO_AROUND_NO_SEPARATION
+    loop, _ = generate(tmp_path, monkeypatch, speaking=True, masks=full)
+    assert loop.masks == full
+    assert loop.speaker.procedure.rules == ProcedureRules.of(full, 4.0)
+    assert loop.speaker.procedure.rules.heading_horizon_s == 2.0 * 4.0
     (g,) = loop.generated()
     classes = list(column_words(HEADING, loop.words, len(loop.geometries[0].candidates)))
     blocked = g.blocked[HEADING]
     assert blocked.shape == (len(g.words), len(classes)) and not blocked[:, 0].any()
     assert not any(blocked[r, classes.index(int(g.words[r, HEADING]))] for r in range(len(g.words)))
-    off, _ = generate(tmp_path / "off", monkeypatch, speaking=True)
-    assert off.speaker.procedure.rules == ProcedureRules.of("final", 4.0, off.words.spec)
+    final = MaskContract("final", rules_of(Group.FINAL))
+    off, _ = generate(tmp_path / "off", monkeypatch, speaking=True, masks=final)
+    assert off.speaker.procedure.rules == ProcedureRules.of(final, 4.0) == ProcedureRules(
+        frozenset(final.rules), due_s=4.0)
     assert not off.generated()[0].blocked[HEADING].any()
 
 
@@ -958,23 +1024,26 @@ def test_a_round_speaks_only_from_a_formal_stage_d_campaign_on_its_artefact_and_
     (campaign / "campaign.json").write_text(json.dumps({"inputs": {"smoke": False}}))
     stage_d = [True]
     monkeypatch.setattr(multi_round, "of_stage_d", lambda c: stage_d[0])
-    monkeypatch.setattr(multi_settings, "multi_settings_of", lambda r: SimpleNamespace(procedure_rules="final"))
+    monkeypatch.setattr(multi_settings, "multi_settings_of", lambda r: SimpleNamespace(masks=DEFAULT_CONTRACT))
     monkeypatch.setattr(round_loop, "round_done", lambda c, r: 0 <= r < 4)       # rounds 0–3 hold their checkpoint
     monkeypatch.setattr(round_loop, "inputs_here", lambda inputs: {"instructions": str(development),
                                                                    "executor": str(executor), "prior": "base"})
     monkeypatch.setattr(runner, "opened_from", lambda d: development if d.name == "test_artefact" else None)
     parser = argparse.ArgumentParser()
 
-    def opened(round_=3, instructions=development, executor_dir=executor, rules=None):
-        return runner.campaign_round(campaign, round_, instructions, executor_dir, rules, parser)
+    add_contract_argument(parser, reader=True)
+
+    def opened(round_=3, instructions=development, executor_dir=executor, options=()):
+        return runner.campaign_round(campaign, round_, instructions, executor_dir, parser.parse_args(list(options)),
+                                     parser)
 
     own = opened(instructions=tmp_path / "test_artefact")
-    assert (own.rules, own.reader, own.checkpoint) == ("final", "campaign_free_generation",
+    assert (own.masks, own.reader, own.checkpoint) == (DEFAULT_CONTRACT, "campaign_free_generation",
                                                        campaign / "round_3" / "checkpoint.pt")
-    full = opened(rules="full")
-    assert (full.rules, full.reader) == ("full", "campaign_free_generation_full")
+    full = opened(options=["--masks", V9_NO_SEPARATION.name])
+    assert (full.masks, full.reader) == (V9_NO_SEPARATION, f"campaign_free_generation_{V9_NO_SEPARATION.name}")
     for refused in (dict(round_=4), dict(instructions=tmp_path / "another"), dict(executor_dir=tmp_path / "other"),
-                    dict(rules="final")):
+                    dict(options=["--masks", DEFAULT_CONTRACT.name])):
         with pytest.raises(SystemExit):
             opened(**refused)
     (campaign / "campaign.json").write_text(json.dumps({"inputs": {"smoke": True}}))
@@ -983,3 +1052,156 @@ def test_a_round_speaks_only_from_a_formal_stage_d_campaign_on_its_artefact_and_
     stage_d[0] = False
     with pytest.raises(SystemExit):
         opened()
+
+
+def test_an_altitude_target_missed_by_more_than_20_m_one_row_on_fails_the_sentence():
+    """Item 7 (stage B handover §10): the target said at each word row (lower + p · width of its class, above the
+    airport's elevation E) against the height flown one row interval on (MSL, E taken off); more than
+    `ALTITUDE_MISS_M` fails the sentence as `ALTITUDE_TARGET_MISSED`, whatever the judge read; the judge's outcome
+    stays in ``judge_outcomes``. A level target is measured once reached (`altitude_misses`); a new position starts it
+    again. The last word row is not judged, whatever the states hold after it. An angle class has no target: NaN."""
+    from ts_transformer.campaign.free_generation import (ALTITUDE_MISS_M, ALTITUDE_TARGET_MISSED, altitude_misses,
+                                                         first_miss, readout)
+    from ts_transformer.campaign.speaking_loop import Generated
+
+    words = Words(instruction_spec())
+    level = words.level_class(words.altitude_index(900.0))
+    width = float(words.width[ALTITUDE][level])
+    target = float(words.lower[ALTITUDE][level] + 0.25 * width)
+    later = float(words.lower[ALTITUDE][level] + 0.75 * width)
+    u, nan = UNCHANGED, np.nan
+    said = np.array([[0, 0, level, 0], [u, u, u, u], [u, u, u, u], [u, u, u, u]])
+    # rows 1–3 say a new altitude position in the class in force
+    positions = np.array([[nan, 0.5, 0.25, 0.5], [nan, nan, 0.75, nan], [nan, nan, 0.75, nan], [nan, nan, 0.75, nan]])
+    start, every, elevation = 2, 4, 300.0                    # word row m: the 2 s row (2 + m) · 4
+
+    def states(heights, after=None):
+        out = np.zeros(((start + len(said) + (after is not None) - 1) * every + 1, 6))
+        for m, h in enumerate(heights + ([] if after is None else [after])):   # MSL at word row m + 1
+            out[(start + m + 1) * every, 2] = h + elevation
+        return out
+
+    near = states([target + ALTITUDE_MISS_M - 1.0, later - 5.0, later + 5.0], after=later + 500.0)
+    far = states([target + 1.0, later - 5.0, later - ALTITUDE_MISS_M - 1.0])          # reached, then left
+
+    def misses(flown):
+        return altitude_misses(said, positions, flown, words, start, every, elevation)
+
+    assert np.allclose(misses(near)[:3], [ALTITUDE_MISS_M - 1.0, 5.0, 5.0])
+    assert np.isnan(misses(near)[3])                         # the last row: not due, though a state lies after it
+    assert first_miss(misses(near)) is None and first_miss(misses(far)) == 2
+    angle = said.copy()
+    angle[0, ALTITUDE] = DESCENT
+    assert np.isnan(altitude_misses(angle, positions, far, words, start, every, elevation)).all()
+
+    def sentence(index, flown):
+        return Generated(index=index, given=0, words=said, positions=positions,
+                         word_probability=np.full(said.shape, 0.5), position_log_p=np.zeros((len(said), 3)),
+                         truncated_mass=np.full(len(said), np.nan),
+                         states=flown, outcome="landed", crossing={"evaluation": {"load_factor": 1.0}}, timed_out=False,
+                         go_arounds=0,
+                         go_around_probability=np.zeros(len(said)), go_around_permitted=np.ones(len(said), bool),
+                         on_final=np.zeros(len(said), bool), blocked={})
+
+    out = readout([sentence(0, near), sentence(1, far)], {0: "KXXX", 1: "KXXX"}, {0: "s", 1: "s"},
+                  {i: labelled_sentence(said, positions, start) for i in (0, 1)}, words, every,
+                  {"KXXX": SimpleNamespace(elevation_m=elevation)})["KXXX"]["s"]
+    assert out["outcomes"] == {ALTITUDE_TARGET_MISSED: 1, "landed": 1} and out["judge_outcomes"] == {"landed": 2}
+    assert out["altitude_miss_m"]["over_bound"] == 1
+
+def test_the_positions_read_count_each_column_s_positions_in_tenths_and_the_held_columns_updates():
+    """Item 9: for each column after the runway, the positions said in tenths of the band, the new positions said
+    under an unchanged class beside the rows after the first whose class is unchanged, and the share of those that
+    hold; the altitude's also by kind, under an angle class and under a level class (stage B handover §2.6)."""
+    from ts_transformer.campaign.free_generation import POSITION_BINS, position_readout
+
+    words = Words(instruction_spec())
+    levelling = words.level_class(words.altitude_index(900.0))
+    u, nan = UNCHANGED, np.nan
+    said = np.array([[0, 0, DESCENT, 0], [u, u, u, u], [u, 1, u, u]])
+    positions = np.array([[nan, 0.05, 0.55, 0.95], [nan, 0.15, 0.65, nan], [nan, 0.99, 0.65, nan]])
+    level_said = np.array([[0, 0, levelling, 0], [u, u, u, u], [u, u, u, u]])
+    level_positions = np.array([[nan, 0.05, 0.55, 0.95], [nan, nan, 0.65, nan], [nan, nan, nan, nan]])
+    out = position_readout([(said, positions)])
+    assert set(out) == {"heading", "altitude", "speed"}
+    heading = out["heading"]
+    assert heading["said"] == 3 and heading["bins"][0] == heading["bins"][1] == heading["bins"][-1] == 1
+    assert len(heading["bins"]) == POSITION_BINS
+    assert (heading["updates_under_unchanged"], heading["unchanged_rows"], heading["held_share"]) == (1, 1, 0.0)
+    altitude = out["altitude"]
+    assert altitude["bins"][5] == 1 and altitude["bins"][6] == 2
+    assert (altitude["updates_under_unchanged"], altitude["unchanged_rows"], altitude["held_share"]) == (2, 2, 0.0)
+    assert altitude["by_kind"]["angle"]["unchanged_rows"] == 2 and altitude["by_kind"]["level"]["unchanged_rows"] == 0
+    assert out["speed"]["said"] == 1 and out["speed"]["held_share"] == 1.0
+    both = position_readout([(said, positions), (level_said, level_positions)])["altitude"]
+    level = both["by_kind"]["level"]
+    assert (level["updates_under_unchanged"], level["unchanged_rows"], level["held_share"]) == (1, 2, 0.5)
+    assert (both["updates_under_unchanged"], both["unchanged_rows"]) == (3, 4)
+
+
+def test_a_level_target_is_measured_from_the_row_it_is_reached_and_again_after_a_new_one():
+    """A level class's target has no due row (the executor captures it, `laws.hpp` THE CAPTURE): `altitude_misses`
+    measures it from the first word row whose height one row on is within `ALTITUDE_MISS_M` of it, NaN before; once
+    reached, every row (a 30 m excursion fails); a new level position said starts it again (NaN until reached)."""
+    from ts_transformer.campaign.free_generation import ALTITUDE_MISS_M, altitude_misses
+
+    words = Words(instruction_spec())
+    level = words.level_class(words.altitude_index(900.0))
+    lower, width = float(words.lower[ALTITUDE][level]), float(words.width[ALTITUDE][level])
+    target, other = lower + 0.25 * width, lower + 0.75 * width
+    u, nan = UNCHANGED, np.nan
+    said = np.array([[0, 0, level, 0], [u, u, u, u], [u, u, u, u], [u, u, u, u], [u, u, u, u], [u, u, u, u]])
+    positions = np.full(said.shape, nan)
+    positions[0, 1:] = (0.5, 0.25, 0.5)
+    positions[4, ALTITUDE] = 0.75                             # a new level position said at row 4
+    start, every, elevation = 2, 4, 300.0
+    flown = np.zeros(((start + len(said)) * every + 1, 6))
+    heights = [target - 30.0, target - 5.0, target - 30.0, target + 30.0, other - 30.0, other]
+    for m, h in enumerate(heights):                          # the height one row after word row m
+        flown[(start + m + 1) * every, 2] = h + elevation
+    out = altitude_misses(said, positions, flown, words, start, every, elevation)
+    assert np.isnan(out[0]) and np.allclose(out[1:4], [5.0, 30.0, 30.0])
+    assert 30.0 > ALTITUDE_MISS_M and np.isnan(out[4]) and np.isnan(out[5])    # new target not reached; last row
+
+
+def test_the_level_readout_counts_the_rows_and_runs_under_a_level_class():
+    """`level_readout`: the rows under a level class in force, their share, their runs and the runs' lengths; with
+    the misses, the height's distance from the target at the level rows it measures only, and the count of the level
+    rows it does not (the last row not counted)."""
+    from ts_transformer.campaign.free_generation import level_readout
+
+    words = Words(instruction_spec())
+    levelling = words.level_class(words.altitude_index(900.0))
+    u = UNCHANGED
+    said = np.array([[0, 0, DESCENT, 0], [u, u, levelling, u], [u, u, u, u], [u, u, DESCENT, u],
+                     [u, u, levelling, u]])
+    misses = np.array([50.0, 1.0, 3.0, 40.0, np.nan])
+    out = level_readout([said], [misses])
+    assert (out["rows"], out["level_rows"], out["runs"]) == (5, 3, 2)
+    assert out["level_share"] == pytest.approx(0.6) and out["run_rows_q"]["100"] == 2.0
+    assert out["off_target_m_q"]["100"] == 3.0 and out["unmeasured_level_rows"] == 0   # the last row: no due row
+    out = level_readout([said], [np.array([50.0, np.nan, 3.0, 40.0, np.nan])])
+    assert out["off_target_m_q"]["100"] == 3.0 and out["unmeasured_level_rows"] == 1   # row 1: not reached yet
+    assert level_readout([said])["unmeasured_level_rows"] is None
+
+
+def test_the_end_readout_reads_the_pull_up_over_the_last_rows():
+    """`end_readout` (stage B handover §6.4): of each flight's last `END_ACCEL_ROWS` 2 s rows the vertical acceleration
+    in g, the flights pulled up by more than 0.02 g; the largest change of the descent between the last
+    `END_DESCENT_ROWS` Δ rows; the judge's load factors' quantiles; a flight too short is counted, not read."""
+    from labeller.artefact import STATE_COLUMNS
+    from ts_transformer.campaign.free_generation import END_ACCEL_ROWS, END_DESCENT_ROWS, end_readout
+
+    every, rows = 4, 40
+    rate, height = STATE_COLUMNS.index("vertical_rate_mps"), STATE_COLUMNS.index("height_m")
+    steady = np.zeros((rows, len(STATE_COLUMNS)))
+    steady[:, rate] = -3.5
+    steady[:, height] = 600.0 - 7.0 * np.arange(rows)               # 3.5 m/s down on 2 s rows
+    pulled = steady.copy()
+    pulled[-END_ACCEL_ROWS:, rate] = [-3.5, -2.5, -1.5]             # 0.5 m/s² up: 0.051 g
+    pulled[-END_ACCEL_ROWS:, height] = pulled[-END_ACCEL_ROWS - 1, height] - np.cumsum([7.0, 5.0, 3.0])
+    out = end_readout([steady, pulled, steady[:2]], every, [1.0, 1.2, math.nan])
+    assert out["pulled_up"] == 1 and out["flights"] == 2 and out["short"] == 1
+    changes = out["descent_change_m_q"]
+    assert changes["1"] < 0.1 < changes["99"] and END_DESCENT_ROWS * every < rows       # steady 0, pulled up not
+    assert out["crossing_load_factor_q"]["99"] == pytest.approx(1.2, abs=0.01)           # the NaN left out

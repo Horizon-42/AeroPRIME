@@ -54,12 +54,12 @@ from aircraft.openap_performance import Operations, max_thrust_share, openap_air
 from aerodynamic_model.actuators import BANK_TIME_CONSTANT_S, ROLL_RATE_DEG_S
 from aerodynamic_model.casadi_lag_dynamics import START_BANK_RAD, START_LOAD_FACTOR, parameters
 from judge.speed_gate import speed_gate_bounds
-from optimization_run_config import TERMINAL_SPEED_WINDOW_MARGIN_FRACTION
+from optimization.optimization_run_config import TERMINAL_SPEED_WINDOW_MARGIN_FRACTION
 
-import approach_constraints as ac
-from approach_constraints import geometry as _acgeo
-from approach_constraints import lateral as _aclat
-from approach_constraints import mathx as _acmathx
+import optimization.approach_constraints as ac
+from optimization.approach_constraints import geometry as _acgeo
+from optimization.approach_constraints import lateral as _aclat
+from optimization.approach_constraints import mathx as _acmathx
 
 from . import schemes as _schemes
 from . import components as _components

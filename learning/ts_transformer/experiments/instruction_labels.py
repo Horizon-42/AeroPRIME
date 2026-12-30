@@ -33,6 +33,7 @@ import numpy as np
 from labeller import conformance
 from vocabulary.airport import AirportGeometry
 from labeller.artefact import (
+    load_winds,
     READ_SPLITS,
     SEALED_READINGS,
     artefact_splits,
@@ -44,26 +45,31 @@ from labeller.artefact import (
     write_labels,
     write_sentences,
 )
+from labeller.decoy_roster import load_decoys
 from labeller.read import read_flight
 from vocabulary.records import Refused
 from labeller.readout import class_usage, flight_record, summarise
 from vocabulary.spec import VocabularySpec
 from vocabulary.words import COLUMNS, Words
 from io_utils import utc_now, write_json_atomic
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from ts_transformer.repo_layout import git_state
+from data_roots import repo_path
 
 CHUNK = 1000
 
 
-def _label(flights: list[Any], spec_data: dict[str, Any], geometry_data: dict[str, Any]) -> list[tuple[str, Any, dict[str, Any]]]:
+def _label(flights: list[Any], spec_data: dict[str, Any], geometry_data: dict[str, Any], directory: Path
+           ) -> list[tuple[str, Any, dict[str, Any]]]:
     spec = VocabularySpec.from_dict(spec_data)
     words = Words(spec)
     geometries = {code: AirportGeometry.from_dict(data) for code, data in geometry_data.items()}
     results = []
+    winds, decoys = load_winds(directory, spec), load_decoys(directory, spec)
     for flight in flights:
         geometry = geometries[flight.airport]
         try:
-            reading = read_flight(flight, geometry, spec, words)
+            reading = read_flight(flight, geometry, spec, words, wind=winds.of(flight.airport),
+                                  decoys=decoys.of(flight.dataset_id))
         except Refused as refusal:
             results.append(("refused", conformance.refused_record(flight.dataset_id, refusal),
                             refused_label(flight, refusal)))
@@ -108,34 +114,33 @@ def render(summary: dict[str, Any], spec: VocabularySpec) -> str:
 
     def group_rows(title: str, groups: dict[str, dict[str, Any]]) -> list[str]:
         out = ["", f"### {title}", "",
-               "| 组 | 架次 | 每架指令 均值 / p95 | 跑道 | 航向 | 高度 | 下降角 | 速度 | 非沉默步 | 截获前转过的角度 p50 / p95 | "
-               "在入口处截断 | 复飞（架次 / 词） | 复飞时生效：不改平 / 未指定速度 / 该进近有截获 / 之后换跑道 / 最低点过了入口 |",
+               "| 组 | 架次 | 每架指令 均值 / p95 | 跑道 | 航向 | 高度 | 速度 | 只说位置：航向 / 高度 / 速度 | 非沉默步 | "
+               "截获前转过的角度 p50 / p95 | 在入口处截断 | 复飞（架次 / 词） | 复飞时：该进近有截获 / 之后换跑道 / 最低点过了入口 |",
                "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for name, g in groups.items():
             w, t = g["words_per_flight"], g["turning_deg"]
             out.append(f"| {name} | {g['flights']} | {_fmt(g['instructions_per_flight'].get('mean'))} / "
                        f"{_fmt(g['instructions_per_flight'].get('p95'), 0)} | "
-                       + " | ".join(_fmt(w[c].get("mean"), 2) for c in ("runway", "heading", "altitude", "angle", "speed"))
+                       + " | ".join(_fmt(w[c].get("mean"), 2) for c in ("runway", "heading", "altitude", "speed"))
+                       + " | " + " / ".join(_fmt(g["positions_alone_per_flight"][c].get("mean"), 1)
+                                            for c in ("heading", "altitude", "speed"))
                        + f" | {_pct(g['non_silent_step_share'])} | {_fmt(t.get('p50'), 0)} / {_fmt(t.get('p95'), 0)} | "
                        f"{_pct(g['cut_at_crossing_share'])} | {g['go_arounds']['flights']} / {g['go_arounds']['words']} | "
-                       + " / ".join(str(g['go_arounds'][k]) for k in ("no_level_off", "unspecified", "captured", "other_runway",
-                                                                       "past_threshold"))
+                       + " / ".join(str(g['go_arounds'][k]) for k in ("captured", "other_runway", "past_threshold"))
                        + " |")
         return out
 
     def envelope_rows(title: str, groups: dict[str, dict[str, Any]]) -> list[str]:
         out = ["", f"### {title}", "",
                "| 组 | 航向词包含：整条 / 逐行（容差 ±4.5°） | 截获时离入口 p5 / p50 (km) | 高度词包含 | 高度逐行 | "
-               "管子末宽 p50 / p95 (m) | 不改平末宽 p50 / p95 (m) | 速度词包含 | 速度带内逐行（±5 m/s） |",
-               "|---|---|---|---|---|---|---|---|---|"]
+               "管子末宽 p50 / p95 (m) | 速度词包含 | 速度带内逐行（±5 m/s） |",
+               "|---|---|---|---|---|---|---|---|"]
         for name, g in groups.items():
             h, a, v, d = g["heading"], g["altitude"], g["speed"], g["capture_before_threshold_m"]
             out.append(f"| {name} | {_pct(h['contained_share'])} / {_pct(h['row_share'])} | "
                        f"{_fmt(d['p5'] / 1000, 1)} / {_fmt(d['p50'] / 1000, 1)} | "
                        f"{_pct(a['contained_share'])} | {_pct(a['row_share'])} | "
                        f"{_fmt(a['tube_width_end_m'].get('p50'), 0)} / {_fmt(a['tube_width_end_m'].get('p95'), 0)} | "
-                       f"{_fmt(a['no_level_off_tube_width_end_m'].get('p50'), 0)} / "
-                       f"{_fmt(a['no_level_off_tube_width_end_m'].get('p95'), 0)} | "
                        f"{_pct(v['contained_share'])} | {_pct(v['band_row_share'])} |")
         return out
 
@@ -158,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dir", type=Path, required=True, help="the directory instruction_signals and instruction_spec wrote")
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args(argv)
-    directory = args.dir if args.dir.is_absolute() else REPO_ROOT / args.dir
+    directory = repo_path(args.dir)
     splits = artefact_splits(directory)
     for name in (*(f"sentences_{split}.npz" for split in splits), "labels.json", "readout.json", "readout.md"):
         if (directory / name).exists():
@@ -180,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     with ProcessPoolExecutor(max_workers=args.workers, mp_context=get_context("spawn")) as pool:
         for split in splits:
             flights = load_signals(directory, split)
-            futures = [pool.submit(_label, flights[i: i + CHUNK], spec.to_dict(), geometry_data) for i in range(0, len(flights), CHUNK)]
+            futures = [pool.submit(_label, flights[i: i + CHUNK], spec.to_dict(), geometry_data, directory) for i in range(0, len(flights), CHUNK)]
             readings, indices, records, refusals = [], [], [], []
             outcomes: list[dict[str, Any]] = []          # every flight's conformance record, in signal order
             labelled: list[Any] = []                     # every flight's reading, None where refused

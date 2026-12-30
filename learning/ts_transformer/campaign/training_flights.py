@@ -18,24 +18,30 @@ Design: vocabulary.md §6, §12.1 (D38, D67, D77, D82); outline.md §6.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Collection
 
 import numpy as np
 import torch
 
-from labeller import closed_loop
+from ts_transformer.autopilot import closed_loop
 from ts_transformer.autopilot import replay
 from executor import single
 from executor.executor import Flown
+from executor.in_wind import FlightWinds
 from executor.frame import ALT, LAT, LON
-from judge.landing import LANDED, LANDING_FAILED, Verdict
+from landing_judge import LANDED, LANDING_FAILED, Verdict
 from executor.inputs import FlightInputs
 from executor.params import ExecutorParams
 from ts_transformer.autopilot.start import require_startable
 from vocabulary.airport import AirportGeometry
-from labeller.artefact import ClosedLoopSentence, closed_loop_sentences, load_sentences, load_signals
+from labeller.artefact import (
+    ClosedLoopSentence, closed_loop_sentences, load_sentences, load_signals_at, load_winds, signals_flights,
+)
+from labeller.air import AirportWinds
+from labeller.conformance import same_positions
+from labeller.decoy_roster import load_decoys
 from labeller.read import Reading, read_flight
 from vocabulary.signals import FlightSignals
 from vocabulary.words import Words
@@ -45,24 +51,30 @@ CPU = torch.device("cpu")
 
 @dataclasses.dataclass(frozen=True)
 class SetFlights:
-    """A set's flights of one split, drawn by id and each read again (`open_flights`): what every row interval shares."""
+    """A set's flights of one split, drawn by id and each read again (`open_flights`): what every row interval shares;
+    ``winds`` the artefact's wind fields (a ground-referenced artefact's know none)."""
 
     drawn: replay.Drawn
     readings: list[Reading]
+    winds: AirportWinds
 
 
 def open_flights(instructions: Path, split: str, dataset_ids: Sequence[str], words: Words, *,
-                 signals: list[FlightSignals] | None = None) -> SetFlights:
+                 signals: Sequence[FlightSignals] | None = None) -> SetFlights:
     """The flights ``dataset_ids`` of ``split``, in that order: drawn (`replay.draw_flights`, the flight's own airframe
     or its stand-in), each read again by the labeller and refused by name unless it gives its stored sentence — its words
     and its runway. ``signals``: the split's signals when the caller has them loaded already (a warm-up opens several
-    sets of one artefact); read here when not."""
+    sets of one artefact); else only these flights are read (`load_signals_at`)."""
     spec = words.spec
-    signals = load_signals(instructions, split) if signals is None else signals
-    by_id = {flight.dataset_id: i for i, flight in enumerate(signals)}
+    if signals is None:
+        by_id = {item["dataset_id"]: k for k, item in enumerate(signals_flights(instructions, split))}
+    else:
+        by_id = {flight.dataset_id: i for i, flight in enumerate(signals)}
     missing = [d for d in dataset_ids if d not in by_id]
     if missing:
         raise ValueError(f"{missing[:3]} are not {split} flights of {instructions.name}")
+    if signals is None:
+        signals = load_signals_at(instructions, split, [by_id[d] for d in dataset_ids])
     sentences = load_sentences(instructions, split, spec)
     stored = {int(index): k for k, index in enumerate(sentences["signal_index"])}
     drawn = replay.draw_flights(instructions, split, [by_id[d] for d in dataset_ids], per_airport=0, seed=0,
@@ -76,14 +88,23 @@ def open_flights(instructions: Path, split: str, dataset_ids: Sequence[str], wor
                                 signals=[owned_signals(drawn.signals[k]) for k in order],
                                 series=[drawn.series[k] for k in order], groups=[drawn.groups[k] for k in order])
     readings = []
+    winds, decoys = load_winds(instructions, spec), load_decoys(instructions, spec)
     for i, flight in zip(drawn.indices, drawn.signals):
-        reading = read_flight(flight, drawn.geometries[flight.airport], spec, words)
-        k = stored[i]
-        grid = sentences["words"][sentences["offsets"][k]: sentences["offsets"][k + 1]]
-        if not np.array_equal(reading.words, grid) or reading.runway_index != int(sentences["runway_index"][k]):
-            raise ValueError(f"{flight.dataset_id}: the re-read sentence differs from the stored one")
+        reading = read_flight(flight, drawn.geometries[flight.airport], spec, words, wind=winds.of(flight.airport),
+                              decoys=decoys.of(flight.dataset_id))
+        require_stored(reading, sentences, stored[i], flight.dataset_id)
         readings.append(reading)
-    return SetFlights(drawn, readings)
+    return SetFlights(drawn, readings, winds)
+
+
+def require_stored(reading: Reading, sentences: Mapping[str, np.ndarray], k: int, dataset_id: str) -> None:
+    """Refuse by name a re-read ``reading`` that is not the ``k``-th stored sentence of ``sentences``: its words, its
+    positions (`conformance.same_positions`) and its runway."""
+    rows = slice(sentences["offsets"][k], sentences["offsets"][k + 1])
+    if (not np.array_equal(reading.words, sentences["words"][rows])
+            or not same_positions(reading.positions, sentences["positions"][rows])
+            or reading.runway_index != int(sentences["runway_index"][k])):
+        raise ValueError(f"{dataset_id}: the re-read sentence differs from the stored one")
 
 
 def owned_signals(flight: FlightSignals) -> FlightSignals:
@@ -102,10 +123,11 @@ def owned_sentence(sentence: ClosedLoopSentence) -> ClosedLoopSentence:
     return ClosedLoopSentence(rows=owned(sentence.rows), withheld=owned(sentence.withheld))
 
 
-def stored_closed_loop(instructions: Path, split: str, interval_s: float, words: Words) -> dict[int, ClosedLoopSentence]:
+def stored_closed_loop(instructions: Path, split: str, interval_s: float, words: Words,
+                       places: Collection[int] | None = None) -> dict[int, ClosedLoopSentence]:
     """The split's closed-loop sentences at ``interval_s``, by their flight's place in the split's signals (the
-    artefact's reader)."""
-    return closed_loop_sentences(instructions, split, interval_s, words.spec)
+    artefact's reader); ``places``: those of the flights at these places alone (`closed_loop_sentences`)."""
+    return closed_loop_sentences(instructions, split, interval_s, words.spec, places=places)
 
 
 def closed_loop_batch(instructions: Path, split: str, flights: SetFlights, stored: dict[int, ClosedLoopSentence],
@@ -127,14 +149,20 @@ def closed_loop_batch(instructions: Path, split: str, flights: SetFlights, store
 
 
 def fly_single(batch: replay.Batch, inputs: FlightInputs, j: int, params: ExecutorParams, words: Words, *,
-               stop_cycle: int | None = None, superseded: Callable[[], bool] = lambda: False) -> tuple[Flown, bool]:
+               stop_cycle: int | None = None, superseded: Callable[[], bool] = lambda: False,
+               then: tuple[int, FlightWinds] | None = None) -> tuple[Flown, bool]:
     """Flight ``j`` of ``batch`` (``inputs``: the batch's, `replay.Batch.inputs`) with the single-flight executor's one
-    loop (`single.fly`) — its time limit and reserve — to its end, or stopped before cycle ``stop_cycle``."""
+    loop (`single.fly`) — its time limit and reserve, its wind under an air-referenced artefact
+    (`replay.Batch.flight_winds`) — to its end, or stopped before cycle ``stop_cycle``;
+    ``then``: the cycle from which it flies in other winds (the batch's flights'), and those winds (`single.fly`)."""
     limits, reserve = replay.time_limits_s(batch, params, words.spec.step_s), replay.reserve_s(batch)
     flight = FlightInputs(**{f.name: getattr(inputs, f.name)[j: j + 1] for f in dataclasses.fields(FlightInputs)})
-    return single.fly(flight, batch.geometries[j], batch.approach_speeds[j], batch.sentences[j].grid, params, words,
+    winds = batch.flight_winds()
+    return single.fly(flight, batch.geometries[j], batch.sentences[j].grid, batch.sentences[j].positions, params, words,
                       step_s=batch.row_interval_s, time_limit_s=limits[j], reserve_s=reserve, stop_cycle=stop_cycle,
-                      superseded=superseded, seed=batch.sentences[j].seed)
+                      superseded=superseded, seed=batch.sentences[j].seed,
+                      winds=None if winds is None else winds.take([j]),
+                      then=None if then is None else (then[0], then[1].take([j])))
 
 
 def last_state_cycle(outcome: str, end_row: int) -> int:
@@ -153,7 +181,7 @@ def crossing_payload(verdict: Verdict, flown: Flown, j: int, geometry: AirportGe
     """A verdict's threshold crossing as the Training view draws it (None: no crossing): where it crossed, at which
     cycle from the first predicted step and which candidate; for an approach crossing the decision-altitude check (a
     record that decides nothing) with the DA point's place and height (None: no DA point), and the evaluation's verdict
-    on the crossing (`judge.landing_verdict`: pass or fail, the gates failed, each value with its bounds). Both are None
+    on the crossing (`landing_judge.landing_verdict`: pass or fail, the gates failed, each value with its bounds). Both are None
     on a crossing of another runway."""
     if verdict.crossing is None:
         return None

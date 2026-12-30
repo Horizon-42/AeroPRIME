@@ -3,7 +3,7 @@
  * -------------------
  * The pieces the Training 3D scene is built from (`hooks/useTrainingTrackLayer.ts`, `hooks/useTrainingLiveLayer.ts`): the
  * entity ids, the exporter's and the backend's coordinates as Cesium's flat arrays, and the few entity shapes every
- * layer draws — a line in the air (solid; dashed where terrain hides it), a line on the ground (always dashed, thinner
+ * layer draws — a line in the air (a track solid; dashed where terrain hides it, and a line that is no track), a line on the ground (always dashed, thinner
  * and fainter, so that it never reads as a track in the air: frontend §3 item 6, D159), a marker. Every coordinate is the
  * exporter's (lon / lat and heights computed in Python) or the backend's, but one picture: a heading word's FAN
  * (`trainingBandFan`), drawn from the exported target and tolerance — the band in plan; the verdict stays the
@@ -52,10 +52,9 @@ export const TRAINING_ENTITY = {
   /** The selected word: the rows it is in force, and its issue with its name. */
   focusStretch: "training-focus-stretch",
   focusIssue: "training-focus-issue",
-  /** The live executor's segment: its flown line, the aircraft flying it out, where it began and its ground trace. */
+  /** The live executor's segment: its flown line, the aircraft flying it out and its ground trace. */
   autopilotTrack: "training-autopilot-track",
   autopilotAircraft: "training-autopilot-aircraft",
-  autopilotStart: "training-autopilot-start",
   autopilotGround: "training-autopilot-ground",
   /** The aircraft at the selected time: the observed one, and the flown one. */
   aircraftObserved: "training-aircraft-observed",
@@ -214,7 +213,8 @@ export function trainingFocusStretch(track: TrainingTrack, fromS: number, toS: n
 
 // ── the shapes every layer draws ─────────────────────────────────────────────
 
-/** A line in the air: solid (``dashed``: dashed, a silent aircraft's or a loss no commanded aircraft answers for), and
+/** A line in the air: solid (``dashed``: dashed, a silent aircraft's track or a line that is no track — a loss of
+ *  separation: the user, 2026-11-22), and
  *  dashed where terrain hides it (a track that runs into a hill is a reading, not a rendering accident); `alpha` fades
  *  both. */
 export function airLine(
@@ -244,14 +244,16 @@ export function airLineRuns(id: string, name: string, positions: Cesium.Cartesia
   return runs;
 }
 
-/** A line draped on the ground, in ``css``: dashed, at `GROUND_LINE_ALPHA`; ``thin`` draws it 2 px instead of
- *  `GROUND_LINE_WIDTH` (a ground trace, under the envelopes that lie on it). */
+/** A ground line's look in ``css``: dashed, at `GROUND_LINE_ALPHA`; ``thin`` draws it 2 px instead of `GROUND_LINE_WIDTH` (a
+ *  ground trace, under the envelopes that lie on it). */
+export const groundLineLook = (css: string, thin = false) => ({ width: thin ? 2 : GROUND_LINE_WIDTH, material: dash(css, GROUND_LINE_ALPHA) });
+
+/** A line draped on the ground (`groundLineLook`). */
 export function groundLine(id: string, name: string | undefined, degrees: number[], css: string, thin = false): EntityOptions {
   return {
     id, name,
     polyline: {
-      positions: Cesium.Cartesian3.fromDegreesArray(degrees), clampToGround: true, width: thin ? 2 : GROUND_LINE_WIDTH,
-      material: dash(css, GROUND_LINE_ALPHA),
+      positions: Cesium.Cartesian3.fromDegreesArray(degrees), clampToGround: true, ...groundLineLook(css, thin),
     },
   };
 }
@@ -312,12 +314,28 @@ export function localNorth(position: Cesium.Cartesian3): Cesium.Cartesian3 {
   return Cesium.Cartesian3.normalize(new Cesium.Cartesian3(north.x, north.y, north.z), new Cesium.Cartesian3());
 }
 
-/** A procedure point in its chart symbol (`chartSymbols.ts`), ``size`` px, visible through terrain, with an optional label
- *  under it; ``courseDeg`` turns the symbol so that its up points along that true course (a threshold bar then lies across
- *  its runway), else the symbol stands upright on the screen. */
+/** A label at a point: its text, its offset on the screen (px; below the point unless said) and the side it is drawn on. */
+export interface PointLabel {
+  text: string;
+  offset?: [number, number];
+  origin?: Cesium.HorizontalOrigin;
+}
+
+function pointLabel(label: PointLabel | undefined, css: string, belowPx: number): Cesium.LabelGraphics.ConstructorOptions | undefined {
+  if (label === undefined) return undefined;
+  return {
+    text: label.text, font: "600 12px sans-serif", fillColor: colour(css), outlineColor: Cesium.Color.BLACK, outlineWidth: 3,
+    style: Cesium.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new Cesium.Cartesian2(...(label.offset ?? [0, belowPx])),
+    horizontalOrigin: label.origin ?? Cesium.HorizontalOrigin.CENTER, disableDepthTestDistance: Number.POSITIVE_INFINITY,
+  };
+}
+
+/** A point in its symbol (`chartSymbols.ts`: a procedure point, an end of a loss of separation),
+ *  ``size`` px, visible through terrain, with an optional label; ``courseDeg`` turns the symbol so that its up points along
+ *  that true course (a threshold bar then lies across its runway), else the symbol stands upright on the screen. */
 export function fixMarker(
-  id: string, name: string, position: Cesium.Cartesian3, symbol: ChartSymbol, css: string, size: number, label?: string,
-  courseDeg?: number, labelOffset: Cesium.Cartesian2 = new Cesium.Cartesian2(0, size / 2 + 10),
+  id: string, name: string, position: Cesium.Cartesian3, symbol: ChartSymbol, css: string, size: number, label?: PointLabel,
+  courseDeg?: number,
 ): EntityOptions {
   return {
     id, name, position,
@@ -327,26 +345,18 @@ export function fixMarker(
       // Exact with north up on the screen; Cesium's aligned-axis angle skews it by up to ~16° at other camera headings.
       ...(courseDeg === undefined ? {} : { alignedAxis: localNorth(position), rotation: -Cesium.Math.toRadians(courseDeg) }),
     },
-    label: label === undefined ? undefined : {
-      text: label, font: "600 12px sans-serif", fillColor: colour(css), outlineColor: Cesium.Color.BLACK, outlineWidth: 3,
-      style: Cesium.LabelStyle.FILL_AND_OUTLINE, pixelOffset: labelOffset, disableDepthTestDistance: Number.POSITIVE_INFINITY,
-    },
+    label: pointLabel(label, css, size / 2 + 10),
   };
 }
 
-/** A point that stays visible through terrain, with an optional label under it. */
+/** A label alone, at ``position``. */
+export function textMarker(id: string, name: string, position: Cesium.Cartesian3, css: string, label: PointLabel): EntityOptions {
+  return { id, name, position, label: pointLabel(label, css, 0) };
+}
+
+/** An aircraft's point, where the aircraft is, visible through terrain, with an optional label under it. */
 export function marker(
   id: string, name: string, position: Cesium.Cartesian3, css: string, size: number, label?: string,
-  labelOffset: Cesium.Cartesian2 = new Cesium.Cartesian2(0, 18),
-  labelOrigin: Cesium.HorizontalOrigin = Cesium.HorizontalOrigin.CENTER,
 ): EntityOptions {
-  return {
-    id, name, position,
-    point: pointGraphics(css, size),
-    label: label === undefined ? undefined : {
-      text: label, font: "600 12px sans-serif", fillColor: colour(css), outlineColor: Cesium.Color.BLACK, outlineWidth: 3,
-      style: Cesium.LabelStyle.FILL_AND_OUTLINE, pixelOffset: labelOffset, horizontalOrigin: labelOrigin,
-      disableDepthTestDistance: Number.POSITIVE_INFINITY,
-    },
-  };
+  return { id, name, position, point: pointGraphics(css, size), label: pointLabel(label === undefined ? undefined : { text: label }, css, 18) };
 }

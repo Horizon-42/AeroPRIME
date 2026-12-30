@@ -4,12 +4,15 @@ import math
 
 import numpy as np
 import pytest
+from final_approach.fas_geometry import fas_course_geometry
+from final_approach.glidepath import curvature_radius_m
 
-from procedure.constraint import ProcedureConstraint
+from optimization.procedure.constraint import ProcedureConstraint
+from optimization.procedure.tests.payload import constraint_from_payload
 from flight_scenarios import procedure_final
-from procedure.segments import build_constraint_segments
+from optimization.procedure.segments import build_constraint_segments, runway_length_m
 
-import approach_constraints as ac
+import optimization.approach_constraints as ac
 from geokit import DEG2RAD, FT_M, WGS84_A
 
 TARGET_LAT, TARGET_LON, TARGET_ALT = 35.0, -78.0, 120.0
@@ -23,7 +26,7 @@ def _lat_n_metres_north(n_m: float) -> float:
 def _payload():
     # IF (11 km north) -> FAF (5 km north) -> threshold (at target); cumulative dist from the IF.
     return {
-        "procedureUid": "P", "airportIcao": "KRDU", "runwayIdent": "05L", "branchId": "B",
+        "procedureUid": "P", "airportIcao": "KRDU", "runwayIdent": "RW05L", "branchId": "B",
         "approachCourseDeg": 180.0, "nominalSpeedKt": 180.0,
         "glidepath": {"angleDeg": 3.0, "tchFt": 55.0},
         "waypoints": [
@@ -42,7 +45,7 @@ def _payload():
 
 
 def _build():
-    pc = ProcedureConstraint.from_payload(_payload())
+    pc = constraint_from_payload(_payload())
     return build_constraint_segments(pc, TARGET_LAT, TARGET_LON, TARGET_ALT)
 
 
@@ -76,6 +79,12 @@ def test_final_lpv_geometry():
     assert lpv.tdze_m + lpv.tch_m == pytest.approx(TARGET_ALT)
     # GARP/FPAP are past the LTP on the inbound axis (north side here -> negative n)
     assert lpv.garp_ne[0] < 0.0 and lpv.fpap_ne[0] < 0.0
+    # the cone of the runway's length (KRDU 05L's CIFP record, longer than the 9023 ft floor), as the judge's finals
+    length = runway_length_m(constraint_from_payload(_payload()))
+    assert length > 9023.0 * FT_M
+    assert float(np.hypot(*lpv.fpap_ne)) == pytest.approx(fas_course_geometry(length).d_fpap_m)
+    # the glidepath over the curved earth: the radius along the inbound course (north to south here) at the target
+    assert lpv.radius_m == pytest.approx(curvature_radius_m(TARGET_LAT, 180.0))
     # flexible-join vertical gate: FAF at 5 km on the course; the pre-FAF floor is the FAF's
     # own at-or-above altitude (1253 ft)
     assert lpv.d_faf_m == pytest.approx(5000.0, rel=1e-3)
@@ -83,7 +92,7 @@ def test_final_lpv_geometry():
 
 
 def test_threshold_waypoint_maps_to_origin():
-    pc = ProcedureConstraint.from_payload(_payload())
+    pc = constraint_from_payload(_payload())
     frame = ac.TargetFrame(TARGET_LAT, TARGET_LON)
     assert np.allclose(frame.to_ne(pc.waypoints[-1].lat_deg, pc.waypoints[-1].lon_deg), [0.0, 0.0])
 
@@ -96,14 +105,14 @@ def test_a_procedure_without_a_leg_is_refused():
     payload = _payload()
     payload["waypoints"] = payload["waypoints"][:1]
     with pytest.raises(ValueError, match="no leg to constrain"):
-        build_constraint_segments(ProcedureConstraint.from_payload(payload), TARGET_LAT, TARGET_LON, TARGET_ALT)
+        build_constraint_segments(constraint_from_payload(payload), TARGET_LAT, TARGET_LON, TARGET_ALT)
 
 
 def test_warns_on_excessive_pfaf_intercept():
     # IF offset far east so the IF->FAF track meets the (due-south) final course at ~45°.
     payload = _payload()
     payload["waypoints"][0]["lonDeg"] = _lon_e_metres_east(6000.0)
-    pc = ProcedureConstraint.from_payload(payload)
+    pc = constraint_from_payload(payload)
     with pytest.warns(UserWarning, match="intercept angle"):
         build_constraint_segments(pc, TARGET_LAT, TARGET_LON, TARGET_ALT)
 
@@ -141,7 +150,7 @@ def test_the_seam_faf_read_agrees_with_this_parser_on_the_local_documents():
 
 def test_a_procedure_without_a_faf_a_glidepath_or_a_tch_is_refused():
     from dataclasses import replace
-    from procedure.constraint import Glidepath, ProcedureConstraintWaypoint
+    from optimization.procedure.constraint import Glidepath, ProcedureConstraintWaypoint
 
     def wp(ident, lat, lon, role):
         return ProcedureConstraintWaypoint(
@@ -160,3 +169,12 @@ def test_a_procedure_without_a_faf_a_glidepath_or_a_tch_is_refused():
         build_constraint_segments(replace(pc, glidepath=None), 35.88, -78.78, 130.0)
     with pytest.raises(ValueError, match="no coded threshold crossing height"):     # KRDU RW32, KSMF RW35R
         build_constraint_segments(replace(pc, glidepath=Glidepath(3.0, None)), 35.88, -78.78, 130.0)
+
+
+@pytest.mark.parametrize("ident", ["05L", None])
+def test_a_procedure_without_a_runway_ident_is_refused(ident):
+    """The cone is the runway's length (O16): a procedure that names no ``RW…`` runway has none, and is refused by
+    name rather than looked up under a wrong key."""
+    pc = constraint_from_payload({**_payload(), "runwayIdent": ident})
+    with pytest.raises(ValueError, match="no runway ident"):
+        build_constraint_segments(pc, TARGET_LAT, TARGET_LON, TARGET_ALT)

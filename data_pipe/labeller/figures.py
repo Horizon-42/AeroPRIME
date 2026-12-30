@@ -1,6 +1,6 @@
 """One flight's instruction sequence (its sentence) drawn over its track, for checking the labeller by eye: the plan
 view with the heading words (relative to the runway's course), the go-arounds and the capture, the altitude against
-distance flown with the altitude and angle words and their tubes, the ground speed against time with the speed words.
+distance flown with the altitude words and their tubes, the ground speed against time with the speed words.
 
 Design: vocabulary.md §3.4 (D58)."""
 
@@ -13,19 +13,22 @@ import numpy as np
 from vocabulary.airport import AirportGeometry
 from labeller.read import Reading, admit
 from vocabulary.checks import tube_bounds
+from vocabulary.positions import positions_in_force
+from wind.field import WindField
 from vocabulary.signals import FlightSignals
 from vocabulary.spec import VocabularySpec
-from vocabulary.words import ANGLE, HEADING, RUNWAY, RUNWAY_GO_AROUND, SPEED, UNCHANGED, Words
+from vocabulary.words import HEADING, RUNWAY, RUNWAY_GO_AROUND, SPEED, UNCHANGED, Words
 
 
 def draw_flight(signals: FlightSignals, reading: Reading, geometry: AirportGeometry, spec: VocabularySpec,
-                path: Path) -> None:
+                path: Path, wind: WindField | None = None) -> None:
+    """``wind``: the airport's field under an air spec (`labeller.air`)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     words = Words(spec)
-    flight = admit(signals, geometry, spec)          # the rows the sentence covers
+    flight = admit(signals, geometry, spec, wind)    # the rows the sentence covers
     signals, smoothed = flight.signals, flight.smoothed
     candidate = geometry.candidates[reading.runway_index]
     grid = reading.words
@@ -57,19 +60,14 @@ def draw_flight(signals: FlightSignals, reading: Reading, geometry: AirportGeome
     s = smoothed.distance_m
     vertical.plot(s / 1000, signals.altitude_m, color="0.75", lw=1, label="altitude (raw)")
     vertical.plot(s / 1000, smoothed.altitude_m, color="k", lw=1, label="altitude (smoothed)")
-    angle_rows = list(np.nonzero(grid[:, ANGLE] != UNCHANGED)[0])
     elevation = geometry.elevation_m              # the tubes are on the height above airport elevation E, drawn in MSL
     for word, first, stop, low, high in tube_bounds(reading.instructions, s, smoothed.altitude_m - elevation, spec,
-                                                    words):
+                                                    words, every=1, ramp=None):       # the observed track
         vertical.fill_between(s[first: stop] / 1000, low + elevation, high + elevation, color="tab:orange",
                               alpha=0.25, lw=0)
-        target = words.altitude_msl_m(word.value, elevation)
-        label = "no level-off" if target is None else f"{target:.0f} m"
-        vertical.annotate(label, (s[word.row] / 1000, smoothed.altitude_m[word.row]), fontsize=8, color="tab:orange",
+        target = words.band_value(word.column, word.value, word.position) + elevation
+        vertical.annotate(f"{target:.0f} m", (s[word.row] / 1000, smoothed.altitude_m[word.row]), fontsize=8, color="tab:orange",
                           xytext=(2, 6), textcoords="offset points")
-    for row in angle_rows:
-        vertical.annotate(f"{words.angle_deg(int(grid[row, ANGLE])):.1f}°", (s[row] / 1000, smoothed.altitude_m[row]),
-                          fontsize=7, color="tab:purple", xytext=(2, -12), textcoords="offset points")
     vertical.axhline(candidate.elevation_m, color="k", lw=0.5, ls=":")
     vertical.set_xlabel("distance flown (km)")
     vertical.set_ylabel("altitude MSL (m)")
@@ -80,13 +78,9 @@ def draw_flight(signals: FlightSignals, reading: Reading, geometry: AirportGeome
     speed.plot(t, signals.ground_speed_mps, color="0.75", lw=1, label="ground speed (raw)")
     speed.plot(t, smoothed.ground_speed_mps, color="k", lw=1, label="ground speed (smoothed)")
     speed_rows = list(np.nonzero(grid[:, SPEED] != UNCHANGED)[0]) + [len(grid)]
+    placed = positions_in_force(grid, reading.positions)[:, SPEED]
     for start, stop in zip(speed_rows, speed_rows[1:]):
-        target = words.speed_mps(int(grid[start, SPEED]))
-        if target is None:
-            speed.axvspan(t[start], t[stop - 1], color="tab:gray", alpha=0.15, lw=0)
-            speed.annotate("unspecified", (t[start], smoothed.ground_speed_mps[start]), fontsize=8, xytext=(2, 6),
-                           textcoords="offset points")
-            continue
+        target = words.band_value(SPEED, int(grid[start, SPEED]), float(placed[start]))
         speed.fill_between(t[start:stop], target - spec.speed_tolerance_mps, target + spec.speed_tolerance_mps,
                            color="tab:cyan", alpha=0.25, lw=0)
         speed.annotate(f"{target:.0f}", (t[start], target), fontsize=8, xytext=(2, 6), textcoords="offset points")

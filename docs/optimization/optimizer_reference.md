@@ -114,7 +114,7 @@ gets a new ID here and ONE new line in the index.**
   is swept against the UNION of all sibling reference dirs, never one dataset's roster (that
   would delete the other's tracks).
 - **Note (2026-09-25):** `write_reference_records` finds each scenario's observed flight by
-  `flight_key` (`flight_scenarios.identity`, the key its filenames already are); it matched on
+  `flight_key` (`trajectory_data_process.identity`, the key its filenames already are); it matched on
   `(id, icao24, landing_time_utc)` before — the same flights, one identity fewer.
 
 ### O11 · stale-artifact hygiene (write side)
@@ -129,7 +129,7 @@ gets a new ID here and ONE new line in the index.**
   prepared-input signatures before reuse. Record-filename suffixes + `REFERENCES_DIR` + the
   `summary.json` row shape (`summary_row`) + the reference cache contract
   (`REFERENCE_CACHE_SCHEMA`, `file_sha256`, `observed_track_path`) are single-sourced in
-  `optimization/evaluation_export.py` — the pipeline runner imports them (its restated
+  `simulation/judge/record_files.py` — the pipeline runner imports them (its restated
   mirror is gone).
 - **Note (2026-09-25):** `summary_row` reads the scenario source's identity fields as REQUIRED
   (`ROW_REQUIRED_SOURCE_FIELDS`: `id`, `icao24`, `landing_time_utc`, `arr_airport`, `runway`,
@@ -150,22 +150,22 @@ gets a new ID here and ONE new line in the index.**
   window records live in the top-level `traffic_scene` (one definition for both sides); `traffic/rules.py` is the one
   adapter that reads the rules. `traffic/tests/test_rules.py` pins the rules' results on fixed scenes and checks (AST)
   that no traffic module imports `ts_transformer` or torch and only the adapter reads the rules.
-- **The judge's inputs are the two-tier scene's** (2026-11-03, the optimizer audit): the runway-relative geometry,
-  ESTABLISHED and the losses at an instant come from `traffic_scene.final` / `traffic_scene.separation.step_losses`, the
-  approach clock from `Separation.approach_clock_m`; `traffic/runways.py` keeps only the window's runways. Three
-  differences closed: the cone is the runway's length (was the 9023 ft floor: on runways > 2,750 m the cone narrows,
-  KSJC at 10 km 399 m half-width, was 457 m); an aircraft past its threshold is not established (was: still established
-  to the GARP) — but an aircraft over its threshold at a judged instant (its crossing, which a replay or a record ends a
-  few cm past) is judged AT it (`check._scene`), as the two-tier scene judges it at its last row before the crossing,
-  so the aircraft behind still answers an in-trail loss and the "past" case never arises at a judged instant; the FAF distance is the CIFP FAF projected on the course, as the two-tier finals (was the coded path
-  length; ≤ 1 m apart on all 17 KRDU/KSJC/KSMF/KAUS runways). Still each side's own: the track (the optimizer: the
-  replay's ψ, a recorded aircraft's ±1 s chord; the two-tier: the 2 s chord before the row, its only data) and the
-  frame (the optimizer: the commanded target's frame; the two-tier: the airport frame). Since 2026-11-14 (architecture
-  plan step 4.5c) each recorded aircraft is judged on its runway in force R and go-around flag G at the instant, as the
-  two-tier scene gives them (`RecordedFlight.runway_in_force`, `.go_around`; a layer flight's from
-  `Recorded.runway_in_force`, the one rule; no R: off the approach clock; G: not established); the commanded aircraft
-  flies its runway with G off. The frame stays the commanded target's runway frame (the user, 2026-11-14: the frame is
-  not part of the window rebuild; `traffic/runways.py` kept).
+- **The judge at an instant IS the window layer's** (architecture review 1.1, 2026-11-20; the user: "一项一项来"):
+  `check.check` builds the instant's aircraft on the airport's chart (`AirportGeometry.frame`, carried by
+  `Traffic.geometry` from the layer window) and calls `traffic_windows.judge.traffic` and `step_losses` — the judge
+  every method's windows are published by (`evaluation.windows.judge`). So the optimizer plans against the same
+  geometry, the same "established" (`vocabulary.established_at`: the finals of `labeller.procedure.airport_finals`, the
+  cone of the runway's length, the CIFP FAF projected on the course) and the same motion (the displacement over the 2 s
+  row before, `Traffic.row_s`; before its first flown instant the commanded aircraft's is read off its record) as the
+  judge that grades it. Each recorded aircraft is judged on its runway in force R and go-around flag G at the instant
+  (`RecordedFlight.runway_in_force`, `.go_around`: the layer's `Recorded.runway_in_force`, the one rule). An aircraft
+  over its threshold (a recorded arrival at its last sample, the commanded aircraft at its replay's end) is judged where
+  it is, marked over (the wake minimum behind it), and the commanded aircraft over its threshold answers for nothing —
+  as the layer's judges read a landed aircraft (until 2026-11-20 the optimizer judged it AT the threshold, still
+  established). The solver keeps its own frame (`Window.frame`, the commanded target's) for its rows. Records:
+  `optimization-traffic-v7`, `-block-v7`, `-joint-v3` (the field `runways_without_faf` deleted: every candidate has a
+  final). History: 2026-11-03 the inputs became the two-tier scene's through `traffic_scene.final` (the cone of the
+  runway's length, the FAF projected, past the threshold not established); 2026-11-14 R and G by sample.
 - **The Solve view's job flies the layer's windows too** (2026-11-14, architecture plan step 4.5e): the line's worker
   makes the edited window as the optimizer flies it (`layer_window.optimizer_window`, the page's pinned runways as
   ``runways``) and passes it as JSON (`OptimizerWindow.to_json`); the job puts the page's start in place of each
@@ -411,7 +411,7 @@ gets a new ID here and ONE new line in the index.**
   `_STALL_MARGIN = 1.10` on the project stall model. Its former `V_ref` cap was removed on 2026-09-24
   because it cannot bind: 1.10 · V_s1g is at most 0.93 × the published lower edge on every buildable
   airframe (`test_the_stall_margin_floor_stays_below_every_published_lower_edge`). The floor itself
-  still comes from the stall model (the open items #23, remaining half).
+  still comes from the stall model (`notes/code-health-followups.md` #23, remaining half).
 - **Interactive default floor**: `CollocationOptimizer` without `min_speed_ms` (the backend's optimize
   path) floors the whole path at `approach.minimum_speed_ms(initial mass)`, the gate's 1-g lower edge;
   `CasadiOptimizer(..., mass_kg)` builds its NLP with the floor at the given solve mass. The backend
@@ -428,3 +428,31 @@ gets a new ID here and ONE new line in the index.**
 - The benchmark scripts (`solver_backend_benchmark.py`, `collocation_scheme_comparison.py`,
   `geodetic_vs_reanchored_error.py`) start from `V_ref(MTOW)` + 10–12 m/s, so their printed numbers
   shift on a re-run.
+
+### O16 · the constrained final is the judge's geometry
+
+- **The cone of the runway's length** (architecture review 1.3, 2026-11-20): `procedure.segments._lpv_spec` builds the
+  LPV cone (`final_approach.fas_geometry.fas_course_geometry`) of the runway the procedure lands on, its length from the
+  CIFP Runway record (`harvest.airports.runway_lengths_m`, `data_roots.CIFP_FILE`; the document's `RW05L` read as
+  `05L`, `segments.runway_length_m`), as the judge's finals (`labeller.procedure.airport_finals`). Until then the 9023 ft
+  floor: on a runway longer than 2,750 m the corridor the plan kept was wider than the cone that judges "established".
+- **The glidepath over the curved earth** (architecture review 1.4): `approach_constraints.vertical.glidepath_altitude`
+  is TDZE plus the one formula `final_approach.glidepath.glidepath_height_m` (TCH + d·tan θ + d²/(2R), R the radius of
+  curvature along the inbound course at the target, `LpvFinalSpec.radius_m`), the formula the landing judge's decision
+  check, the procedure masks and the corrector read. The flat line was 8 m low at 10 km, 31 m at 20 km.
+- **Records**: a constrained recipe stamps `final_geometry` (`optimization_run_config.FINAL_GEOMETRY`); a record solved
+  on the old geometry has none and never resumes into a new batch. Every published optimizer number is from the old
+  geometry and must be made again before it is quoted.
+
+### O17 · a loss's row follows its measure
+
+- **The row family is the requirement's measure** (judge rules J-e, 2026-11-23; design
+  `docs/simulation/traffic_scene/judge_rules.md` §7): `traffic_scene.separation.Loss` carries `measure` and `heights`,
+  the optimizer's `Conflict` copies them and `traffic/rows.row_spec` reads only those — M1 `either` (heights) or
+  `horizontal`, M3 `crossing`, M4 `landing_after` (the wake), M5/M6 `landing_after` (J14, J15 on the landed commanded
+  aircraft: the earliest landing from which the departure's record keeps the rule, `check.landing_clear_s`), M2 the
+  flown release on the one node nearest the roll start, M2e the estimate row (`ifr-departures-v1`).
+- **A release decided before the solve** (the roll start before the window's start) has no row: a window left with
+  only such losses ends `decided_before_solve`, in M1 (`loop.py`) and M3 (`joint._rowable`).
+- Until 2026-11-23 the family was the loss's kind; J14 and J15 at the landing (answered since 7811d278) had no row and
+  ended the re-solve as `solve_failed`.

@@ -29,10 +29,11 @@ import_roots.install()
 
 import torch  # noqa: E402
 
-from labeller.closed_loop import open_closed_loop  # noqa: E402
+from ts_transformer.autopilot.closed_loop import open_closed_loop  # noqa: E402
 from ts_transformer.campaign.multi_readout import selection_readout, selection_windows, window_record  # noqa: E402
 from ts_transformer.campaign.multi_round import stage_d  # noqa: E402
-from ts_transformer.campaign.multi_settings import multi_settings_of, span_key  # noqa: E402
+from ts_transformer.campaign.multi_settings import multi_settings_of  # noqa: E402
+from traffic_windows.multi import span_key  # noqa: E402
 from ts_transformer.experiments.multi_validation import MULTI_VALIDATION_SCHEMA  # noqa: E402
 from ts_transformer.campaign.round_loop import inputs_here  # noqa: E402
 from ts_transformer.campaign.round_settings import open_context, split_data  # noqa: E402
@@ -40,6 +41,7 @@ from io_utils import utc_now, write_json_atomic  # noqa: E402
 from ts_transformer.prior.checkpoint import readable_identity  # noqa: E402
 from ts_transformer.prior.source import require_selection_of  # noqa: E402
 from ts_transformer.repo_layout import git_state  # noqa: E402
+from ts_transformer.post.conformance import census_edges  # noqa: E402
 
 MODELS = ("base", "start")
 campaign, which, out, SPLIT = REPO / sys.argv[1], sys.argv[2], REPO / sys.argv[3], sys.argv[4]
@@ -59,10 +61,10 @@ settings = multi_settings_of(record)
 inputs = inputs_here(record["inputs"])
 instructions, executor = Path(inputs["instructions"]), Path(inputs["executor"])
 open_closed_loop(instructions, executor)
-edges_reference = Path(inputs["windows"]) / "conformance" / "edges.npz"
+edges_reference = census_edges(inputs["windows"])
 context = open_context(Path(inputs["prior"]), instructions, executor, edges_reference, device,
                        Path(inputs["procedure_root"]), formal=True,
-                       procedure_rules=settings.procedure_rules, data=False,
+                       masks=settings.masks, data=False,
                        splits=())
 stage = stage_d()
 model, _ = stage.start_model(context, settings) if which == "base" else stage.start(context, settings)

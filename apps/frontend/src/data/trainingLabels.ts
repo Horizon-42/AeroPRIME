@@ -17,7 +17,8 @@ export interface TrainingLabels {
   runways: boolean;
 }
 
-let labels: TrainingLabels = { aircraft: true, failures: true, runways: true };
+/** All off until switched on (the user, 2026-11-22). */
+let labels: TrainingLabels = { aircraft: false, failures: false, runways: false };
 const listeners = new Set<() => void>();
 
 export function setTrainingLabels(name: keyof TrainingLabels, shown: boolean): void {

@@ -19,8 +19,9 @@ from ts_transformer.post.branches import Group, Placed, Sentence, samples
 from ts_transformer.post.edges import TOKEN_FEATURES
 from ts_transformer.post.loss import PieceMemory, Samples, base_log_probability
 from ts_transformer.post.traffic_attention import Traffic, parameter_groups, traffic_of
+from ts_transformer.tests.support import FLOWN_TOLERANCE_M
 from ts_transformer.prior.batch import collate
-from ts_transformer.prior.speaker import SAID
+from ts_transformer.prior.speaker import NUMBERS_PER_ROW, SAID
 from ts_transformer.prior.train import masked_log_probability
 from ts_transformer.tests.test_window_loop import CPU, _with_module, setup  # noqa: F401
 from ts_transformer.tests.test_post_window_multi import JOINS, _inputs, _multi, _numbers
@@ -69,7 +70,7 @@ def _flown(loop, numbers, until=TICKS, extras=None, ended=False):
             assert loop.speaking.alive.all()
             loop.speaking.end(np.arange(len(loop.order)) == 0)
         roles = loop.speaking.roles()
-        loop.step(np.stack([n.random(len(COLUMNS)) if r == SAID else np.zeros(len(COLUMNS))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
                             for n, r in zip(numbers, roles)]))
     return loop
 
@@ -84,6 +85,11 @@ def _window_group(loop, b, joins=JOINS):
 
 
 # ---- the sentences of a loop on a window's ticks (prior §7 item 4)
+def _identical(a, b):
+    """Two tensors equal value by value, NaN where the other is NaN (a position not said)."""
+    return a.shape == b.shape and bool(((a == b) | (a.isnan() & b.isnan()) if a.is_floating_point() else a == b).all())
+
+
 def test_sentences_placed_at_their_starts_are_the_batch_moved_and_without_starts_todays(setup):
     """D212 (3): no starts, or every start 0, is today's batch bit for bit; with starts each sentence's rows are its own
     from its start, the rows before it not present and not asked, its first predicted step moved with it."""
@@ -93,13 +99,13 @@ def test_sentences_placed_at_their_starts_are_the_batch_moved_and_without_starts
     sentences = loop.speaking.sentences("train")
     today = collate(sentences, CPU)
     for same in (collate(sentences, CPU, None), collate(sentences, CPU, [0] * len(JOINS))):
-        assert all(torch.equal(a, b) for a, b in zip(today, same))
+        assert all(_identical(a, b) for a, b in zip(today, same))
     placed = collate(sentences, CPU, list(JOINS))
     for b, (j, sentence) in enumerate(zip(JOINS, sentences)):
         n = sentence.rows
         for name, value in zip(today._fields, today):
             if name != "valid":
-                assert torch.equal(getattr(placed, name)[b, j:j + n], value[b, :n]), name
+                assert _identical(getattr(placed, name)[b, j:j + n], value[b, :n]), name
         assert not placed.present[b, :j].any() and not placed.asked[b, :j].any() and not placed.first[b, :j].any()
         assert not placed.present[b, j + n:].any()
     with pytest.raises(ValueError, match="a start of 0 or more"):
@@ -178,7 +184,8 @@ def test_with_the_module_at_zero_the_loop_says_its_starts_words(setup):
     a = loop_of(one.eval()).run(_numbers(len(JOINS)))
     b = loop_of(two.eval(), **_options(s)).run(_numbers(len(JOINS)))
     for x, y in zip(a, b):
-        assert np.array_equal(x.words, y.words) and np.array_equal(x.states, y.states)
+        assert np.array_equal(x.words, y.words)
+        assert np.allclose(x.states, y.states, rtol=0.0, atol=FLOWN_TOLERANCE_M)          # §6.4: positions float
         assert (x.outcome, x.reward, x.loss_step, x.other) == (y.outcome, y.reward, y.loss_step, y.other)
 
 
@@ -193,7 +200,8 @@ def test_without_the_cache_the_loop_says_and_flies_what_it_does_with_it(setup):
     cached = loop_of(model, **_options(s)).run(_numbers(len(JOINS)))
     uncached = loop_of(model, **_options(s), cache=False).run(_numbers(len(JOINS)))
     for x, y in zip(cached, uncached):
-        assert np.array_equal(x.words, y.words) and np.array_equal(x.states, y.states)
+        assert np.array_equal(x.words, y.words)
+        assert np.allclose(x.states, y.states, rtol=0.0, atol=FLOWN_TOLERANCE_M)          # §6.4: positions float
         assert (x.outcome, x.reward, x.loss_step, x.other) == (y.outcome, y.reward, y.loss_step, y.other)
         np.testing.assert_allclose(y.word_probability, x.word_probability, rtol=1e-5)
 
@@ -212,7 +220,9 @@ def test_a_window_samples_log_probability_is_the_speakers(setup, ended):
     assert not ended or loop.speaking.start + len(loop.speaking.said(0)) == ENDED_AT
     speaker = loop.speaking.speaker
     said_rows = np.stack(speaker.said_rows, axis=1)                                  # [B, rows]
-    drawn = np.stack(speaker.drawn_probability, axis=1)                              # [B, rows, 5]
+    # each word's log-probability as drawn: the classes', then the position parts' (`prior.train.DRAWN_TERMS`)
+    drawn = np.concatenate((np.log(np.stack(speaker.drawn_probability, axis=1)),
+                            np.stack(speaker.drawn_position_log_p, axis=1)), axis=2)
     read_apart = 0
     for b in range(len(JOINS)):
         words = len(loop.speaking.said(b))
@@ -222,7 +232,7 @@ def test_a_window_samples_log_probability_is_the_speakers(setup, ended):
             log_p = masked_log_probability(model, window.rows, window.permitted, window.traffic)
         owner = window.counted[0]
         assert int(owner.sum()) == words and len(expected) == words
-        ratio = np.exp(log_p[0][owner].numpy() - np.log(expected))
+        ratio = np.exp(log_p[0][owner].numpy() - expected)
         assert np.abs(ratio - 1.0).max() < 1e-5, b
         alone = Traffic(window.traffic.tokens, window.traffic.present)
         with torch.no_grad():
@@ -245,7 +255,7 @@ def test_no_aircraft_reads_a_word_said_to_another_in_its_own_tick(setup):
         loop = loop_of(model, **_options(s))
         while loop.speaking.alive.any() and loop.speaking.t <= tick:
             roles = loop.speaking.roles()
-            row = np.stack([n.random(len(COLUMNS)) if r == SAID else np.zeros(len(COLUMNS))
+            row = np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
                             for n, r in zip(numbers, roles)])
             if shifted and loop.speaking.t == tick:
                 row[c] = (row[c] + 0.5) % 1.0
@@ -306,6 +316,29 @@ def test_the_base_reads_only_the_counted_sentences_of_window_samples(setup):
     with torch.no_grad():
         assert torch.equal(base_log_probability(base, alone, log_p[:2]),
                            masked_log_probability(base, alone.rows, alone.permitted))
+
+
+def test_a_pull_reference_with_traffic_modules_reads_every_sentence_with_the_traffic_input(setup):
+    """The KL term's other model (the user 2026-12-17, `Settings.kl_reference` start): a reference with traffic modules
+    reads every sentence of a window sample, with the traffic input; its read is the full one, not the model's own on
+    the sentences without counted rows."""
+    s = setup
+    _, loop_of = _multi(s)
+    model = _version_2(s["base"], joint_weights=True)
+    loop = _flown(loop_of(model, **_options(s)), _numbers(len(JOINS)))
+    window = samples([_window_group(loop, 1)], CPU)
+    reference = copying.deepcopy(model)
+    generator = torch.Generator().manual_seed(5)
+    with torch.no_grad():
+        for p in reference.parameters():
+            p.add_(torch.randn(p.shape, generator=generator) * 0.05)
+        log_p = masked_log_probability(model, window.rows, window.permitted, window.traffic)
+        full = masked_log_probability(reference, window.rows, window.permitted, window.traffic)
+        read = base_log_probability(reference, window, log_p)
+    owners = window.counted.any(dim=1)
+    assert not bool(owners.all())
+    assert torch.allclose(read, full, atol=1e-5)
+    assert not torch.allclose(read[~owners], log_p[~owners], atol=1e-3)
 
 
 # ---- the round and the campaign
@@ -526,6 +559,127 @@ def test_d221_a_grpo_round_with_whole_windows_gives_each_sentence_its_window(set
             assert np.array_equal(x.rows.time_s, y.rows.time_s) and (x.reward, x.until) == (y.reward, y.until)
 
 
+@pytest.mark.parametrize("chosen", ["all", "from_1", "reversed"])
+def test_one_window_sample_for_each_window_and_run_gives_the_loss_and_the_gradient_of_one_for_each_aircraft(setup,
+                                                                                                           chosen):
+    """`samples`' ``merge_windows`` (the user 2026-11-28): the groups of a window's commanded aircraft give one window
+    sample for each run, every aircraft's own rows counted with its own advantage and weight, in place of one window
+    sample for each aircraft's sentence — a third of the rows here (three aircraft) and the parts and the gradient of
+    `update_step` of the samples apart, to float rounding; also where a window's first group is not its aircraft 0's
+    (``from_1``: aircraft 0's group uninformative and left out; ``reversed``). Refused by name without the windows, and
+    for a sentence without its run."""
+    from ts_transformer.campaign.grpo_round import Rules, sampled_round
+    from ts_transformer.multi import credit
+    from ts_transformer.post.loss import PassStart, update_step
+
+    s = setup
+    multi, loop_of = _multi(s)
+    parts = loop_of.parts
+    model = _version_2(s["base"], joint_weights=True)
+    found = sampled_round(model, parts["start"], [multi], [5], _inputs(s, parts), split="train", draws=3,
+                          rules=Rules(**credit.rules(1337, 0)), loop_options=_options(s), whole_windows=True)
+    groups = [replace(g, continuations=(replace(g.continuations[0], reward=1.0 + 0.5 * g.varied),
+                                        *g.continuations[1:])) for g in found.groups]
+    assert len(groups) == len(JOINS) and all(x.run is not None for g in groups for x in g.sentences)
+    first_aircraft = next(g for g in groups if g.varied == 0)
+    weights = [1.0, 0.5, 2.0]
+    order = {"all": [0, 1, 2], "from_1": [1, 2], "reversed": [2, 1, 0]}[chosen]
+    groups, weights = [groups[i] for i in order], [weights[i] for i in order]
+    apart = samples(groups, CPU, weights)
+    together = samples(groups, CPU, weights, merge_windows=True)
+    assert len(together.rows.present) * len(order) == len(apart.rows.present)
+    assert int(together.counted.sum()) == int(apart.counted.sum())
+    start, base = PassStart(model), s["base"].eval()
+    with torch.no_grad():                                              # the model moved since it spoke
+        generator = torch.Generator().manual_seed(4)
+        for p in model.parameters():
+            p.add_(torch.randn(p.shape, generator=generator) * 0.02)
+    results = []
+    for chosen in (apart, together):
+        model.zero_grad(set_to_none=True)
+        made = update_step(model, start, base, [chosen], None)
+        results.append((made, [None if p.grad is None else p.grad.clone() for p in model.parameters()]))
+    (a, grads_a), (b, grads_b) = results
+    for name in ("loss", "surrogate", "kl"):
+        assert torch.allclose(getattr(a, name), getattr(b, name), atol=1e-6, rtol=1e-5), name
+    assert a.words == b.words and any(g is not None for g in grads_a)
+    assert all((x is None) == (y is None) and (x is None or torch.allclose(x, y, atol=1e-6, rtol=1e-4))
+               for x, y in zip(grads_a, grads_b))
+    unplaced = [replace(g, first=replace(g.first, window=None), continuations=tuple(replace(x, window=None)
+                                                                                  for x in g.continuations))
+                for g in groups]
+    with pytest.raises(ValueError, match="window samples only"):
+        samples(unplaced, CPU, merge_windows=True)
+    # the only commanded aircraft of its window (its window empty) is one window sample, as it is apart
+    only = replace(first_aircraft, first=replace(first_aircraft.first, window=()),
+                   continuations=tuple(replace(x, window=()) for x in first_aircraft.continuations))
+    one, merged = samples([only], CPU), samples([only], CPU, merge_windows=True)
+    assert torch.equal(one.counted, merged.counted) and torch.equal(one.advantage, merged.advantage)
+    unrun = [replace(g, first=replace(g.first, run=None)) for g in groups]
+    with pytest.raises(ValueError, match="without its run"):
+        samples(unrun, CPU, merge_windows=True)
+
+
+@pytest.mark.parametrize("whole, temperature", [(False, 1.0), (True, 1.0), (True, 0.7)])
+def test_the_recorded_start_scores_give_the_update_of_the_pass_start_read_again(setup, whole, temperature):
+    """`START_RECORDED` (the user 2026-11-28): the samples carry each counted word's log-probability as the speaker drew
+    it (`Sentence.drawn_probability`), and `update_step` against a pass start taking them gives the parts and the
+    gradient of one reading its model again, to float rounding — samples alone (the module at zero, as stage C reads
+    them: with weights its own, an aircraft read without its window reads otherwise than it was drawn, and the check
+    refuses it) and window samples, apart and merged; at temperature 1 and at another (the recorded values the importance
+    weight's divisor); the start checks its first piece once; a recorded value moved past `START_TOLERANCE`, and a NaN
+    on a counted row, are refused by name."""
+    from ts_transformer.campaign.grpo_round import Rules, sampled_round
+    from ts_transformer.multi import credit
+    from ts_transformer.post.loss import START_TOLERANCE, PassStart, update_step
+
+    s = setup
+    multi, loop_of = _multi(s)
+    parts = loop_of.parts
+    model = _version_2(s["base"], joint_weights=whole)
+    found = sampled_round(model, parts["start"], [multi], [5], _inputs(s, parts), split="train", draws=3,
+                          rules=Rules(**credit.rules(1337, 0)), loop_options=_options(s), whole_windows=whole,
+                          temperature=temperature)
+    groups = [replace(g, continuations=(replace(g.continuations[0], reward=1.0 + 0.5 * g.varied),
+                                        *g.continuations[1:])) for g in found.groups]
+    assert groups and all(x.drawn_probability is not None for g in groups for x in g.sentences)
+    assert groups[0].first.permitted.temperature == temperature
+    ways = [dict()] + ([dict(merge_windows=True)] if whole else [])
+    base = s["base"].eval()
+    with torch.no_grad():                                              # the model moved since it spoke
+        moved = copying.deepcopy(model)
+        generator = torch.Generator().manual_seed(4)
+        for p in moved.parameters():
+            p.add_(torch.randn(p.shape, generator=generator) * 0.02)
+    for way in ways:
+        read, recorded = samples(groups, CPU, **way), samples(groups, CPU, recorded_start=True, **way)
+        assert read.drawn_log_p is None and not torch.isnan(recorded.drawn_log_p[recorded.counted]).any()
+        results = []
+        for chosen in (read, recorded):
+            start = PassStart(model)
+            moved.zero_grad(set_to_none=True)
+            made = update_step(moved, start, base, [chosen], None)
+            results.append((made, [None if p.grad is None else p.grad.clone() for p in moved.parameters()], start))
+        (a, grads_a, _), (b, grads_b, start) = results
+        assert start.checked
+        for name in ("loss", "surrogate", "kl"):
+            assert torch.allclose(getattr(a, name), getattr(b, name), atol=1e-5, rtol=1e-4), name
+        assert a.words == b.words and a.clipped == b.clipped
+        assert all((x is None) == (y is None) and (x is None or torch.allclose(x, y, atol=1e-5, rtol=1e-3))
+                   for x, y in zip(grads_a, grads_b))
+        off = replace(recorded, drawn_log_p=recorded.drawn_log_p + 2 * START_TOLERANCE)
+        with pytest.raises(ValueError, match="differ from the pass start's"):
+            update_step(moved, PassStart(model), base, [off], None)
+        holed = recorded.drawn_log_p.clone()
+        holed[torch.nonzero(recorded.counted)[0].tolist()] = float("nan")
+        with pytest.raises(ValueError, match="none NaN on a counted row"):
+            replace(recorded, drawn_log_p=holed)
+    with pytest.raises(ValueError, match="drawn_probability"):
+        samples([replace(g, first=replace(g.first, drawn_probability=None)) for g in groups], CPU,
+                recorded_start=True)
+    moved.zero_grad(set_to_none=True)
+
+
 @pytest.mark.parametrize("joins", [JOINS, (0, 30, 60)])
 def test_d239_version_2s_draws_flown_together_are_the_draws_flown_one_loop_each(setup, joins):
     """D239 with D212 and D234 (D240's campaign): under version 2, its module with weights of its own, a GRPO round with
@@ -552,3 +706,36 @@ def test_d239_version_2s_draws_flown_together_are_the_draws_flown_one_loop_each(
             (e.outcome, e.reward, e.loss_step) for e in alone.first]
         assert (other.draw_outcomes, other.partnered_groups) == (alone.draw_outcomes, alone.partnered_groups)
         _same(other.groups, alone.groups, "groups")
+
+
+def test_rows_that_ended_leave_a_joint_loop_and_every_row_flies_as_it_would_have(setup, monkeypatch):
+    """`WindowLoop.finish` on stage D's joint loop (the window input, aircraft joining at `JOINS`, two copies of the
+    window on their own numbers, no aircraft answering for a loss, so that each flies to its own time limit, the
+    anchors first): once `LEAVE_SHARE` of the rows held are no longer flown they leave (`_leave_ended`), and each row's
+    end, words and states, its event and its samples are those of the loop where none leaves."""
+    from ts_transformer.campaign import window_loop
+    from ts_transformer.campaign.speaking_loop import flight_numbers
+
+    s = setup
+    _, loop_of = _multi(s)
+    model = _version_2(s["base"], joint_weights=True)
+
+    def flown(share):
+        monkeypatch.setattr(window_loop, "LEAVE_SHARE", share)
+        alone = loop_of(model, answering=lambda *args: (), **_options(s))
+        while alone.speaking.observing:
+            alone.observe()
+        loop = alone.copy([0, 0])
+        ends = loop.finish([flight_numbers(13, 0, b) for b in range(len(loop.order))])
+        return loop, ends
+
+    kept, kept_ends = flown(2.0)                                         # none ever leaves
+    left, left_ends = flown(0.25)
+    assert len({kept.end_step(b) + int(kept.joins[b]) for b in range(len(kept.order))}) > 1
+    assert not kept.speaking.left and left.speaking.left               # the anchors left the loop
+    for b, (x, y) in enumerate(zip(kept_ends, left_ends, strict=True)):
+        assert x.outcome == y.outcome and x.loss_step == y.loss_step and kept.end_step(b) == left.end_step(b)
+        assert np.array_equal(x.words, y.words)
+        assert np.allclose(x.states, y.states, rtol=0.0, atol=FLOWN_TOLERANCE_M)          # §6.4: positions float
+    for (sa, _, ta), (sb, _, tb) in zip(kept.samples("train"), left.samples("train"), strict=True):
+        assert np.array_equal(sa.time_s, sb.time_s) and all(np.array_equal(p, q) for p, q in zip(ta, tb, strict=True))

@@ -15,12 +15,11 @@
  * (frontend §6.1) carries, on a sample's tab, the probability of "go-around" along the sentence. The procedure's limits are
  * drawn in 3D (`useTrainingProcedureLayer`; the Draw switch here).
  *
- * A click on a word of the sentence on screen flies its segment live (`useTrainingPriorAutopilot`).
+ * A click on a word of the sentence on screen flies its segment live (`useTrainingAutopilot`).
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, useTrainingCursor } from "../../context/AppContext";
-import useTrainingPriorAutopilot from "../../hooks/useTrainingPriorAutopilot";
 import useTrainingSet from "../../hooks/useTrainingSet";
 import { setTrainingPriorLayer, useTrainingPriorLayers } from "../../data/trainingPriorLayers";
 import {
@@ -46,7 +45,7 @@ import { DrawBox, SET_SECTION, LabelSwitches, LayerSwitches, ReadoutLine, STATIS
 import StatisticsSection from "./StatisticsSection";
 import { stageBStatistics } from "../../data/trainingStatistics";
 import { detailsContext, ExperimentSection, ItemList, SetChooser } from "./SetParts";
-import { priorRunName, priorSetName, setNames } from "../../data/trainingSetNames";
+import { newestFirst, priorRunName, priorSetName, setNames } from "../../data/trainingSetNames";
 import { countText } from "../../utils/countText";
 
 /** The tabs of a flight: its labelled sentence, its closed-loop sentence and each sample the prior said. */
@@ -124,10 +123,7 @@ export default function TrainingPriorSession({ airport, sets, details }: {
 }) {
   const { setTrainingSelection, setTrainingIntervalS } = useApp();
   const layers = useTrainingPriorLayers();
-  useTrainingPriorAutopilot();
-  // the newest set first, and opened first: the index lists the sets in the order they were written (the user,
-  // 2026-10-24: a set with the words' probabilities opens, not an older one without them)
-  const listed = useMemo(() => [...sets].reverse(), [sets]);
+  const listed = useMemo(() => newestFirst(sets), [sets]);
   const [setId, setSetId] = useState<string | null>(listed[0]?.id ?? null);
   const [flightKey, setFlightKey] = useState<string | null>(null);
   const entry = sets.find((item) => item.id === setId) ?? null;

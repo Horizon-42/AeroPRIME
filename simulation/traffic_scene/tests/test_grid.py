@@ -3,6 +3,8 @@
 import math
 from datetime import datetime, timezone
 
+import pytest
+
 from traffic_scene.grid import OBSERVATION_S, first_interval_row, first_step_utc_s, parse_utc, row0_utc_s
 
 #: 2026-05-27T05:51:05Z: an entry on an odd second, so the data rows start 1 s later.
@@ -23,4 +25,7 @@ def test_row0_is_the_first_multiple_of_the_interval_at_or_after_the_entry_and_ag
 def test_a_utc_time_is_read_from_its_iso_text_in_utc():
     assert parse_utc("2026-05-27T05:51:05Z") == datetime(2026, 5, 27, 5, 51, 5, tzinfo=timezone.utc)
     assert parse_utc("2026-05-27T07:51:05+02:00") == parse_utc("2026-05-27T05:51:05Z")
+    # a time with no zone is refused, never read on the machine's clock (architecture review 1.10)
+    with pytest.raises(ValueError, match="no timezone"):
+        parse_utc("2026-05-27T05:51:05")
     assert parse_utc("2026-05-27T05:51:05Z").timestamp() == ENTRY_S

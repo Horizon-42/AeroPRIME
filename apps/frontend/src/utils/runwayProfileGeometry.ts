@@ -1,3 +1,4 @@
+import { PRECISION_SURFACE_LABEL } from "./procedureSurfaceGeometry";
 import type { ProcedureRouteViewModel } from "../data/procedureRoutes";
 import type { DisplayAltitudeConstraint } from "../data/altitudeConstraints";
 import type {
@@ -679,12 +680,12 @@ export function attachRenderBundleAssessmentSegments(
             const precisionSurfacesFromProtection = protectionSurfacesForSegment(
               branchProtectionSurfaces,
               segmentBundle.segment.segmentId,
-              "FINAL_PRECISION_DEBUG",
+              "FINAL_W_OCS",
             )
               .filter((surface) => surface.centerline.geoPositions.length >= 2)
               .map((surface) => ({
                 kind: "PRECISION_SURFACE" as const,
-                label: `${precisionSurfaceType(surface).replace(/_/g, " ")} estimate`,
+                label: PRECISION_SURFACE_LABEL,
                 surfaceType: precisionSurfaceType(surface),
                 gpaDeg:
                   typeof segmentBundle.segment.verticalRule?.gpaDeg === "number"

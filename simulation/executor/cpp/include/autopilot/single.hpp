@@ -15,6 +15,9 @@ public:
     // Fly one cycle. The caller stops when `done()` is true.
     void cycle(const WordsNow& words, double sentence_s) { flight_.cycle(words, sentence_s); }
 
+    // The wind field from the next cycle on (`Flight::set_wind`).
+    void set_wind(std::shared_ptr<const WindGrid> wind) { flight_.set_wind(std::move(wind)); }
+
     bool done() const { return flight_.done(); }
     std::int64_t count() const { return flight_.count(); }
     // ceil((time limit + reserve) / cycle): the most cycles the flight can fly.

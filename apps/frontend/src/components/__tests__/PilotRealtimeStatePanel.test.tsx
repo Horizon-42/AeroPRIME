@@ -25,6 +25,8 @@ const snapshot: PilotSnapshot = {
     dragCoefficient: 0.038,
     actualLoadFactor: 1.234,
   },
+  utcS: null,
+  wind: null,
 };
 
 describe("PilotRealtimeStatePanel", () => {
@@ -63,6 +65,38 @@ describe("PilotRealtimeStatePanel", () => {
     expect(screen.getByText("30.0 % (66.8 kN) | ceiling 62.0 %")).toBeTruthy();
     expect(screen.getByText("12.5°")).toBeTruthy();
     expect(screen.getByText("1.050 g")).toBeTruthy();
+  });
+
+  it("shows the wind where the aircraft is: from where and how strong, on the heading, and over the ground", async () => {
+    render(
+      <PilotRealtimeStatePanel
+        snapshot={{
+          ...snapshot,
+          wind: {
+            kind: "field", eastMps: 8, northMps: 0, fromDeg: 270, speedMps: 8, headwindMps: -2.1,
+            crosswindMps: -7.7, groundSpeedMps: 128.3, trackDeg: 101.6,
+          },
+        }}
+        visible={true}
+      />,
+    );
+    expect(await screen.findByText("Airspeed")).toBeTruthy();
+    expect(screen.getByText("from 270° · 8.0 m/s")).toBeTruthy();
+    expect(screen.getByText("tail 2.1 m/s · cross 7.7 m/s from right")).toBeTruthy();
+    expect(screen.getByText("128.3 m/s · track 102°")).toBeTruthy();
+  });
+
+  it("says none in still air and shows no wind rows in a comparison playback", async () => {
+    const still = {
+      kind: "none" as const, eastMps: 0, northMps: 0, fromDeg: 0, speedMps: 0, headwindMps: 0, crosswindMps: 0,
+      groundSpeedMps: 121.5, trackDeg: 104,
+    };
+    const { unmount } = render(<PilotRealtimeStatePanel snapshot={{ ...snapshot, wind: still }} visible={true} />);
+    expect(await screen.findByText("none")).toBeTruthy();
+    expect(screen.queryByText("Ground")).toBeNull();
+    unmount();
+    render(<PilotRealtimeStatePanel snapshot={snapshot} visible={true} />);
+    expect(screen.queryByText("Wind")).toBeNull();
   });
 
   it("stays hidden when simulation is not flying", () => {

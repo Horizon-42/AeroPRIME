@@ -5,7 +5,8 @@ windows of recorded traffic at one Δ; the surrounding aircraft at the first gen
 the air; the windows that admit a window of kind D; the windows near the cut between two operating days; the windows
 that open inside a loss of separation (at the first generated step, on the record); and the surrounding aircraft with
 a faulty observed track (`post.fault_census`). With the train split it also writes the reference of the edge features,
-and reads it again at once.
+and reads it again at once. ``--recorded-traffic`` (with its artefact and judge contract, as a campaign's) gives the
+scenes their recorded traffic: the census, and the edge reference, of those windows.
 
 The user chooses the count of each kind of window in a round from this census. A window that opens inside a loss of
 separation is left out of the draw (the ``_kept`` counts). ``--out`` is a new directory: either a scratch directory,
@@ -43,15 +44,18 @@ from ts_transformer.post.fault_census import fault_census, fault_rows
 from traffic_windows.runways import airport_separation
 from traffic_windows.commandable import split_not_commandable
 from traffic_windows.scene import airport_scenes, commandable_windows
+from ts_transformer.campaign.arguments import add_recorded_traffic_arguments, recorded_traffic_of
 from ts_transformer.campaign.flyable import flyable_anchors
 from traffic_windows.judge import loss_at_first_step, opens_inside_loss
 from ts_transformer.post.window_census import census
 from traffic_windows.kinds import inserted_window, leader_moved_window, moved_start_window
 from labeller.procedure import airport_finals
-from data_roots import OUTPUTS, POOLED
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from data_roots import OUTPUTS, POOLED, repo_path
+from ts_transformer.repo_layout import git_state
+from ts_transformer.post.conformance import EDGES_REFERENCE, census_edges
 
-CENSUS_SCHEMA = "post-windows-census-v1"
+#: v2 (2026-11-23): the record holds the scenes' recorded traffic (``recorded_traffic``).
+CENSUS_SCHEMA = "post-windows-census-v2"
 #: Where a census may write under the outputs (`OUTPUTS`): the formal census, a directory of its own directly under
 #: `FORMAL_ROOT`.
 FORMAL_ROOT = POOLED / "post"
@@ -115,8 +119,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sample", type=int, default=None, help="SMOKE: N windows of each airport and split (D55)")
     parser.add_argument("--procedure-root", type=Path, default=DEFAULT_PROCEDURE_ROOT,
                         help="the CIFP procedures of the finals (prior §7 item 6)")
+    add_recorded_traffic_arguments(parser)
     args = parser.parse_args(argv)
-    instructions, out, procedure_root = (p if p.is_absolute() else REPO_ROOT / p
+    traffic = recorded_traffic_of(args)
+    instructions, out, procedure_root = (repo_path(p)
                                          for p in (args.instructions, args.out, args.procedure_root))
     if out.exists():
         parser.error(f"{out} exists; a census is written to a new directory")
@@ -134,14 +140,15 @@ def main(argv: list[str] | None = None) -> int:
     record: dict = {"schema": CENSUS_SCHEMA, "written_utc": utc_now(), "instructions": str(instructions),
                     "spec_sha256": spec.sha256, "row_interval_s": args.interval_s, "sample": args.sample,
                     "sample_seed": SAMPLE_SEED if args.sample else None, "git": git,
+                    "recorded_traffic": traffic.record(),
                     "proposals": {"A_landing_shift_s": A_LANDING_SHIFT_S, "A_apart_s": A_APART_S,
                                   "D_shift_s": D_SHIFT_S, "B_turn_deg": B_TURN_DEG, "B_height_m": B_HEIGHT_M,
                                   "B_speed_scale": B_SPEED_SCALE}, "splits": {}}
     out.mkdir(parents=True)
     for split in args.splits:
-        scenes, signals = airport_scenes(instructions, split, spec, args.interval_s, geometries)
+        scenes, signals = airport_scenes(instructions, split, spec, args.interval_s, geometries, traffic=traffic)
         refused = split_not_commandable(instructions, split, signals)
-        windows = flyable_anchors(commandable_windows(scenes, signals, refused),
+        windows = flyable_anchors(commandable_windows(scenes, dict(enumerate(signals)), refused),
                                   closed_loop_indices(instructions, split, args.interval_s, spec))
         if args.sample is not None:
             chosen = []
@@ -158,11 +165,12 @@ def main(argv: list[str] | None = None) -> int:
                                                             signals),
                                    "lost_at_first_step": first_step_losses(windows, separations, finals, spec.step_s)}
         if split == "train":
-            path = out / "conformance" / "edges.npz"
-            write_edge_reference(path, reference_steps(windows, np.random.default_rng(REFERENCE_SEED)), geometries,
-                                 spec.step_s)
+            path = census_edges(out)
+            write_edge_reference(path, reference_steps(windows, np.random.default_rng(REFERENCE_SEED), finals,
+                                                       spec.step_s),
+                                 geometries, spec.step_s, traffic.contract.name)
             checked = require_conforming_edges(path)
-            record["edges_reference"] = {"path": "conformance/edges.npz", "steps": checked.steps,
+            record["edges_reference"] = {"path": EDGES_REFERENCE.as_posix(), "steps": checked.steps,
                                          "tokens": checked.tokens, "max_difference": checked.max_difference}
     write_json_atomic(out / "census.json", record)
     print(json.dumps({"out": str(out), "splits": {s: {c: v["windows"] for c, v in r["airports"].items()}

@@ -19,7 +19,8 @@ from executor.frame import ALT, LAT, LON, PSI
 from ts_transformer.autopilot import conformance
 from executor.inputs import FlightInputs
 from vocabulary.words import Words
-from ts_transformer.tests.support import fly_legs, instruction_flight, instruction_spec
+from ts_transformer.tests.support import fly_legs, instruction_flight, instruction_spec, middle_positions, middle_say
+from executor.sentence import Seed
 from ts_transformer.tests.test_autopilot import DOWNWIND_BASE_FINAL, _batch, _downwind, _fly_sentence, _params, _physics
 
 
@@ -79,10 +80,10 @@ def test_states_and_floats_pass_inside_the_bounds_and_fail_outside():
 def test_every_discrete_difference_is_named():
     reference = _flown()
     k = reference.done // 2
-    modes = {**reference.modes, "level_captured": reference.modes["level_captured"].copy()}
-    modes["level_captured"][k] = ~modes["level_captured"][k]
+    modes = {**reference.modes, "go_around": reference.modes["go_around"].copy()}
+    modes["go_around"][k] = ~modes["go_around"][k]
     assert _compare(reference, _with(reference, modes=modes)).mismatches["KXXX:f1"] == [
-        f"mode level_captured differs at cycle {k} (1 cycles)"]
+        f"mode go_around differs at cycle {k} (1 cycles)"]
     runway = reference.runway.copy()
     runway[k:] = 1
     assert _compare(reference, _with(reference, runway=runway)).mismatches["KXXX:f1"] == [
@@ -152,10 +153,8 @@ def test_every_way_of_flying_gives_the_same_flown_states(monkeypatch):
     signals, reading = _downwind()
     one = _batch(signals, reading, 4.0)
     batch = replace(one, **{name: getattr(one, name) * 2 for name in (
-        "indices", "signals", "observed", "readings", "sentences", "geometries", "typecodes", "groups")},
-        approach_speeds=[])
-    inputs, _, _, approach = _physics(batch.signals[0], instruction_airport())
-    batch.approach_speeds = [tuple(approach[0].tolist())] * 2
+        "indices", "signals", "observed", "readings", "sentences", "geometries", "typecodes", "groups")})
+    inputs, _, _ = _physics(batch.signals[0], instruction_airport())
     monkeypatch.setattr(type(batch), "inputs", lambda self, rule, device, airframe="fleet": FlightInputs(
         *(torch.cat([getattr(inputs, f.name)] * 2) for f in dataclasses.fields(FlightInputs))))
     words = Words(instruction_spec())
@@ -178,10 +177,8 @@ def _two_downwinds(monkeypatch):
     signals, reading = _downwind()
     one = _batch(signals, reading, 4.0)
     batch = replace(one, **{name: getattr(one, name) * 2 for name in (
-        "indices", "signals", "observed", "readings", "sentences", "geometries", "typecodes", "groups")},
-        approach_speeds=[])
-    inputs, _, _, approach = _physics(batch.signals[0], instruction_airport())
-    batch.approach_speeds = [tuple(approach[0].tolist())] * 2
+        "indices", "signals", "observed", "readings", "sentences", "geometries", "typecodes", "groups")})
+    inputs, _, _ = _physics(batch.signals[0], instruction_airport())
     monkeypatch.setattr(type(batch), "inputs", lambda self, rule, device, airframe="fleet": FlightInputs(
         *(torch.cat([getattr(inputs, f.name)] * 2) for f in dataclasses.fields(FlightInputs))))
     return batch
@@ -191,26 +188,25 @@ def test_a_flight_taken_over_flies_alike_said_a_step_at_a_time_and_alone_with_it
     """D232: the way ``taken_over`` — a flight taken over at a row of its sentence, its words in force before it its
     seed — flies the same in the window loop's batch (`Spoken`) and alone in the single-flight executor (the live
     executor's), a go-around heard as its first row too: the runway in force stays the seed's, in both."""
-    from vocabulary.words import ALTITUDE, ANGLE, RUNWAY, RUNWAY_GO_AROUND, SPEED, UNCHANGED
+    from vocabulary.words import ALTITUDE, RUNWAY, RUNWAY_GO_AROUND, SPEED, UNCHANGED
 
     batch = _two_downwinds(monkeypatch)
     words = Words(instruction_spec())
     go_row = 14
     grid = batch.sentences[1].grid[:go_row + 1].copy()          # flight 1 says a go-around: taken over there
     grid[go_row] = UNCHANGED
-    grid[go_row, [RUNWAY, ALTITUDE, ANGLE, SPEED]] = (RUNWAY_GO_AROUND, words.altitude_index(1500.0), words.angle_climb,
-                                                      words.speed_unspecified)
-    batch.sentences[1] = replace(batch.sentences[1], grid=grid)
+    grid[go_row, [RUNWAY, ALTITUDE]] = (RUNWAY_GO_AROUND, words.altitude_index(1500.0))
+    batch.sentences[1] = replace(batch.sentences[1], grid=grid, positions=middle_positions(grid, words))
     taken = conformance.taken_over(batch, words)
     first = [s.first_row for s in batch.sentences]
     every = 2                                                         # a Δ row of 4 s is two 2 s rows
     assert [s.first_row for s in taken.sentences] == [first[0] + conformance.TAKEN_OVER_ROW * every,
                                                       first[1] + go_row * every]
     assert taken.sentences[1].grid[0, RUNWAY] == RUNWAY_GO_AROUND
-    assert (taken.sentences[1].seed != UNCHANGED).all() and taken.sentences[1].seed[RUNWAY] >= 0
+    assert (taken.sentences[1].seed.words != UNCHANGED).all() and taken.sentences[1].seed.words[RUNWAY] >= 0
     assert all((s.grid[0] == UNCHANGED).any() for s in taken.sentences)      # the seed fills the rest of row 0
     loop, alone = conformance.fly_taken_over(batch, _params(), words)
-    assert int(loop[1].runway[0]) == int(taken.sentences[1].seed[RUNWAY])
+    assert int(loop[1].runway[0]) == int(taken.sentences[1].seed.words[RUNWAY])
     assert loop[1].modes["go_around"].any()
     for j in range(2):
         difference = _compare(loop[j], alone[j])
@@ -219,30 +215,33 @@ def test_a_flight_taken_over_flies_alike_said_a_step_at_a_time_and_alone_with_it
 
 
 def test_a_seed_is_heard_as_spoken_hears_it():
-    """`_filled` with a seed gives, row by row, the words in force, when each was issued and the runway in force that
+    """`filled` with a seed gives, row by row, the words in force, when each was issued and the runway in force that
     `Spoken` holds after saying the same rows over the same seed: row 0 written over the seed, a go-around at row 0
     keeping the seed's runway, a later candidate taking over; a seed with a column missing is refused."""
-    from executor.sentence import Spoken, _filled
+    from executor.sentence import Seed, Spoken, filled
     from vocabulary.words import COLUMNS, RUNWAY, RUNWAY_GO_AROUND, UNCHANGED
 
     words = Words(instruction_spec())
-    seed = np.array([1, 3, 2, 0, 4], dtype=np.int64)
+    seed = np.array([1, 3, 2, 4], dtype=np.int64)
     grid = np.full((5, len(COLUMNS)), UNCHANGED, dtype=np.int64)
     grid[0, RUNWAY], grid[0, 2] = RUNWAY_GO_AROUND, 5
     grid[2, 1] = 6
     grid[3, RUNWAY] = 0
-    value, issued, runway = _filled(grid, seed)
-    spoken = Spoken(1, words, step_s=4.0, device=torch.device("cpu"), seed=seed[None])
+    value, _, issued, runway = filled(grid, middle_positions(grid, words), words,
+                                      Seed(seed, middle_positions(seed, words)))
+    spoken = Spoken(1, words, step_s=4.0, device=torch.device("cpu"),
+                    seed=Seed(seed[None], middle_positions(seed[None], words)))
     for row in range(len(grid)):
-        spoken.say(grid[row][None])
+        middle_say(spoken, grid[row][None])
         assert (spoken.value[0].numpy() == value[row]).all(), row
         assert (spoken.issued[0].numpy() == issued[row]).all(), row
         assert int(spoken.runway[0]) == int(runway[row]), row
     assert runway.tolist() == [1, 1, 1, 0, 0]
     with pytest.raises(ValueError, match="step 0 must write every column"):
-        _filled(grid)
+        filled(grid, middle_positions(grid, words), words)
     with pytest.raises(ValueError, match="a seed is a word in every column"):
-        _filled(grid, np.array([1, 3, UNCHANGED, 0, 4]))
+        seed = np.array([1, 3, UNCHANGED, 4])
+        filled(grid, middle_positions(grid, words), words, Seed(seed, middle_positions(seed, words)))
 
 
 def test_a_taken_over_flights_instructions_hold_its_seed_said_at_row_0():
@@ -257,18 +256,42 @@ def test_a_taken_over_flights_instructions_hold_its_seed_said_at_row_0():
     one = instruction_airport()
     geometry = replace(one, candidates=(one.candidates[0], replace(one.candidates[0], course_deg=270.0)))
     courses = [c.course_deg for c in geometry.candidates]
-    seed = np.array([1, 3, 2, 0, 4], dtype=np.int64)
+    seed = np.array([1, 3, 2, 4], dtype=np.int64)
     grid = np.full((4, len(COLUMNS)), UNCHANGED, dtype=np.int64)
     grid[0, RUNWAY] = RUNWAY_GO_AROUND
     grid[2, HEADING] = 5
     grid[3, [RUNWAY, HEADING]] = 0, 6
-    said = {(i.row, i.column): i for i in replay.instructions_of(grid, geometry, words, seed)}
+    said = {(i.row, i.column): i for i in replay.instructions_of(grid, middle_positions(grid, words), geometry, words,
+                                                                 Seed(seed, middle_positions(seed, words)))}
     assert sorted(said) == [(0, c) for c in range(len(COLUMNS))] + [(2, HEADING), (3, RUNWAY), (3, HEADING)]
     assert said[0, RUNWAY].value == RUNWAY_GO_AROUND
     assert [said[0, c].value for c in range(1, len(COLUMNS))] == seed[1:].tolist()
     assert said[0, HEADING].info["target_deg"] == words.heading_track_deg(int(seed[HEADING]), courses[1])
     assert said[2, HEADING].info["target_deg"] == words.heading_track_deg(5, courses[1])
     assert said[3, HEADING].info["target_deg"] == words.heading_track_deg(6, courses[0])
+
+
+def test_a_heading_position_said_alone_after_a_runway_word_is_read_under_the_new_course():
+    """`replay.instructions_of` reads a heading word as the executor hears it (`laws.cpp` `word_error`: the course of the
+    runway in force at the row): a position said alone after a runway word, its class said under the old runway, is a
+    track under the new runway's course (the review of 2026-12-07)."""
+    from ts_transformer.autopilot import replay
+    from vocabulary.words import COLUMNS, HEADING, RUNWAY, UNCHANGED
+    from ts_transformer.tests.support import instruction_airport
+
+    words = Words(instruction_spec())
+    one = instruction_airport()
+    geometry = replace(one, candidates=(one.candidates[0], replace(one.candidates[0], course_deg=270.0)))
+    courses = [c.course_deg for c in geometry.candidates]
+    assert courses[0] != courses[1]
+    grid = np.full((3, len(COLUMNS)), UNCHANGED, dtype=np.int64)
+    grid[0] = 1, 5, 2, 4
+    grid[1, RUNWAY] = 0
+    positions = middle_positions(grid, words)
+    positions[2, HEADING] = 0.9
+    said = {(i.row, i.column): i for i in replay.instructions_of(grid, positions, geometry, words)}
+    assert said[0, HEADING].info["target_deg"] == pytest.approx((courses[1] + words.band_value(HEADING, 5, 0.5)) % 360)
+    assert said[2, HEADING].info["target_deg"] == pytest.approx((courses[0] + words.band_value(HEADING, 5, 0.9)) % 360)
 
 
 def moved_states(reference, column, by):

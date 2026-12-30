@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass, field
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import numpy as np
 import torch
@@ -278,6 +278,20 @@ def traffic_off(model: Prior) -> Prior:
             module.out.weight.zero_()
             module.out.bias.zero_()
     return model
+
+
+def load_prior(model: Prior, state: Mapping[str, torch.Tensor]) -> None:
+    """The prior's own weights of ``state`` (a post-trained checkpoint's ``model``) loaded into ``model``, in place; the
+    traffic modules of ``model`` (`traffic_modules`) and everything below them as they are, whatever the state holds
+    there. Refused unless ``state`` holds every other parameter of ``model`` and nothing else outside the modules."""
+    prefixes = tuple(f"{name}." for name, module in model.named_modules() if isinstance(module, TrafficAttention))
+    if len(prefixes) != model.config.layers:
+        raise ValueError(f"{len(prefixes)} traffic modules in a prior of {model.config.layers} layers")
+    missing, unexpected = model.load_state_dict({k: v for k, v in state.items() if not k.startswith(prefixes)},
+                                                strict=False)
+    if unexpected or any(not k.startswith(prefixes) for k in missing):
+        raise ValueError(f"the state is of another prior: {len(unexpected)} parameters unknown, "
+                         f"{sum(not k.startswith(prefixes) for k in missing)} missing outside the traffic modules")
 
 
 def parameter_groups(model: Prior, prior_lr: float, traffic_lr: float) -> list[dict[str, Any]]:

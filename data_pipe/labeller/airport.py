@@ -9,7 +9,8 @@ reads the data it is made of.
 from __future__ import annotations
 from typing import Any, Sequence
 from trajectory_data_process.harvest.assessment_context import assessment_for_runway
-from evaluation.cli import DEFAULT_CIFP
+from data_roots import CIFP_FILE
+from flight_scenarios.procedure_final import procedure_skeleton
 from flight_scenarios.runway_target import airport_reference_point
 from trajectory_data_process.harvest.airports import runway_lengths_m
 from aerodynamic_model.coordinate_frames import AirportENUFrame, AirportReference
@@ -17,15 +18,17 @@ from vocabulary.airport import AirportGeometry, RunwayCandidate, RunwayEnd, Vert
 
 
 def vertical_path(code: str, runway: Any) -> VerticalPath:
-    """A candidate's published vertical path from the harvest's `Runway` ``runway``; a runway without a TCH, a glidepath
-    or vertically guided minima is refused: the judge cannot check its decision altitude."""
+    """A candidate's published vertical path from the harvest's `Runway` ``runway`` and its missed approach altitude
+    from the CIFP's RNAV (GPS) approach (`procedure_skeleton`, which refuses a final branch without one); a runway
+    without a TCH, a glidepath or vertically guided minima is refused: the judge cannot check its decision altitude."""
     if runway.threshold_crossing_height_m is None or runway.published_glidepath_deg is None:
         raise ValueError(f"{code} {runway.ident} publishes no threshold crossing height or glidepath")
     if not runway.published_minima.vertically_guided:
         raise ValueError(f"{code} {runway.ident} publishes no decision altitude ({runway.published_minima.note})")
     return VerticalPath(crossing_height_m=float(runway.threshold_crossing_height_m),
                         glidepath_deg=float(runway.published_glidepath_deg),
-                        decision_height_m=float(runway.decision_height_above_threshold_m))
+                        decision_height_m=float(runway.decision_height_above_threshold_m),
+                        missed_altitude_m=float(procedure_skeleton(code, str(runway.ident).upper()).missed_altitude_m))
 
 
 def publishes_vertical_path(runway: Any) -> bool:
@@ -44,7 +47,7 @@ def airport_geometry(code: str, harvest_runways: Sequence[Any]) -> AirportGeomet
     point = airport_reference_point(code)
     frame = AirportENUFrame.for_airport(AirportReference(code=code, lat=point["lat"], lon=point["lon"],
                                                          elevation_msl_m=point["elevation_m"]))
-    lengths = runway_lengths_m(code, cifp_file=DEFAULT_CIFP)
+    lengths = runway_lengths_m(code, cifp_file=CIFP_FILE)
     candidates = []
     for runway in harvest_runways:
         if not publishes_vertical_path(runway):

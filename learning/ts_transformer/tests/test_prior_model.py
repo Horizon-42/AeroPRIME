@@ -8,9 +8,9 @@ import pytest
 import torch
 from torch import nn
 
-from vocabulary.words import COLUMNS, RUNWAY, Words
+from vocabulary.words import ALTITUDE, ANGLE_CLASSES, COLUMNS, RUNWAY, UNCHANGED, Words
 from ts_transformer.prior.batch import (
-    CANDIDATE_FEATURES, OWN_FEATURES,
+    CANDIDATE_FEATURES, IN_FORCE_WORDS, OWN_FEATURES, POSITION_COLUMNS,
     RUNWAY_FIXED_CLASSES, RUNWAY_GO_AROUND_CLASS, RUNWAY_UNCHANGED_CLASS, SentenceRows, collate, require_words,
     target_classes,
 )
@@ -52,9 +52,9 @@ def test_the_columns_and_their_values_come_from_the_spec(words):
 
 
 def test_the_vocabulary_words_become_the_heads_classes():
-    targets = np.array([[-1, -1, -1, -1, -1], [-2, 0, 3, 1, 4], [2, 5, -1, -1, -1]])
+    targets = np.array([[-1, -1, -1, -1], [-2, 0, 3, 4], [2, 5, -1, -1]])
     assert target_classes(targets).tolist() == [
-        [RUNWAY_UNCHANGED_CLASS, 0, 0, 0, 0], [RUNWAY_GO_AROUND_CLASS, 1, 4, 2, 5], [2 + RUNWAY_FIXED_CLASSES, 6, 0, 0, 0]]
+        [RUNWAY_UNCHANGED_CLASS, 0, 0, 0], [RUNWAY_GO_AROUND_CLASS, 1, 4, 5], [2 + RUNWAY_FIXED_CLASSES, 6, 0, 0]]
 
 
 def test_row_by_row_gives_what_the_whole_sentence_gives(words):
@@ -62,18 +62,18 @@ def test_row_by_row_gives_what_the_whole_sentence_gives(words):
     rows = collate(sentences(words), CPU)
     with torch.no_grad():
         h, tokens = model.encode(rows)
-        whole = model.logits(h, tokens, rows.valid, rows.targets, rows.first)
+        whole = model.teacher_forced(h, tokens, rows).flat()
         past = model.no_past(rows.present.shape[0], rows.present.shape[1])
         pieces = []
         for start, end in ((0, 1), (1, 9), (9, 10), (10, rows.present.shape[1])):
             part = rows.between(start, end)
             h_part, tokens_part, past = model.extend(part, past)
-            pieces.append(model.logits(h_part, tokens_part, part.valid, part.targets, part.first))
-    for column in range(len(COLUMNS)):
-        row_by_row = torch.cat([piece[column] for piece in pieces], dim=1)
-        finite = torch.isfinite(whole[column])
+            pieces.append(model.teacher_forced(h_part, tokens_part, part).flat())
+    for k, out in enumerate(whole):                     # every output: the classes' and the positions'
+        row_by_row = torch.cat([piece[k] for piece in pieces], dim=1)
+        finite = torch.isfinite(out)
         assert torch.equal(finite, torch.isfinite(row_by_row))
-        torch.testing.assert_close(row_by_row[finite], whole[column][finite], rtol=1e-5, atol=1e-5)
+        torch.testing.assert_close(row_by_row[finite], out[finite], rtol=1e-5, atol=1e-5)
 
 
 def test_a_past_that_outgrows_its_room_grows_and_gives_the_same_rows(words):
@@ -89,7 +89,7 @@ def test_a_past_that_outgrows_its_room_grows_and_gives_the_same_rows(words):
             for r in range(count):
                 part = rows.between(r, r + 1)
                 h_part, tokens_part, past = model.extend(part, past)
-                pieces.append(model.logits(h_part, tokens_part, part.valid, part.targets, part.first)[0])
+                pieces.append(model.teacher_forced(h_part, tokens_part, part).classes[0])
             outputs.append(torch.cat(pieces, dim=1))
             assert all(p.keys.shape[2] >= count and p.rows == count for p in past)
     torch.testing.assert_close(outputs[1], outputs[0], rtol=0, atol=0, equal_nan=True)
@@ -183,14 +183,14 @@ def test_a_shift_of_every_time_changes_no_output(words):
     # 1e6 s: the rows' times stay exact in float32, the angles (1e6 rad) need float64
     shifted = rows._replace(time_s=rows.time_s + 1.0e6)
     with torch.no_grad():
-        before, after = model(rows), model(shifted)
+        before, after = model(rows).flat(), model(shifted).flat()
     for a, b in zip(before, after):
         finite = torch.isfinite(a)
         torch.testing.assert_close(b[finite], a[finite], rtol=1e-5, atol=1e-5)
     # the time does count: a row read as later changes what attends to it
     stretched = rows._replace(time_s=rows.time_s * 2.0)
     with torch.no_grad():
-        assert not torch.allclose(model(stretched)[1], before[1])
+        assert not torch.allclose(model(stretched).classes[1], before[1])
 
 
 def permuted(sentence: SentenceRows, order: np.ndarray) -> SentenceRows:
@@ -210,8 +210,8 @@ def test_a_permutation_of_the_candidates_permutes_the_runway_scores_and_nothing_
     sentence = sentences(words, count=1, candidates=5)[0]
     order = np.array([3, 0, 4, 1, 2])
     with torch.no_grad():
-        before = model(collate([sentence], CPU))
-        after = model(collate([permuted(sentence, order)], CPU))
+        before = model(collate([sentence], CPU)).classes
+        after = model(collate([permuted(sentence, order)], CPU)).classes
     for column in range(len(COLUMNS)):
         expected = before[column]
         if column == RUNWAY:
@@ -229,9 +229,9 @@ def test_any_number_of_candidates_and_padding_change_nothing(words):
     rng = np.random.default_rng(4)
     group = [prior_sentence(rng, words, candidates=k, rows=n) for k, n in ((1, 25), (2, 40), (9, 18))]
     with torch.no_grad():
-        together = model(collate(group, CPU))
+        together = model(collate(group, CPU)).classes
         for b, sentence in enumerate(group):
-            alone = model(collate([sentence], CPU))
+            alone = model(collate([sentence], CPU)).classes
             for column in range(len(COLUMNS)):
                 width = alone[column].shape[-1]
                 part = together[column][b, : sentence.rows, :width]
@@ -246,7 +246,7 @@ def test_the_first_predicted_step_says_a_word_in_every_column(words):
     model = small_prior(words)
     rows = collate(sentences(words), CPU)
     with torch.no_grad():
-        logits = model(rows)
+        logits = model(rows).classes
     for column, logit in enumerate(logits):
         at_first = logit[rows.first]
         assert torch.isneginf(at_first[:, 0]).all()
@@ -301,11 +301,43 @@ def test_a_sentence_is_refused_at_the_boundary(words):
     own[3, 1] = np.nan
     with pytest.raises(ValueError, match="own is not finite"):
         changed(sentence, own=own)
-    targets = sentence.targets.copy()
-    targets[first + 1, 4] = words.class_counts()["speed"]
+    targets, said = sentence.targets.copy(), sentence.target_positions.copy()
+    targets[first + 1, 3], said[first + 1, 2] = words.class_counts()["speed"], 0.5
     with pytest.raises(ValueError, match="speed beyond"):
-        require_words([changed(sentence, targets=targets)], PriorConfig.from_words(words, "full").word_values)
+        require_words([changed(sentence, targets=targets, target_positions=said)],
+                      PriorConfig.from_words(words, "full").word_values)
     require_words([sentence], PriorConfig.from_words(words, "full").word_values)
+
+
+def test_a_sentence_s_positions_are_refused_at_the_boundary(words):
+    """Stage B handover §2.1: a position said before the first predicted step, a class said without its position and
+    a position outside [0, 1] are refused by name; an asked row without an altitude position is accepted under an
+    angle class and a level class alike (`require_words`): it holds the value in force."""
+    sentence = sentences(words, count=1)[0]
+    first = sentence.first_step
+    early = sentence.target_positions.copy()
+    early[first - 1, 0] = 0.5
+    missing = sentence.target_positions.copy()
+    missing[first, 1] = np.nan                       # the first step says every class
+    for arrays in ({"target_positions": early}, {"target_positions": missing}):
+        with pytest.raises(ValueError, match="a position said before the first predicted step"):
+            changed(sentence, **arrays)
+    altitude = POSITION_COLUMNS.index("altitude")
+    unsaid = sentence.target_positions.copy()
+    row = first + 1 + int(np.flatnonzero(sentence.targets[first + 1:, ALTITUDE] == UNCHANGED)[0])
+    unsaid[row, altitude] = np.nan                   # a class in force: no position said
+    values = PriorConfig.from_words(words, "full").word_values
+    for altitude in (0, ANGLE_CLASSES):              # an angle class and a level class in force alike may hold
+        in_force = sentence.words_in_force.copy()
+        in_force[row, IN_FORCE_WORDS.index("altitude")] = altitude
+        require_words([changed(sentence, target_positions=unsaid, words_in_force=in_force)], values)
+    outside = sentence.target_positions.copy()
+    outside[first, 0] = 1.5
+    held = sentence.positions_in_force.copy()
+    held[first + 1, 0] = -0.1
+    for arrays in ({"target_positions": outside}, {"positions_in_force": held}):
+        with pytest.raises(ValueError, match=r"outside \[0, 1\]"):
+            changed(sentence, **arrays)
 
 
 def test_a_head_reads_the_words_of_the_earlier_columns_of_its_row_only(words):
@@ -317,7 +349,7 @@ def test_a_head_reads_the_words_of_the_earlier_columns_of_its_row_only(words):
     row = sentence.first_step + 3
     with torch.no_grad():
         h, _ = model.encode(rows)
-        before = model(rows)
+        before = model(rows).classes
         for column in range(len(COLUMNS)):
             targets = rows.targets.clone()
             was = int(targets[0, row, column])
@@ -325,12 +357,41 @@ def test_a_head_reads_the_words_of_the_earlier_columns_of_its_row_only(words):
             assert targets[0, row, column] != was
             other = rows._replace(targets=targets)
             assert torch.equal(model.encode(other)[0], h)
-            after = model(other)
+            after = model(other).classes
             for c in range(len(COLUMNS)):
                 moved = ~torch.isclose(after[c], before[c], rtol=0, atol=0).all(dim=-1)[0]
                 expected = torch.zeros_like(moved)
                 expected[row] = c > column
                 assert torch.equal(moved, expected), (column, c)
+
+
+def test_a_position_said_is_read_by_the_later_columns_of_its_row_only(words):
+    """Stage B handover §10 item 2: each position head reads g after its column's class; the position in force after
+    the row and whether it was said reach the later columns. A change of one position said (teacher forcing) changes
+    the outputs of the later columns of that row — their classes and their positions — and nothing else: not its own
+    column's, not another row's. The last column's position is read by no column."""
+    model = small_prior(words)
+    sentence = sentences(words, count=1, candidates=4)[0]
+    rows = collate([sentence], CPU)
+    row = sentence.first_step            # every column says a class and its position
+    with torch.no_grad():
+        before = model(rows)
+        for k in range(len(POSITION_COLUMNS)):
+            said = rows.target_positions.clone()
+            said[0, row, k] = 0.9 if float(said[0, row, k]) < 0.5 else 0.1
+            after = model(rows._replace(target_positions=said))
+            column = RUNWAY + 1 + k
+            for c in range(len(COLUMNS)):
+                moved = ~torch.isclose(after.classes[c], before.classes[c], rtol=0, atol=0).all(dim=-1)[0]
+                expected = torch.zeros_like(moved)
+                expected[row] = c > column
+                assert torch.equal(moved, expected), (k, c)
+            for j in range(len(POSITION_COLUMNS)):
+                moved = ~torch.isclose(after.positions[j].centre, before.positions[j].centre,
+                                       rtol=0, atol=0).all(dim=-1)[0]
+                expected = torch.zeros_like(moved)
+                expected[row] = j > k
+                assert torch.equal(moved, expected), (k, j)
 
 
 class Zero(nn.Module):
@@ -351,19 +412,19 @@ def test_an_added_module_with_a_zero_output_changes_nothing_until_it_learns(word
     rows = collate(sentences(words), CPU)
     extra = torch.ones(1, 1, 1)
     with torch.no_grad():
-        before = model(rows)
+        before = model(rows).flat()
         model.add_at_each_layer(lambda i: Zero(SMALL["d_model"]))
-        after = model(rows, extra)
+        after = model(rows, extra).flat()
     for a, b in zip(before, after):
         assert torch.equal(a, b)
     with pytest.raises(ValueError, match="added module already"):
         model.add_at_each_layer(lambda i: Zero(SMALL["d_model"]))
-    loss = sum(logit[rows.asked].logsumexp(-1).sum() for logit in model(rows, extra))
+    loss = sum(logit[rows.asked].logsumexp(-1).sum() for logit in model(rows, extra).classes)
     loss.backward()
     assert all(layer.added.out.weight.grad.abs().sum() > 0 for layer in model.layers)
     nn.init.normal_(model.layers[0].added.out.weight)
     with torch.no_grad():
-        assert not torch.equal(model(rows, extra)[1], before[1])
+        assert not torch.equal(model(rows, extra).classes[1], before[1])
 
 
 def test_the_checkpoint_opens_only_for_its_artefact(words, tmp_path):
@@ -386,7 +447,7 @@ def test_the_checkpoint_opens_only_for_its_artefact(words, tmp_path):
     assert loaded.model.config == model.config and loaded.run["airports"] == ["KXXX"]
     rows = collate(sentences(words, variant="full"), CPU)
     with torch.no_grad():
-        for a, b in zip(model(rows), loaded.model(rows)):
+        for a, b in zip(model(rows).flat(), loaded.model(rows).flat()):
             assert torch.equal(a, b)
     with pytest.raises(ValueError, match=r"\['spec_sha256'\] differ"):
         load_checkpoint(path, {**identity, "spec_sha256": "c" * 64})
@@ -410,10 +471,11 @@ def test_a_loops_row_is_the_sentences_row(words):
                       [s.candidates[r] for s in group], np.array([s.runway_in_force[r] for s in group]),
                       np.array([s.go_around[r] for s in group]), np.stack([s.heading_in_force[r] for s in group]),
                       np.stack([s.words_in_force[r] for s in group]), np.stack([s.since[r] for s in group]),
+                      np.stack([s.positions_in_force[r] for s in group]),
                       np.array([s.first_step == r for s in group]), np.array([r >= s.first_step for s in group]), CPU)
     expected = whole.between(r, r + 1)
     for name in row._fields:
-        if name != "targets":
+        if name not in ("targets", "target_positions"):       # the words to come: not the loop's
             assert torch.equal(getattr(row, name), getattr(expected, name)), name
 
 
@@ -422,7 +484,8 @@ def test_rows_split_and_followed_by_the_rest_are_the_rows_and_other_sentences_ar
     candidates are refused."""
     rows = collate(sentences(words), CPU)
     joined = rows.between(0, 5).followed_by(rows.between(5, rows.present.shape[1]))
-    assert all(torch.equal(a, b) for a, b in zip(joined, rows))
+    for a, b in zip(joined, rows):
+        torch.testing.assert_close(a, b, rtol=0, atol=0, equal_nan=True)
     other = rows.between(5, 6)._replace(valid=~rows.valid)
     with pytest.raises(ValueError, match="validity"):
         rows.between(0, 5).followed_by(other)

@@ -29,8 +29,14 @@ public:
     // `reserve_s`: the time the flight's go-arounds may add to its limit (GO_AROUND_EXTRA_S each).
     Flight(const Config& config, FlightSetup setup, double reserve_s);
 
-    // The state at the start of the next cycle, as the laws read it.
+    // The state at the start of the next cycle, as the laws read it (in the wind there and then, under air_frame).
     Kin now() const;
+    // The wind (east, north) at the start of the next cycle: the field's at the flight's UTC time and height; zero
+    // with no wind. Throws std::domain_error where the field knows none.
+    std::array<double, 2> wind_now() const;
+    // The wind field from the next cycle on (an air-referenced flight's; not null). The state is kept: the ground velocity
+    // goes on and the airspeed steps by the change of the wind.
+    void set_wind(std::shared_ptr<const WindGrid> wind);
     const State& state() const { return state_; }
 
     // Fly one own cycle under `words`, at sentence time `sentence_s` (recorded only: the laws' clock is the flight's
@@ -72,7 +78,6 @@ public:
     const Config& config() const { return config_; }
     const FlightSetup& setup() const { return setup_; }
     std::int64_t runway_issued() const { return runway_issued_; }
-    bool level_captured() const { return vertical_.captured(); }
     const Record& record() const { return record_; }
 
 private:
@@ -82,7 +87,6 @@ private:
         Actuators command;
         Wanted wanted;
         Limits limits;            // all but "stall", which is read after the plant
-        bool level_captured;
     };
     Plan plan(const Kin& now, const WordsNow& words, double time_s, Lateral& lateral, Vertical& vertical, Speed& speed,
               Actuators& actuators) const;
@@ -94,6 +98,7 @@ private:
     Vertical vertical_;
     Speed speed_;
     Actuators decay_;
+    double decay_thrust_up_;              // exp(-cycle / the thrust's rising lag)
 
     double time_limit_s_;
     double most_s_;                       // time limit + reserve at the start
@@ -103,6 +108,7 @@ private:
     Actuators actuators_;                 // the plant's (the aircraft's), which the laws read; thrust NaN before the first cycle
     Actuators last_command_ = {0.0, 0.0, 0.0};
     std::int64_t runway_issued_ = -1;     // the step of the runway column's last word heard
+    std::array<double, 2> last_wind_ = {0.0, 0.0};  // the wind of the last cycle flown (`wind_now`)
     bool done_ = false;
     bool halted_ = false;
     std::int64_t done_cycle_ = -1;

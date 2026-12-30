@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-import ts_transformer.data.series as series_module
+import flight_series.series as series_module
 from ts_transformer.data.splits import (
     FLIGHT_SPLIT_SEED, TEST_FRACTION, VAL_FRACTION, split_name_for_dataset_id,
 )
@@ -108,7 +108,7 @@ def _write_arrival_manifest(root: Path, ids: list[str], *, airport: str = "KRDU"
 def test_ts_load_uses_only_the_arrival_manifest_roster(tmp_path):
     # An orphan beside the roster is deliberately ignored: no glob can leak rejected or
     # stale flights into the train/validation/test split.
-    from ts_transformer.data.series import load_flight_dicts
+    from flight_series.series import load_flight_dicts
 
     _write_arrival_manifest(tmp_path, ["A", "B", "C"])
     (tmp_path / "tracks" / "assigned" / "05L" / "orphan.json").write_text(
@@ -119,7 +119,7 @@ def test_ts_load_uses_only_the_arrival_manifest_roster(tmp_path):
     assert [f["id"] for f in flights] == ["A", "B", "C"]
     # Scene context rides along from the same roster: each flight's previous same-runway
     # landing (the fixture lands one per second on 05L).
-    from ts_transformer.data.lead_landings import LeadLanding
+    from flight_series.lead_landings import LeadLanding
 
     assert [f["lead_landing"] for f in flights] == [
         LeadLanding(None), LeadLanding("2026-01-01T00:00:00Z"),
@@ -128,7 +128,7 @@ def test_ts_load_uses_only_the_arrival_manifest_roster(tmp_path):
 
 
 def test_ts_load_aggregates_multiple_airport_manifests(tmp_path):
-    from ts_transformer.data.series import load_flight_dicts
+    from flight_series.series import load_flight_dicts
 
     first = _write_arrival_manifest(tmp_path / "first", ["A"], airport="KAAA")
     second = _write_arrival_manifest(tmp_path / "second", ["B"], airport="KBBB")
@@ -157,7 +157,7 @@ def test_ts_load_filters_qualified_keys_before_opening_source_tracks(tmp_path):
 
 
 def test_ts_load_rejects_duplicate_manifest_identity(tmp_path):
-    from ts_transformer.data.series import load_flight_dicts
+    from flight_series.series import load_flight_dicts
 
     manifest_path = _write_arrival_manifest(tmp_path, ["A"])
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -169,7 +169,7 @@ def test_ts_load_rejects_duplicate_manifest_identity(tmp_path):
 
 
 def test_ts_load_rejects_legacy_json_input(tmp_path):
-    from ts_transformer.data.series import load_flight_dicts
+    from flight_series.series import load_flight_dicts
 
     legacy = tmp_path / "KRDU_05L_landings.json"
     legacy.write_text(json.dumps([{"id": "OLD"}]), encoding="utf-8")

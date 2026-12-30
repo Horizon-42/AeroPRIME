@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { useApp, useRangeRingRadiusKm, type LayerKey } from "../context/AppContext";
 
 // `procedures` is intentionally absent — the RNAV procedures master switch lives in the
-// Procedures-mode panel itself (ProcedurePanel), not here.
+// Procedures-mode panel itself (ProcedurePanel), not here. The wind has its own switch above (`WindSwitch`).
 // `parent`: a child chip is shown (and usable) only while its parent layer is on, right after it.
 const LAYER_CHIPS: { key: LayerKey; label: string; title: string; parent?: LayerKey }[] = [
   { key: "satelliteImagery", label: "Imagery", title: "Satellite imagery" },

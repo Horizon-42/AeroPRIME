@@ -2,15 +2,19 @@
 
 from types import SimpleNamespace
 
+import math
+
 import numpy as np
 import pytest
+from trajectory_data_process.identity import ARRIVAL, DEPARTURE, OTHER
 from geokit import NM_M
 
-from traffic import block, rules
-from traffic.check import Check, Conflict
-from traffic.loop import BaselineFailed
-from traffic.scene import RecordedFlight, Traffic
-from scenario_solve import IafSearchFailed, SolveTime
+from optimization.traffic import block, rules
+from optimization.traffic.check import Check, Conflict
+from optimization.traffic.loop import BaselineFailed
+from optimization.traffic.scene import RecordedFlight, Traffic
+from optimization.traffic.tests import airport
+from optimization.scenario_solve import IafSearchFailed, SolveTime
 
 T0 = 1_800_000_000.0
 ETA_TIME = SolveTime("eta", "IAF", True, 2.0, 1.5)
@@ -19,6 +23,7 @@ SLOT_TIME = SolveTime("slot", "IAF", True, 3.0, 2.5)
 SLOT_TIME_FAILED = SolveTime("slot", "IAF", False, 30.0, 29.0)
 SPEED = 70.0
 TARGETS = {"09": {"lat": 35.0, "lon": -78.0, "course_deg": 90.0}}
+GEOMETRY = airport.airport(35.0, -78.0, {"09": (35.0, -78.0, 90.0)})
 
 
 def _iso(t):
@@ -26,10 +31,13 @@ def _iso(t):
     return datetime.fromtimestamp(t, tz=timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def _record(key, start, end):
+def _record(key, start, end, kind=ARRIVAL):
+    """A recorded arrival landing on 09 at ``end``, or (``kind``) a departure from 09 or an other track ending then."""
     t = np.linspace(start, end, 5)
-    return RecordedFlight(key, "09", None, t, np.full(5, 35.0), np.full(5, -78.1), np.full(5, 900.0), ("09",) * 5,
-                          np.zeros(5, dtype=bool))
+    runway = "09" if kind == ARRIVAL else None
+    return RecordedFlight(key, runway, None, t, np.full(5, 35.0), np.full(5, -78.1), np.full(5, 900.0),
+                          (runway,) * 5, np.zeros(5, dtype=bool), kind, "09" if kind == DEPARTURE else None,
+                          start if kind == DEPARTURE else math.nan)
 
 
 def _scenario(key, start):
@@ -38,12 +46,12 @@ def _scenario(key, start):
 
 
 def _run(monkeypatch, *, eta_s, fail_slot=(), fail_eta=(), out_landing=T0 - 400.0, final_conflicts=(),
-         on_progress=block.no_progress, on_phase=block.no_phase):
+         on_progress=block.no_progress, on_phase=block.no_phase, out_kind=ARRIVAL):
     """Fly A (start T0) and B (start T0 + 5); ``eta_s`` their minimum flight times; OUT a record outside
     the block landing at ``out_landing`` (far before the block by default)."""
     scenarios = [_scenario("A", T0), _scenario("B", T0 + 5.0)]
-    traffic = Traffic("KXXX", (_record("A", T0, T0 + 300), _record("B", T0 + 5, T0 + 305),
-                               _record("OUT", out_landing - 250, out_landing)), TARGETS)
+    traffic = Traffic(GEOMETRY, (_record("A", T0, T0 + 300), _record("B", T0 + 5, T0 + 305),
+                                _record("OUT", out_landing - 250, out_landing, out_kind)), TARGETS, 2.0, "ifr-arrivals")
     seen = {}
 
     def shortest(scenario, *_a, **_k):
@@ -113,8 +121,19 @@ def test_a_record_landing_near_the_block_is_frozen_into_the_schedule(monkeypatch
     assert summary["slots"][0]["cta_utc_s"] == pytest.approx(T0 + 190.0 + gap)    # A waits behind OUT's landing
 
 
+@pytest.mark.parametrize("kind", [DEPARTURE, OTHER])
+def test_a_departure_or_other_track_ending_near_the_block_is_no_slot_of_the_schedule(monkeypatch, kind):
+    """Design recorded_traffic_kinds.md S7: only a recorded arrival lands; a departure's or other track's end is no
+    landing, so nothing waits behind it."""
+    _flown, summary, seen = _run(monkeypatch, eta_s={"A": 200.0, "B": 200.0}, out_landing=T0 + 190.0, out_kind=kind)
+    assert summary["slots"][0]["cta_utc_s"] == pytest.approx(T0 + 200.0)        # A flies at its ETA
+    assert [s["flight_key"] for s in summary["slots"]] == ["A", "B"]
+    assert "OUT" in seen["A"]                                                    # still traffic to A
+
+
 def test_the_final_check_judges_each_flown_aircraft_against_all_others(monkeypatch):
-    loss = dict(kind=rules.RADAR_OR_VERTICAL, required_m=5556.0, distance_m=4000.0, vertical_m=0.0, above=True)
+    loss = dict(kind=rules.RADAR_OR_VERTICAL, required_m=5556.0, distance_m=4000.0, vertical_m=0.0, above=True,
+                measure=rules.PAIR_DISTANCE, heights=True)
     conflicts = [Conflict(1.0, 0, responsible=True, **loss), Conflict(2.0, 0, responsible=False, **loss)]
     _flown, summary, seen = _run(monkeypatch, eta_s={"A": 200.0, "B": 200.0}, final_conflicts=conflicts)
     assert seen["final:A"] == {"A", "B", "OUT"} and seen["final:B"] == {"A", "B", "OUT"}
@@ -151,7 +170,7 @@ def test_the_optimizing_phase_counts_the_slots_not_the_aircraft_whose_eta_failed
 
 
 def test_an_empty_block_has_an_empty_schedule():
-    flown, summary = block.fly_block([], Traffic("KXXX", (), TARGETS), procedure_root="root",
+    flown, summary = block.fly_block([], Traffic(GEOMETRY, (), TARGETS, 2.0, "ifr-arrivals"), procedure_root="root",
                                      settings=block.LoopSettings(), max_duration=2000.0, rollout_dt_s=0.5,
                                      solve_options={})
     assert flown == [] and summary["scheduled"] == 0 and summary["schedule_speed_mps"] is None
@@ -160,7 +179,7 @@ def test_an_empty_block_has_an_empty_schedule():
 def test_every_aircraft_keeps_its_timed_solves_the_failed_ones_in_a_failed_sidecar(monkeypatch):
     """The timing experiment (design §8.5) counts every aircraft: a flown one's sidecar holds its ETA solve then its
     slot solves; an ETA failure and a slot failure each get a failed sidecar with the solves they timed."""
-    from traffic.loop import TRAFFIC_FAILED_SCHEMA
+    from optimization.traffic import TRAFFIC_FAILED_SCHEMA
     flown, _summary, _seen = _run(monkeypatch, eta_s={"A": 200.0, "B": 200.0}, fail_slot={"A"})
     a, b = flown[0], flown[1]
     assert a.result is None and a.sidecar["schema"] == TRAFFIC_FAILED_SCHEMA
@@ -180,7 +199,8 @@ def test_a_cta_beyond_the_time_limit_keeps_only_its_eta_solves(monkeypatch):
 
 def test_the_final_check_counts_distinct_loss_instants(monkeypatch):
     """Two losses at one instant (two other aircraft) are one loss instant, as the census and the rounds count."""
-    loss = dict(kind=rules.RADAR_OR_VERTICAL, required_m=5556.0, distance_m=4000.0, vertical_m=0.0, above=True)
+    loss = dict(kind=rules.RADAR_OR_VERTICAL, required_m=5556.0, distance_m=4000.0, vertical_m=0.0, above=True,
+                measure=rules.PAIR_DISTANCE, heights=True)
     conflicts = [Conflict(1.0, 0, responsible=True, **loss), Conflict(1.0, 1, responsible=True, **loss),
                  Conflict(2.0, 0, responsible=True, **loss)]
     _flown, summary, _seen = _run(monkeypatch, eta_s={"A": 200.0, "B": 200.0}, final_conflicts=conflicts)

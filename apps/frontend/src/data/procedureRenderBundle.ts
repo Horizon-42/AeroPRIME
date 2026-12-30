@@ -17,7 +17,8 @@ import {
   type ProtectionSurfaceSegmentInput,
   type ProcedureProtectionSurface,
 } from "./procedureProtectionSurfaces";
-import { fetchJson } from "../utils/fetchJson";
+import { fetchJson, isMissingJsonAsset } from "../utils/fetchJson";
+import { parseAirportWOcs, trainingProcedurePath, type AirportWOcs } from "./trainingProcedure";
 import {
   DEFAULT_GEOMETRY_BUILD_CONTEXT,
   buildSegmentGeometryBundle,
@@ -32,7 +33,7 @@ import {
   buildFinalApproachSurfaceStatus,
   buildLnavFinalOea,
   buildLnavVnavOcs,
-  buildPrecisionFinalSurfaces,
+  buildWOcsSurface,
   type FinalApproachSurfaceStatus,
 } from "../utils/procedureSurfaceGeometry";
 import {
@@ -195,8 +196,11 @@ function buildBranchTurnJunctions(
   return { turnJunctions, diagnostics };
 }
 
+/** A procedure's render bundle; ``wOcs`` is the airport's exported W OCS by runway (`loadAirportWOcs`), the LPV finals'
+ *  W surface (none for a runway the file does not hold). */
 export function buildProcedureRenderBundle(
   pkg: ProcedurePackage,
+  wOcs: ReadonlyMap<string, AirportWOcs>,
   ctx: GeometryBuildContext = DEFAULT_GEOMETRY_BUILD_CONTEXT,
 ): ProcedureRenderBundle {
   const diagnostics: BuildDiagnostic[] = [...pkg.diagnostics];
@@ -248,11 +252,11 @@ export function buildProcedureRenderBundle(
           { samplingStepNm: ctx.samplingStepNm },
         );
         segmentDiagnostics.push(...lnavVnavOcsResult.diagnostics);
-        const precisionFinalSurfaceResult = buildPrecisionFinalSurfaces(
+        const runwayIdent = runwayIdentOf(branch.runwayId);
+        const precisionFinalSurfaceResult = buildWOcsSurface(
           segment,
-          segmentGeometry.centerline,
-          finalOeaResult.geometry,
-          { samplingStepNm: ctx.samplingStepNm },
+          runwayIdent,
+          runwayIdent === null ? undefined : wOcs.get(runwayIdent),
         );
         segmentDiagnostics.push(...precisionFinalSurfaceResult.diagnostics);
         const finalSurfaceStatusResult = buildFinalApproachSurfaceStatus(
@@ -354,6 +358,22 @@ export function buildProcedureRenderBundle(
   };
 }
 
+/** The procedure file's runway name (`05L`) of a package's runway id (`RW05L`). */
+function runwayIdentOf(runwayId: string | null): string | null {
+  return runwayId === null ? null : runwayId.replace(/^RW/, "");
+}
+
+/** The airport's exported W OCS by runway (`data/trainingProcedure.ts`); empty when the airport has no procedure file
+ *  (it is written with the airport's Training sets). */
+export async function loadAirportWOcs(airportCode: string): Promise<Map<string, AirportWOcs>> {
+  try {
+    return parseAirportWOcs(await fetchJson<unknown>(trainingProcedurePath(airportCode)), airportCode);
+  } catch (error) {
+    if (isMissingJsonAsset(error)) return new Map();
+    throw error;
+  }
+}
+
 export async function loadProcedureRenderBundleData(
   airportCode: string,
   ctx: GeometryBuildContext = DEFAULT_GEOMETRY_BUILD_CONTEXT,
@@ -385,11 +405,12 @@ async function loadProcedureRenderBundleDataUncached(
     ),
   );
   const packages = documents.map(normalizeProcedurePackage);
+  const wOcs = await loadAirportWOcs(airportCode);
 
   return {
     index,
     documents,
     packages,
-    renderBundles: packages.map((pkg) => buildProcedureRenderBundle(pkg, ctx)),
+    renderBundles: packages.map((pkg) => buildProcedureRenderBundle(pkg, wOcs, ctx)),
   };
 }

@@ -1,9 +1,10 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";   // vite's, typed with the `test` block below
 import react from "@vitejs/plugin-react";
 import cesium from "vite-plugin-cesium";
 import { cpSync, existsSync, rmSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipPublicJson } from "./vitePlugins/gzipPublicJson";
 
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
 
@@ -42,6 +43,7 @@ export default defineConfig({
     react(),
     cesium(), // must come AFTER react()
     preserveRuntimePublicAssets(),
+    gzipPublicJson(path.join(repoRoot, "public")),
   ],
 
   build: {

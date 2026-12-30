@@ -18,7 +18,7 @@ Modules, from data to model:
 - `rollout` — a model rolled from a flight's start, 8 rows a step, the recorded traffic around it (MAIFormer).
 
 A baseline is evaluated as the two-tier model is: rolled to the runway threshold and judged by the executor's events and
-the evaluation package (`campaign/baseline_judge.py`, `experiments/baseline_evaluate.py`); this package has no
+the evaluation package (`data_pipe/track_judge.py`, `campaign/baseline_records.py`, `experiments/baseline_evaluate.py`); this package has no
 evaluation of its own.
 
 The data are the two-tier line's own (`data_pipe/labeller/artefact.py` signals): the same flights, the same day split and the

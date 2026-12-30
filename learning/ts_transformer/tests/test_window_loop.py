@@ -13,15 +13,16 @@ import torch
 
 from final_approach.fas_geometry import fas_course_geometry
 from executor.inputs import FlightInputs
-from judge.landing import OUTCOMES
+from landing_judge import OUTCOMES
 from ts_transformer.autopilot.start import start_moved
 from traffic_windows.motion import NO_MOVE, Move
 from ts_transformer.campaign import window_loop
 from ts_transformer.campaign.free_generation import speak_and_fly
 from ts_transformer.campaign.speaking_loop import SpeakingLoop, flight_numbers
 from ts_transformer.campaign.window_loop import LOST_SEPARATION, LoopInputs, WindowLoop
+from traffic_windows.answering import BY_RULES, COMMANDED
 from labeller.artefact import load_candidates, load_spec, signals_flights
-from vocabulary.words import ALTITUDE, ANGLE, COLUMNS, HEADING, RUNWAY, RUNWAY_GO_AROUND, SPEED, UNCHANGED
+from vocabulary.words import ALTITUDE, COLUMNS, HEADING, RUNWAY, RUNWAY_GO_AROUND, SPEED, UNCHANGED
 from ts_transformer.post.conformance import reference_steps, write_edge_reference
 from ts_transformer.post.reward import GO_AROUND_FACTOR, LANDED, reward
 from traffic_windows.kind_names import INSERTED, INSERTED_SUFFIX
@@ -29,10 +30,11 @@ from traffic_windows.scene import MovedScene, airport_scenes
 from ts_transformer.post.traffic_attention import TrafficConfig, add_traffic_attention, traffic_modules
 from ts_transformer.prior.inputs import own_flight_key
 from ts_transformer.prior.model import Prior, PriorConfig
-from vocabulary.masks.procedure import MISSED_PROCEDURE_RULES, Final
-from vocabulary.masks.speed import IFR_SEPARATION
-from ts_transformer.tests.support import MISSED_M
-from ts_transformer.prior.speaker import MOST_GO_AROUNDS
+from vocabulary.masks.contracts import APPROACH_V9, DEFAULT_CONTRACT
+from vocabulary.masks.procedure import Final, ProcedureRules
+from ts_transformer.tests.support import (MISSED_M, holding_altitude, V9_FORCED_GO_AROUND_NO_SEPARATION,
+                                          V9_FULL_NO_GO_AROUND_NO_SEPARATION, V9_NO_SEPARATION)
+from ts_transformer.prior.speaker import MOST_GO_AROUNDS, NUMBERS_PER_ROW
 from ts_transformer.tests import test_start
 from ts_transformer.tests.post_support import two_tier_windows
 
@@ -49,7 +51,7 @@ def setup(tmp_path, monkeypatch):
 
 def window_setup(tmp_path, monkeypatch):
     """A26's one-flight artefact: its window (no other aircraft), the finals, a prior and an edge reference written for
-    the test."""
+    the test. The prior is untrained and holds its altitude band (`holding_altitude`)."""
     directory, words, batch, stored, _ = test_start._artefact(tmp_path, monkeypatch, DELTA)
     # A26's stand-in gives the start state of the artefact's flight whatever flight it is given; a window B moves it,
     # so the start of a closed loop here reads the flight given (its moved rows)
@@ -69,9 +71,11 @@ def window_setup(tmp_path, monkeypatch):
     scenes, signals = airport_scenes(directory, "train", spec, DELTA, geometries)
     windows = two_tier_windows(directory, "train", spec, DELTA, scenes, signals)
     reference = tmp_path / "edges.npz"
-    write_edge_reference(reference, reference_steps(windows, np.random.default_rng(1337)), geometries, spec.step_s)
+    write_edge_reference(reference, reference_steps(windows, np.random.default_rng(1337), finals, spec.step_s),
+                         geometries, spec.step_s, windows[0].scene.judge.name)
     torch.manual_seed(0)
-    base = Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4, feedforward=64)).eval()
+    base = holding_altitude(Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4,
+                                                         feedforward=64))).eval()
 
     def moved_loop(move, device=CPU):
         return start_moved(directory, "train", DELTA, {0: stored}, tmp_path / "executor", {0: move},
@@ -94,69 +98,44 @@ def _with_module(base, weights=True):
     return model.eval()
 
 
-def _window_loop(s, model, windows, faults=None, procedure_rules=None, speed_mask="crossing", **options):
-    """The window loop of ``windows``; ``procedure_rules`` by default "final", or, under the separation mask's value,
-    the set it is flown with."""
-    if procedure_rules is None:
-        procedure_rules = MISSED_PROCEDURE_RULES if speed_mask == IFR_SEPARATION else "final"
+def _window_loop(s, model, windows, faults=None, masks=DEFAULT_CONTRACT, recorded_losses=BY_RULES, **options):
+    """The window loop of ``windows`` under the mask groups ``masks`` (by default every group on) and the setting
+    ``recorded_losses``."""
     loop, order, observed = s["moved_loop"](Move.of(windows[0].start_move))
     return WindowLoop(model, loop, order, windows, LoopInputs(sentences={0: s["stored"]}, flights=s["flights"],
                       geometries=s["geometries"], finals=s["finals"], words=s["words"], interval_s=DELTA,
                       variant="full", edges_reference=s["reference"], faults={s["geometry"].code: faults or {}},
-                      device=CPU, procedure_rules=procedure_rules, speed_mask=speed_mask), observed=observed,
-                      **options)
+                      device=CPU, masks=masks, recorded_losses=recorded_losses), observed=observed, **options)
 
 
-def test_a_window_loop_speaks_under_its_inputs_procedure_rules(setup):
-    """`LoopInputs.procedure_rules` (the campaign's setting, `Context.loop_inputs`) reaches the window loop's speaker:
-    under "lpv-cone" rule 4 with T = Δ + the heading lead; under "final" (the default) no optional rule but 12."""
-    from vocabulary.masks.procedure import ProcedureRules
-
-    s = setup
-    on = _window_loop(s, _with_module(s["base"]), s["windows"], procedure_rules="lpv-cone")
-    assert on.speaking.speaker.procedure.rules == ProcedureRules.of("lpv-cone", DELTA, s["words"].spec)
-    assert _window_loop(s, _with_module(s["base"]), s["windows"]).speaking.speaker.procedure.rules == ProcedureRules(
-        level_off_horizon_s=DELTA + s["words"].spec.angle_lead_s)
-
-
-def test_a_window_loop_flies_under_its_inputs_speed_mask(setup):
-    """`LoopInputs.speed_mask` (the campaign's setting) reaches the window loop: under "least-gap" (D307) each row has
-    its flown type's "unspecified" at its mass, the targets are read each tick, and a window without other aircraft
-    flies as under "crossing" (the mask never acts); a rule not in `SPEED_MASKS` is refused, and the separation mask with
-    another procedure rule set than `MISSED_PROCEDURE_RULES`."""
+def test_a_window_loop_speaks_under_its_inputs_mask_contract(setup):
+    """`LoopInputs.masks` (the campaign's setting, `Context.loop_inputs`) reaches the window loop's speaker and its
+    separation mask: the procedure rules are those of its contract (`ProcedureRules.of`), and a contract without the
+    separation mask leaves no separation context."""
     s = setup
     model = _with_module(s["base"])
-    least = _window_loop(s, model, s["windows"], speed_mask="least-gap")
-    assert least.speed_mask == "least-gap" and all(math.isfinite(s.ias_mps) for s in least.unspecified)
-    crossing = _window_loop(s, model, s["windows"])
-    assert crossing.speed_mask == "crossing" and all(s is None for s in crossing.unspecified)
-    (a,) = least.run([flight_numbers(7, 0, 0)])
-    (b,) = crossing.run([flight_numbers(7, 0, 0)])
-    assert np.array_equal(a.words, b.words) and np.array_equal(a.states, b.states)
-    assert a.speed_mask_rows == a.speed_mask_held_rows == 0
-    with pytest.raises(ValueError, match="speed_mask"):
-        _window_loop(s, model, s["windows"], speed_mask="nearest")
-    with pytest.raises(ValueError, match="final-intercept-missed"):                   # the separation mask only
-        _window_loop(s, model, s["windows"], procedure_rules="final-intercept-da",    # with rule 14's set
-                     speed_mask=IFR_SEPARATION)
+    full = V9_FULL_NO_GO_AROUND_NO_SEPARATION
+    on = _window_loop(s, model, s["windows"], masks=full)
+    assert on.speaking.speaker.procedure.rules == ProcedureRules.of(full, DELTA)
+    assert on.speaking.speaker.procedure.rules.heading_horizon_s is not None
+    default = _window_loop(s, model, s["windows"])
+    assert default.speaking.speaker.procedure.rules == ProcedureRules.of(DEFAULT_CONTRACT, DELTA)
+    assert default.separation and default.separation_contexts
+    off = _window_loop(s, model, s["windows"], masks=V9_NO_SEPARATION)
+    assert not off.separation and not off.separation_contexts
 
 
-def test_the_separation_mask_replaces_the_speed_mask(setup, monkeypatch):
-    """under "ifr-separation" the speed mask permits every word but the speed floor's and the
-    separation mask is asked at each column; a window without other aircraft flies as under "crossing" with the speed
-    floor taken out (nothing is ever lost; the floor: `test_post_window_multi`'s floor tests); with the flight itself inserted
-    120 s ahead the window flies to its end, its rows acted on are counted by tier, and the first predicted step is
-    never masked."""
+def test_the_separation_mask_acts_only_with_other_aircraft(setup):
+    """the separation group: a window without other aircraft flies the same words and states with the group on or off
+    (nothing is ever lost), its rows by tier counted 0, and none counted with the group off; with the flight itself
+    inserted 120 s ahead the window flies to its end, its rows acted on are counted by tier, and the first predicted step
+    is never masked."""
     from vocabulary.masks.separation import FALLBACK, TIERS
 
     s = setup
     model = _with_module(s["base"])
-    alone = _window_loop(s, model, s["windows"], speed_mask="ifr-separation")
-    assert all(math.isfinite(u.ias_mps) for u in alone.unspecified) and alone.separation_contexts
-    with monkeypatch.context() as patch:
-        patch.setattr(window_loop.WindowLoop, "_speed_floor", lambda self, ticks, masks: None)
-        (a,) = alone.run([flight_numbers(7, 0, 0)])
-    (b,) = _window_loop(s, model, s["windows"], procedure_rules=MISSED_PROCEDURE_RULES).run([flight_numbers(7, 0, 0)])
+    (a,) = _window_loop(s, model, s["windows"], masks=APPROACH_V9).run([flight_numbers(7, 0, 0)])
+    (b,) = _window_loop(s, model, s["windows"], masks=V9_NO_SEPARATION).run([flight_numbers(7, 0, 0)])
     assert np.array_equal(a.words, b.words) and np.array_equal(a.states, b.states)
     assert a.speed_mask_rows == 0 and a.separation_tier_rows == (0,) * len(TIERS) and b.separation_tier_rows == ()
     (window,) = s["windows"]
@@ -164,8 +143,7 @@ def test_the_separation_mask_replaces_the_speed_mask(setup, monkeypatch):
     key = own.key + INSERTED_SUFFIX
     ahead = replace(window, kind=INSERTED, moved=((key, -120.0),),
                     scene=MovedScene(window.scene, added=(own.shifted(-120.0, DELTA, key=key),)))
-    loop = _window_loop(s, model, [ahead], speed_mask="ifr-separation")
-    (result,) = loop.run([flight_numbers(7, 0, 0)])
+    (result,) = _window_loop(s, model, [ahead]).run([flight_numbers(7, 0, 0)])
     assert len(result.separation_tier_rows) == len(TIERS) and min(result.separation_tier_rows) >= 0
     acted = sum(result.separation_tier_rows[: TIERS.index(FALLBACK)])
     assert result.speed_mask_rows == acted > 0 and acted + result.separation_tier_rows[-1] <= len(result.words) - 1
@@ -193,7 +171,7 @@ def test_a_window_without_other_aircraft_is_free_generation_bit_for_bit(setup):
     while speaking.observing:
         speaking.observe()
     while speaking.alive.any():
-        speaking.step(np.stack([numbers.random(len(COLUMNS))]))
+        speaking.step(np.stack([numbers.random(NUMBERS_PER_ROW)]))
     assert np.array_equal(np.stack(speaking.speaker.drawn_probability),
                           np.stack(windows.speaking.speaker.drawn_probability))
 
@@ -201,7 +179,7 @@ def test_a_window_without_other_aircraft_is_free_generation_bit_for_bit(setup):
 def test_a_pinned_runway_is_the_only_candidate_its_flight_says(setup, monkeypatch):
     """The Solve view's pinned runway (2026-11-02): a pinned flight's runway column permits only its candidate,
     "go-around" and "unchanged" (the column read here with three candidates); an unpinned loop's masks are as before
-    (the speed mask alone), and a pinned loop on the artefact's one candidate says what the unpinned one says. A pin for
+    (the speed column alone, all permitted), and a pinned loop on the artefact's one candidate says what the unpinned one says. A pin for
     a flight not in the loop, or for no candidate of its airport, is refused."""
     s = setup
     model = _with_module(s["base"])
@@ -217,8 +195,8 @@ def test_a_pinned_runway_is_the_only_candidate_its_flight_says(setup, monkeypatc
     assert np.array_equal(free.words, pinned.words) and np.array_equal(free.states, pinned.states)
     plain = loop_of(None)
     speed = np.ones((1, plain.speed_words), dtype=bool)
-    assert plain._masks(speed).keys() == {SPEED}
-    masks = loop_of({0: 0})._masks(speed)
+    assert plain._masks().keys() == {SPEED}
+    masks = loop_of({0: 0})._masks()
     assert masks.keys() == {SPEED, RUNWAY} and masks[RUNWAY][0].tolist() == [True, True, True]
     # an airport of three candidates: only candidate 0 besides "unchanged" and "go-around"
     masks = window_loop.caller_masks(speed, np.array([False]), np.array([0]), s["words"], 3)
@@ -255,6 +233,33 @@ def test_a_loss_of_separation_that_the_commanded_aircraft_answers_for_ends_its_w
     assert result.states.shape[0] == (start_row + 1) * loop.every + 1
 
 
+def test_a_loss_only_the_recorded_follower_answers_for_ends_the_window_under_the_setting_commanded(setup,
+                                                                                                  monkeypatch):
+    """The setting ``recorded_losses`` (the user, 2026-11-22): the flight itself, inserted 8 s behind (window A), loses
+    separation with the commanded aircraft at the first row flown; the judge is made to name the recorded follower
+    alone responsible (as on a final). Under ``by_rules`` (stage C's rule) the commanded aircraft answers for nothing
+    and flies on; under ``commanded`` it answers, and its window ends there."""
+    from dataclasses import replace as replace_fields
+
+    from ts_transformer.campaign import window_loop
+    judged = window_loop.step_judged
+    monkeypatch.setattr(window_loop, "step_judged", lambda *a: (lambda pairs, found: (pairs, [
+        replace_fields(loss, responsible=(max(loss.i, loss.j),)) for loss in found]))(*judged(*a)))
+    s = setup
+    (window,) = s["windows"]
+    own = window.scene.flights[0]
+    key = own.key + INSERTED_SUFFIX
+    behind = replace(window, kind=INSERTED, moved=((key, 8.0),),
+                     scene=MovedScene(window.scene, added=(own.shifted(8.0, DELTA, key=key),)))
+    model = _with_module(s["base"])
+    (rules,) = _window_loop(s, model, [behind]).run([flight_numbers(7, 0, 0)])
+    (charged,) = _window_loop(s, model, [behind], recorded_losses=COMMANDED).run([flight_numbers(7, 0, 0)])
+    start_row = s["stored"].rows.start
+    assert charged.outcome == LOST_SEPARATION and charged.reward == 0.0 and charged.other == key
+    assert charged.loss_step == start_row + 1 and charged.loss.responsible == (1,)      # the recorded follower alone
+    assert rules.outcome != LOST_SEPARATION and rules.loss is None and len(rules.words) > len(charged.words)
+
+
 def test_d301_a_loss_charges_the_whole_band_from_its_step_to_the_end_of_the_aircrafts_record(setup):
     """D301: with a margin k the aircraft lost separation with at its first row flown (window A, 8 s ahead) is charged
     1 + k for that step and for the time from the step to the end of its record; a larger k charges more; with k = 0
@@ -267,7 +272,7 @@ def test_d301_a_loss_charges_the_whole_band_from_its_step_to_the_end_of_the_airc
                     scene=MovedScene(window.scene, added=(own.shifted(-8.0, DELTA, key=key),)))
     model = _with_module(s["base"])
     (plain,) = _window_loop(s, model, [ahead]).run([flight_numbers(7, 0, 0)])
-    assert plain.shortfall is None
+    assert plain.shortfall is None and plain.shortfall_rows is None
     for k in (0.2, 0.5):
         loop = _window_loop(s, model, [ahead], shortfall_margin=k)
         (result,) = loop.run([flight_numbers(7, 0, 0)])
@@ -275,8 +280,28 @@ def test_d301_a_loss_charges_the_whole_band_from_its_step_to_the_end_of_the_airc
         assert result.outcome == LOST_SEPARATION and left > 0.0
         assert result.shortfall == pytest.approx((1.0 + k) * (DELTA + left))
         assert np.array_equal(result.words, plain.words) and result.loss_step == plain.loss_step
+        # D325: the whole charge on the row whose words were flown into the step of the loss, the rows to its event
+        assert len(result.shortfall_rows) == result.loss_step
+        assert np.flatnonzero(result.shortfall_rows).tolist() == [result.loss_step - 1]
+        assert result.shortfall_rows.sum() == pytest.approx(result.shortfall)
     with pytest.raises(ValueError, match="shortfall_margin -0.1: not negative"):
         _window_loop(s, model, [ahead], shortfall_margin=-0.1)
+
+
+def test_a_rows_record_time_runs_from_its_first_drawn_row_to_its_record_s_end():
+    """`WindowLoop.record_s` (the margin shortfall per record time, the user 2026-11-28): from the row's first drawn
+    row — the loop's first predicted step after its join and, for a taken-over aircraft, its given rows — to the end of
+    its record, on the window's ticks; a record that ends at or before that row is refused by name."""
+    from types import SimpleNamespace
+
+    window = SimpleNamespace(step_s=lambda tick: 100.0 + 4.0 * tick)
+    loop = SimpleNamespace(speaking=SimpleNamespace(start=3, given=np.array([0, 5])), joins=np.array([0, 2]),
+                           records=[SimpleNamespace(end_s=200.0), SimpleNamespace(end_s=200.0)])
+    assert WindowLoop.record_s(loop, 0, window) == 200.0 - (100.0 + 4.0 * 3)
+    assert WindowLoop.record_s(loop, 1, window) == 200.0 - (100.0 + 4.0 * (3 + 5 + 2))
+    loop.records[1] = SimpleNamespace(end_s=140.0)
+    with pytest.raises(ValueError, match="its record ends 0 s after its first predicted step"):
+        WindowLoop.record_s(loop, 1, window)
 
 
 def test_d301_a_step_charges_the_largest_shortfall_of_the_pairs_the_aircraft_answers_for(setup, monkeypatch):
@@ -284,13 +309,14 @@ def test_d301_a_step_charges_the_largest_shortfall_of_the_pairs_the_aircraft_ans
     the aircraft is charged, for one instruction step, the largest (1 + k) − margin of the pairs inside the band that
     it is in and answers for by the loop's rule; a pair it does not answer for, a pair of two other aircraft and a pair
     outside the band charge nothing; the copies of a loop flown together carry each its own sum."""
-    from traffic_scene.separation import IN_TRAIL, Judged
+    from traffic_scene.separation import IN_TRAIL, PAIR_DISTANCE, Judged
 
     def pair(i, j, margin):
-        return Judged(i, j, IN_TRAIL, "same", 1_000.0, 1_000.0 * margin, 0.0, (i,), True, False, margin)
+        return Judged(i, j, IN_TRAIL, "same", 1_000.0, 1_000.0 * margin, 0.0, (i,), True, PAIR_DISTANCE, False,
+                      False, margin)
 
     pairs = [pair(0, 1, 1.05), pair(0, 2, 1.15), pair(1, 2, 1.01), pair(0, 3, 1.3)]
-    monkeypatch.setattr(window_loop, "step_judged", lambda scene, over, separation: (pairs, []))
+    monkeypatch.setattr(window_loop, "step_judged", lambda scene, over, separation, judge: (pairs, []))
     s = setup
     (window,) = s["windows"]
     model = _with_module(s["base"])
@@ -306,16 +332,59 @@ def test_d301_a_step_charges_the_largest_shortfall_of_the_pairs_the_aircraft_ans
         steps = sorted({step for step, _, _ in asked})
         assert len(steps) >= 2 and {(i, j) for _, i, j in asked} == {(0, 1), (0, 2)}    # in the band and its own only
         assert result.shortfall == pytest.approx(len(steps) * DELTA * share)
+        # D325: each step's charge on the row before the one flown to, summing to the shortfall
+        assert result.shortfall_rows.sum() == pytest.approx(result.shortfall)
+        if share:
+            assert np.flatnonzero(result.shortfall_rows).tolist() == [step - 1 for step in steps]
     loop = _window_loop(s, model, [window], shortfall_margin=0.2, answering=lambda *args: (0,))
     while loop.speaking.observing:
         loop.observe()
     for _ in range(3):
-        loop.step(np.stack([flight_numbers(7, 0, 0).random(len(COLUMNS))]))
+        loop.step(np.stack([flight_numbers(7, 0, 0).random(NUMBERS_PER_ROW)]))
     twice = loop.copy([0, 0])
     assert np.array_equal(twice.shortfall, np.repeat(loop.shortfall, 2)) and loop.shortfall[0] > 0.0
-    twice.step(np.stack([flight_numbers(7, 0, d).random(len(COLUMNS)) for d in (1, 2)]))
+    held = dict(loop.shortfall_rows[0])
+    twice.step(np.stack([flight_numbers(7, 0, d).random(NUMBERS_PER_ROW) for d in (1, 2)]))
     assert np.allclose(twice.shortfall, loop.shortfall[0] + DELTA * 0.15)
+    assert dict(loop.shortfall_rows[0]) == held                     # each copy charges its own rows (D325)
+    assert all(sum(rows.values()) == pytest.approx(total) for rows, total in zip(twice.shortfall_rows, twice.shortfall))
     assert twice.shortfall_margin == 0.2 and loop.shortfall[0] == pytest.approx(3 * DELTA * 0.15)
+
+
+def test_rows_that_ended_leave_the_loop_and_every_row_flies_as_it_would_have(setup, monkeypatch):
+    """`WindowLoop.finish`: once `LEAVE_SHARE` of the rows held are no longer flown they leave the speaker and the
+    executor (`_leave_ended`); each row's end, words, states and samples are those of a loop where none leaves. Two
+    rows lose separation at their first row flown (an aircraft 8 s ahead, as in
+    `test_d301_a_loss_charges_the_whole_band_from_its_step_to_the_end_of_the_aircrafts_record`), four fly to their end."""
+    s = setup
+    (window,) = s["windows"]
+    own = window.scene.flights[0]
+    key = own.key + INSERTED_SUFFIX
+    ahead = replace(window, kind=INSERTED, moved=((key, -8.0),),
+                    scene=MovedScene(window.scene, added=(own.shifted(-8.0, DELTA, key=key),)))
+    model = _with_module(s["base"])
+
+    def flown(share):
+        monkeypatch.setattr(window_loop, "LEAVE_SHARE", share)
+        parts = []
+        for w, copies in ((ahead, 2), (window, 4)):
+            alone = _window_loop(s, model, [w])
+            while alone.speaking.observing:
+                alone.observe()
+            parts.append((alone, [0] * copies))
+        loop = WindowLoop.together(parts, CPU, None)
+        ends = loop.finish([flight_numbers(11, 0, d) for d in range(6)])
+        return loop, ends
+
+    kept, kept_ends = flown(2.0)                                         # none ever leaves
+    left, left_ends = flown(0.25)
+    assert [e.outcome == LOST_SEPARATION for e in kept_ends] == [True, True, False, False, False, False]
+    assert not kept.speaking.left and sorted(left.speaking.left) == [0, 1]         # the lost rows left the loop
+    for k, (a, b) in enumerate(zip(kept_ends, left_ends, strict=True)):
+        assert a.outcome == b.outcome and a.loss_step == b.loss_step and kept.end_step(k) == left.end_step(k)
+        assert np.array_equal(a.words, b.words) and np.array_equal(a.states, b.states)
+    for (sa, _, ta), (sb, _, tb) in zip(kept.samples("train"), left.samples("train"), strict=True):
+        assert np.array_equal(sa.time_s, sb.time_s) and all(np.array_equal(x, y) for x, y in zip(ta, tb, strict=True))
 
 
 def test_the_reward_table():
@@ -398,7 +467,7 @@ def test_window_b_speaks_from_its_moved_observed_rows_and_reads_no_runway_before
     while plain.speaking.observing:
         plain.observe()
     for each in (loop, plain):                                              # one row said: a sentence to read
-        each.step(np.full((1, len(COLUMNS)), 0.5))
+        each.step(np.full((1, NUMBERS_PER_ROW), 0.5))
     (moved_rows,), (plain_rows,) = loop.speaking.sentences("train"), plain.speaking.sentences("train")
     start = s["stored"].rows.start
     assert not np.array_equal(moved_rows.own[:start], plain_rows.own[:start])   # its inputs are the moved rows'
@@ -426,23 +495,25 @@ def test_window_bs_moved_record_is_the_starts_moved_rows(setup):
 
 def test_a_row_the_executor_refuses_leaves_the_windows_records_as_they_were(setup, monkeypatch):
     """Vocabulary D80, prior §7 items 3 and 7: a row the executor refuses leaves the shared step as it was, and the window's
-    own records — its tokens for the loss and its speed-mask count — as they were too: they are kept only with the row
-    (the speed mask made to act on every row, so a count of a refused row would show)."""
-    from types import SimpleNamespace
-
+    own records — its tokens for the loss and its separation-mask count — as they were too: they are kept only with the
+    row (the separation mask made to count every row as acted on, so a count of a refused row would show)."""
     from ts_transformer.autopilot.start import RowRefused
 
     s = setup
     loop = _window_loop(s, _with_module(s["base"]), s["windows"])
-    monkeypatch.setattr(window_loop, "speed_check", lambda scene, speeds, separation, words, candidates:
-                        SimpleNamespace(permitted=np.ones(loop.speed_words, dtype=bool), applies=True,
-                                                        held_leader=False))
+    columns = window_loop.WindowLoop._separation_columns
+
+    def every_row_acted(self, ticks):
+        masks, acted, tiers, go_arounds = columns(self, ticks)
+        return masks, np.ones_like(acted), tiers, go_arounds
+
+    monkeypatch.setattr(window_loop.WindowLoop, "_separation_columns", every_row_acted)
     while loop.speaking.observing:
         loop.observe()
-    row = np.stack([flight_numbers(7, 0, 0).random(len(COLUMNS))])
+    row = np.stack([flight_numbers(7, 0, 0).random(NUMBERS_PER_ROW)])
     tokens, counted, t = [len(x) for x in loop._tokens], loop.speed_mask_rows.copy(), loop.speaking.t
 
-    def refuse(words):
+    def refuse(words, positions):
         raise RowRefused("refused for the test", "test")
 
     monkeypatch.setattr(loop.speaking.loop, "step", refuse)
@@ -451,15 +522,13 @@ def test_a_row_the_executor_refuses_leaves_the_windows_records_as_they_were(setu
     assert [len(x) for x in loop._tokens] == tokens and np.array_equal(loop.speed_mask_rows, counted)
     assert loop.speaking.t == t
     monkeypatch.undo()
-    monkeypatch.setattr(window_loop, "speed_check", lambda scene, speeds, separation, words, candidates:
-                        SimpleNamespace(permitted=np.ones(loop.speed_words, dtype=bool), applies=True,
-                                                        held_leader=False))
+    monkeypatch.setattr(window_loop.WindowLoop, "_separation_columns", every_row_acted)
     loop.step(row)                                                     # the same row, kept: recorded once
     assert [len(x) for x in loop._tokens] == [n + 1 for n in tokens] and loop.speed_mask_rows.tolist() == [1]
 
 
 def test_the_go_around_rule_forces_a_due_go_around(setup, monkeypatch):
-    """under "ifr-separation", a window where no go-around is due counts none; with every row's
+    """under the separation group, a window where no go-around is due counts none; with every row's
     go-around due (`runway_masks` replaced by one that finds it due everywhere), each row after the
     first predicted step is forced (its runway word "go-around") or, where "go-around" is not permitted, not masked
     in any column (no tier, no fallback counted); the forced rows are exactly the rows that say "go-around"."""
@@ -470,13 +539,13 @@ def test_the_go_around_rule_forces_a_due_go_around(setup, monkeypatch):
     key = own.key + INSERTED_SUFFIX
     ahead = replace(window, kind=INSERTED, moved=((key, -120.0),),
                     scene=MovedScene(window.scene, added=(own.shifted(-120.0, DELTA, key=key),)))
-    (a,) = _window_loop(s, model, [ahead], speed_mask="ifr-separation").run([flight_numbers(7, 0, 0)])
+    (a,) = _window_loop(s, model, [ahead]).run([flight_numbers(7, 0, 0)])
     assert a.final_go_around_rows == (0, 0)
     from vocabulary.masks import separation as sm
 
     def every_row_due(checks, rows, permitted, later, height_m):
         # the speaker hands over the later masks under the runway word "unchanged", a row each
-        assert sorted(later) == [HEADING, ALTITUDE, ANGLE, SPEED] and all(len(m) == len(permitted) for m in later.values())
+        assert sorted(later) == [HEADING, ALTITUDE, SPEED] and all(len(m) == len(permitted) for m in later.values())
         assert len(height_m) == len(permitted)
         out, states = np.ones_like(permitted, dtype=bool), np.full(len(permitted), sm.GO_AROUND_NOT_DUE)
         for k in rows:
@@ -489,9 +558,97 @@ def test_the_go_around_rule_forces_a_due_go_around(setup, monkeypatch):
         return out, states
 
     monkeypatch.setattr(window_loop, "runway_masks", every_row_due)
-    (c,) = _window_loop(s, model, [ahead], speed_mask="ifr-separation").run([flight_numbers(7, 0, 0)])
+    (c,) = _window_loop(s, model, [ahead]).run([flight_numbers(7, 0, 0)])
     forced, not_permitted = c.final_go_around_rows
     said = int((np.asarray(c.words)[:, RUNWAY] == RUNWAY_GO_AROUND).sum())
     assert forced > 0 and not_permitted > 0 and said == forced
     assert forced + not_permitted == len(c.words) - 1
     assert sum(c.separation_tier_rows) == forced
+
+
+def test_the_masks_predict_each_commanded_aircraft_by_its_own_executor_values(setup):
+    """The user, 2026-11-19: the masks read each flight's own drawn values (`executor.variation`). Each commanded row
+    takes the motion of its executor parameters (set here on the loop's executor, after its batch was built: only what
+    the masks read is checked); a recorded aircraft is predicted by the executor spec's. Each row's view reading its
+    own: `test_post_window_multi.py`."""
+    from dataclasses import replace
+
+    from executor.variation import drawn
+
+    s = setup
+    loop, order, observed = s["moved_loop"](Move.of(s["windows"][0].start_move))
+    params = replace(loop.params, turn_rate_max_deg_s=3.0, longitudinal_accel_max_mps2=0.61, bank_max_deg=30.0)
+    loop.executor.flight_params = [drawn(params, np.full(6, 0.75 + 0.05 * b)) for b in range(len(order))]
+    window = WindowLoop(_with_module(s["base"]), loop, order, s["windows"], LoopInputs(
+        sentences={0: s["stored"]}, flights=s["flights"], geometries=s["geometries"], finals=s["finals"],
+        words=s["words"], interval_s=DELTA, variant="full", edges_reference=s["reference"],
+        faults={s["geometry"].code: {}}, device=CPU), observed=observed)
+    spec = s["words"].spec
+    assert window.motions == [p.motion(spec) for p in loop.executor.flight_params]
+    assert window.motions[0].accel_mps2 == pytest.approx(0.61 * 0.75)
+    assert window.recorded_motion == loop.params.motion(spec)
+
+
+def test_the_window_loop_gives_its_drawn_flights_to_the_speaker_and_counts_their_forced_rows(setup):
+    """The forced go-around (`vocabulary.masks.forced`, the user 2026-11-21): under a contract with it, a loop not given
+    drawn flights flies as under the contract without it and counts no row; a loop's drawn flight is the speaker's drawn
+    aircraft (the rule itself: `test_prior_speaker`), and its result counts the rows its speaker forced and those not
+    permitted, each forced row saying "go-around" with the masks' probability 1. Drawn flights under a contract without
+    the rule are refused."""
+    from vocabulary.masks.contracts import MaskContract
+
+    s = setup
+    model = _with_module(s["base"])
+
+    def loop_of(masks: MaskContract, forced=()):
+        loop, order, observed = s["moved_loop"](NO_MOVE)
+        return WindowLoop(model, loop, order, s["windows"], LoopInputs(
+            sentences={0: s["stored"]}, flights=s["flights"], geometries=s["geometries"], finals=s["finals"],
+            words=s["words"], interval_s=DELTA, variant="full", edges_reference=s["reference"],
+            faults={s["geometry"].code: {}}, device=CPU, masks=masks), observed=observed, forced_go_around=forced)
+
+    plain = loop_of(V9_NO_SEPARATION).run([flight_numbers(7, 0, 0)])[0]
+    undrawn = loop_of(V9_FORCED_GO_AROUND_NO_SEPARATION).run([flight_numbers(7, 0, 0)])[0]
+    assert np.array_equal(plain.words, undrawn.words) and np.array_equal(plain.states, undrawn.states)
+    assert plain.forced_go_around_rows == () and undrawn.forced_go_around_rows == (0, 0)
+    loop = loop_of(V9_FORCED_GO_AROUND_NO_SEPARATION, forced={0, 99})      # 99: no flight of this loop
+    assert loop.speaking.speaker.procedure.forced.tolist() == [True]
+    (forced,) = loop.run([flight_numbers(7, 0, 0)])
+    rows = loop.speaking._forced[0]
+    assert forced.forced_go_around_rows == (sum(f for f, _ in rows), sum(r for _, r in rows))
+    assert all(forced.words[r, RUNWAY] == RUNWAY_GO_AROUND and loop.speaking._probability[0][r] == 1.0
+               for r, (f, _) in enumerate(rows) if f)
+    with pytest.raises(ValueError, match="no forced go-around"):
+        loop_of(V9_NO_SEPARATION, forced={0})
+
+
+def test_under_the_mixed_forced_go_around_a_loop_s_forced_flights_take_the_word_s_weight(setup):
+    """Rule 105 (the user 2026-11-25): a loop given forced flights takes the forced word's weight and gives it its
+    speaker (`Speaker.forced_weight`), whose forced rows still say "go-around"; a weight without forced flights, or
+    under rule 103, or none with forced flights under rule 105 is refused; a loop with no forced flight is as rule 103's
+    with none."""
+    from vocabulary.masks.contracts import MaskContract, Rule
+
+    # rule 103's stage C contract with rule 105 in its place (the fixture's airport has no terrain tables)
+    MIXED = MaskContract("mixed", tuple(sorted({*V9_FORCED_GO_AROUND_NO_SEPARATION.rules,
+                                                Rule.FORCED_GO_AROUND_MIXED} - {Rule.FORCED_GO_AROUND})))
+    s = setup
+    model = _with_module(s["base"])
+
+    def loop_of(masks: MaskContract, forced=(), weight=None):
+        loop, order, observed = s["moved_loop"](NO_MOVE)
+        return WindowLoop(model, loop, order, s["windows"], LoopInputs(
+            sentences={0: s["stored"]}, flights=s["flights"], geometries=s["geometries"], finals=s["finals"],
+            words=s["words"], interval_s=DELTA, variant="full", edges_reference=s["reference"],
+            faults={s["geometry"].code: {}}, device=CPU, masks=masks), observed=observed, forced_go_around=forced,
+            forced_weight=weight)
+
+    loop = loop_of(MIXED, forced={0}, weight=0.5)
+    assert loop.speaking.speaker.forced_weight == 0.5 and loop.speaking.speaker.procedure.forced.tolist() == [True]
+    (flown,) = loop.run([flight_numbers(7, 0, 0)])
+    assert all(flown.words[r, RUNWAY] == RUNWAY_GO_AROUND for r, (f, _) in enumerate(loop.speaking._forced[0]) if f)
+    assert loop_of(MIXED).speaking.speaker.forced_weight is None
+    for wrong in (dict(masks=MIXED, forced={0}), dict(masks=MIXED, weight=0.5),
+                  dict(masks=V9_FORCED_GO_AROUND_NO_SEPARATION, forced={0}, weight=0.5)):
+        with pytest.raises(ValueError, match="weight"):
+            loop_of(**wrong)

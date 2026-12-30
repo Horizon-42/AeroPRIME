@@ -25,11 +25,11 @@ from typing import Any
 
 import numpy as np
 
-import scenario_solve as ss
+import optimization.scenario_solve as ss
 from flight_scenarios import FlightScenario
 from trajectory_data_process.harvest.utc import parse_iso_utc_s
 
-from . import rules
+from . import BLOCK_RECORD_SCHEMA, rules
 from .check import Check, FlownTrack, Window, check, make_window
 from .loop import BaselineFailed, LoopSettings, failed_sidecar, fly_in_traffic
 from .scene import RecordedFlight, Traffic
@@ -41,10 +41,6 @@ def no_progress(done: int, total: int, flight_key: str) -> None:
 def no_phase(phase: str) -> None:
     """The default ``on_phase`` of :func:`fly_block`: nobody is watching."""
 
-
-#: The schema of an M2 sidecar: the M1 sidecar (``loop.TRAFFIC_RECORD_SCHEMA``) plus ``slot`` and
-#: ``block_final``.
-BLOCK_RECORD_SCHEMA = "optimization-traffic-block-v6"      # v6: established on the course outside the FAF (D279, 2026-11-07)
 
 
 @dataclass(frozen=True)
@@ -85,7 +81,8 @@ def replay_as_traffic(own: RecordedFlight, t0_utc_s: float, samples) -> Recorded
                           np.r_[own.lon_deg[before], [s.lon for s in samples]],
                           np.r_[own.alt_m[before], [s.alt for s in samples]],
                           own.runway_in_force[:kept] + (own.runway,) * len(samples),
-                          np.r_[own.go_around[before], np.zeros(len(samples), dtype=bool)])
+                          np.r_[own.go_around[before], np.zeros(len(samples), dtype=bool)], own.kind,
+                          own.departure_runway, own.liftoff_utc_s)
 
 
 def _t0(scenario: FlightScenario) -> float:
@@ -118,8 +115,7 @@ def block_checks(flown: list[tuple[FlightScenario, Any]], traffic: Traffic, *, p
     for scenario, result in flown:
         key = scenario.source["flight_key"]
         others = [r for k, r in replays.items() if k != key]
-        window = make_window(scenario, Traffic(traffic.airport, (traffic.flight(key), *records, *others),
-                                               traffic.runway_targets),
+        window = make_window(scenario, traffic.with_flights((traffic.flight(key), *records, *others)),
                              procedure_root=procedure_root, horizon_s=max_duration)
         checks[key] = window, check(window, FlownTrack.from_samples(result.simulator_states), step_s=step_s)
     return checks
@@ -199,8 +195,9 @@ def fly_block(
         rule_set = rules.separation(traffic.runway_targets, speed)
         arrivals = [rules.Arrival(k, {by_key[k].source["runway"]: eta}, {by_key[k].source["runway"]: 0.0},
                                   rules.category(traffic.flight(k).typecode)) for k, eta in etas.items()]
+        # a recorded arrival's landing is a frozen slot; a departure or other track lands nowhere (S7)
         frozen = [rules.Slot(f.flight_key, f.runway, f.end_utc_s, f.end_utc_s, rules.category(f.typecode))
-                  for f in records]
+                  for f in records if f.arrival]
         slots = place(arrivals, frozen, rule_set)
 
     replays: list[RecordedFlight] = []
@@ -213,7 +210,7 @@ def fly_block(
                 raise BaselineFailed(f"CTA {duration:.0f} s after the start, beyond max_duration {max_duration:.0f} s",
                                      solves=[])
             result, sidecar, solve = fly_in_traffic(
-                s, Traffic(traffic.airport, (own, *records, *replays), traffic.runway_targets),
+                s, traffic.with_flights((own, *records, *replays)),
                 procedure_root=procedure_root, settings=settings, max_duration=max_duration,
                 rollout_dt_s=rollout_dt_s, solve_options=solve_options,
                 fixed_duration_s=duration, warm=eta_solves[slot.key])

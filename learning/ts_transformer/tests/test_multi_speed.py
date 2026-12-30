@@ -36,8 +36,9 @@ def test_a_batch_is_timed_by_its_parts_and_a_profile_runs_inside_one(setup, tmp_
     assert {getattr(owner, name) for owner, name in methods} == set(methods.values())       # the timers came off
     assert speed["record"] == plain and (speed["windows"], speed["rows"], speed["span"]) == (1, 1, "1")
     parts = speed["parts"]
-    # standard GRPO (D221): one loop a draw (draws_together 1), no second pass or continuation
-    assert parts["first_pass"]["entries"] == settings.continuations and parts["first_pass"]["executor_s"] > 0
+    # standard GRPO (D221): one loop a draw (draws_together 1; its copy of the started loop, then its flight), no second
+    # pass or continuation
+    assert parts["first_pass"]["entries"] == 2 * settings.continuations and parts["first_pass"]["executor_s"] > 0
     assert parts["first_pass"]["speaker_s"] > 0 and parts["first_pass"]["gpu_reserved_peak"] is None
     assert parts["second_pass"]["entries"] == parts["continuations"]["entries"] == 0
     for held in parts.values():

@@ -16,15 +16,15 @@ import json
 from pathlib import Path
 
 
-from ts_transformer.data.data_provenance import arrival_data_provenance, eligible_set_digest
-from flight_scenarios.identity import flight_key
-from ts_transformer.data.lateral_eligibility import (
+from flight_series.data_provenance import arrival_data_provenance, eligible_set_digest
+from trajectory_data_process.identity import flight_key
+from flight_series.lateral_eligibility import (
     EVALUATION_REPORT_SCHEMA,
     build_lateral_pass_roster,
     default_evaluation_report_path,
     default_lateral_pass_roster_path,
 )
-from ts_transformer.data.synthetic import synthetic_arrivals
+from ts_transformer.tests.support_synthetic import synthetic_arrivals
 
 
 AIRPORT, RUNWAY = "KRDU", "05L"

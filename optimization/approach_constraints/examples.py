@@ -40,6 +40,7 @@ def _lpv_spec() -> LpvFinalSpec:
         course_width_m=_COURSE_WIDTH,
         tdze_m=_TDZE,
         tch_m=_TCH,
+        radius_m=6_380_000.0,          # the earth's radius of curvature along the course (≈ 6,380 km)
         gpa_deg=_GPA,
         # Flexible-join vertical gate (README §4b): glidepath window binds from the PFAF toward
         # the runway; upstream the intermediate leg's 700 m floor is the published minimum.

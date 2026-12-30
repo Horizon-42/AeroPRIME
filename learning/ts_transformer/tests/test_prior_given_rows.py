@@ -13,7 +13,6 @@ import torch
 
 from final_approach.fas_geometry import fas_course_geometry
 from ts_transformer.autopilot import start as start_module
-from ts_transformer.autopilot.conformance import STATE_BOUND_M
 from executor.inputs import FlightInputs
 from ts_transformer.autopilot.start import Loop, takeover_of
 from traffic_windows.motion import NO_MOVE
@@ -24,8 +23,10 @@ from vocabulary.words import COLUMNS, RUNWAY, RUNWAY_GO_AROUND, UNCHANGED
 from ts_transformer.prior.batch import collate
 from ts_transformer.prior.model import Prior, PriorConfig
 from vocabulary.masks.procedure import Final
-from ts_transformer.tests.support import MISSED_M
-from ts_transformer.prior.speaker import ABSENT, GIVEN, MOST_GO_AROUNDS, OBSERVED, SAID, Given, go_around_bound
+from ts_transformer.tests.support import MISSED_M, holding_altitude, same_flight
+from ts_transformer.prior.speaker import (
+    ABSENT, GIVEN, MOST_GO_AROUNDS, NUMBERS_PER_ROW, OBSERVED, SAID, Given, go_around_bound,
+)
 from ts_transformer.prior.train import masked_log_probability
 from ts_transformer.tests import test_prior_join_ticks, test_start
 
@@ -51,7 +52,8 @@ def _setup(tmp_path, monkeypatch):
     finals = {geometry.code: tuple(Final(geometry, k, 9_000.0, fas_course_geometry(c.length_m), (), MISSED_M)
                                    for k, c in enumerate(geometry.candidates))}
     torch.manual_seed(0)
-    model = Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4, feedforward=64)).eval()
+    model = holding_altitude(Prior(PriorConfig.from_words(words, "full", d_model=32, layers=1, heads=4,
+                                                          feedforward=64))).eval()
     singles: dict[tuple[int, int], tuple[Loop, np.ndarray]] = {}
 
     def single(k: int, sentence) -> tuple[Loop, np.ndarray]:
@@ -66,7 +68,7 @@ def _setup(tmp_path, monkeypatch):
         starts = [single(int(k), sentence) for k in given]
         inputs = FlightInputs(**{f.name: torch.cat([getattr(loop.executor.inputs, f.name) for loop, _ in starts])
                                  for f in fields(FlightInputs)})
-        loop = Loop(inputs, [geometry] * count, [test_start.A320_SPEEDS] * count, ["A320"] * count,
+        loop = Loop(inputs, [geometry] * count, ["A320"] * count,
                     [float(loop.executor.time_limit_s[0]) for loop, _ in starts], test_start._params(), words,
                     interval_s=INTERVAL_S, most_go_arounds=most, device=CPU, join_ticks=join_ticks,
                     takeovers=[takeover_of(sentence, int(k), words, geometry) if k else None for k in given])
@@ -165,8 +167,11 @@ def test_d232_the_rows_said_after_given_rows_have_their_teacher_forced_probabili
             assert np.flatnonzero(asked)[0] == loop.start + k and rows.first[0].numpy().sum() == 1
             log_p = masked_log_probability(model, rows, loop.permitted([b])[0])
             mine = drawn[b, said_rows[b]][: int(asked.sum())]
-            torch.testing.assert_close(log_p[0, asked].exp(), torch.as_tensor(mine, dtype=torch.float32), rtol=1e-4,
-                                       atol=1e-6)
+            torch.testing.assert_close(log_p[0, asked][:, :4].exp(), torch.as_tensor(mine, dtype=torch.float32),
+                                       rtol=1e-4, atol=1e-6)
+            parts = np.stack(loop.speaker.drawn_position_log_p, axis=1)[b, said_rows[b]][: int(asked.sum())]
+            torch.testing.assert_close(log_p[0, asked][:, 4:], torch.as_tensor(parts, dtype=torch.float32), rtol=1e-4,
+                                       atol=1e-4)
             # the loop's record of each word's probability: NaN in a given row (nothing was drawn), the drawn one after
             probability = loop.word_probability(b)
             assert probability.shape == loop.said(b).shape and np.isnan(probability[:k]).all()
@@ -176,16 +181,14 @@ def test_d232_the_rows_said_after_given_rows_have_their_teacher_forced_probabili
 def test_d232_a_taken_over_flight_says_and_flies_what_it_says_alone(tmp_path, monkeypatch):
     """D232: flights that join one loop at their own ticks and are taken over after their own K each say, with their own
     numbers, the words they say alone, with the same drawn probabilities (to the float tolerance of post-training §6.4),
-    and fly the states they fly alone within STATE_BOUND_M, to the same outcome."""
+    and the positions and states they say and fly alone (`support.same_flight`), to the same outcome."""
     speaking, _, _, _, _ = _setup(tmp_path, monkeypatch)
     together = _fly(speaking(JOIN_TICKS, GIVEN_ROWS, KEYS[:4]), _sources(KEYS[:4]))
     drawn = np.stack(together.speaker.drawn_probability, axis=1)
     said_rows = np.stack(together.speaker.said_rows, axis=1)
     for b, (key, k) in enumerate(zip(KEYS[:4], GIVEN_ROWS)):
         alone = _fly(speaking(None, [k], (key,)), _sources((key,)))
-        assert np.array_equal(together.said(b), alone.said(0))
-        assert together.states(b).shape == alone.states(0).shape
-        assert np.allclose(together.states(b), alone.states(0), rtol=0.0, atol=STATE_BOUND_M)
+        assert same_flight(together, alone, b, 0)
         assert together.generated([b])[0].outcome == alone.generated()[0].outcome
         its = np.stack(alone.speaker.drawn_probability, axis=1)[0][np.stack(alone.speaker.said_rows, axis=1)[0]]
         np.testing.assert_allclose(drawn[b, said_rows[b]][: len(its)], its, rtol=1e-5, atol=1e-7)
@@ -222,8 +225,7 @@ def test_d232_a_copy_and_a_join_of_a_loop_with_given_rows_say_what_the_original_
     _fly(joined, twins[1])
     for other, flights in ((copy, taken), (joined, [2, 1])):
         for j, b in enumerate(flights):
-            assert np.array_equal(other.said(j), loop.said(b))
-            assert np.allclose(other.states(j), loop.states(b), rtol=0.0, atol=STATE_BOUND_M)
+            assert same_flight(other, loop, j, b)
             # each word's probability goes with the copy and the join: NaN in its given rows, the drawn ones after
             mine, its = other.word_probability(j), loop.word_probability(b)
             assert mine.shape == its.shape and np.isnan(mine[: given[b]]).all()
@@ -260,13 +262,13 @@ def test_d232_a_row_of_given_aircraft_is_refused_without_their_words_or_out_of_o
     speaker = loop.speaker
     at, before, known = loop._at(loop.current, loop.before)
     tensors, position = loop.rows_of(loop.t, at, before, known, speaker.heard)
-    numbers = np.zeros((2, len(COLUMNS)))
+    numbers = np.zeros((2, NUMBERS_PER_ROW))
     count, heard = len(speaker.permitted_rows), [h.state for h in speaker.heard]
     with pytest.raises(ValueError, match="needs their words"):
         speaker.say(tensors, position, np.array([SAID, GIVEN]), numbers)
     with pytest.raises(ValueError, match="then given"):
         speaker.say(tensors, position, np.array([GIVEN, GIVEN]), numbers,
-                    given=Given(np.full((2, 5), UNCHANGED), np.zeros(2)))
+                    given=Given(np.full((2, 4), UNCHANGED), np.full((2, 4), np.nan)))
     assert len(speaker.permitted_rows) == count and [h.state for h in speaker.heard] == heard
     (sentence,) = loop.sentences("train", [0])
     with pytest.raises(ValueError, match="leave none"):

@@ -33,13 +33,17 @@ import {
   TRAINING_COLUMNS,
   TRAINING_OUTCOMES,
   TRAINING_RUNWAY_GO_AROUND,
+  type TrainingClosedLoop,
   type TrainingColumn,
   type TrainingCrossing,
   type TrainingOutcome,
   type TrainingSelection,
+  type TrainingWordsFrame,
+  wordFrameOf,
 } from "./trainingSample";
-import { TRAINING_AUTOPILOT_COLOR, TRAINING_FAILURE_COLOR } from "../utils/trainingWordColors";
-import { bracketAt, clampedBracket, type Bracket } from "../utils/trackSampling";
+import type { AutopilotFailure } from "./trainingAutopilotRequest";
+import { TRAINING_AUTOPILOT_COLOR, TRAINING_DEVIATION_EDGES_M, TRAINING_FAILURE_COLOR } from "../utils/trainingWordColors";
+import { bracketAt, clampedBracket, farthestFromLine, type Bracket, type PlanLine } from "../utils/trackSampling";
 
 /** MIRROR of `apps/aeroviz_backend/autopilot_segment/payload.py` `SCHEMA`: the backend's answer; anything else is refused by
  *  name. A name changes with the payload's shape, on both sides, in one change. */
@@ -49,13 +53,6 @@ export const TRAINING_AUTOPILOT_SCHEMA = "aeroviz-autopilot-segment-v11";
 /** MIRROR of `payload.py` `SEGMENT_END`: the flight reached the point where its word's segment stops. */
 export const TRAINING_AUTOPILOT_SEGMENT_END = "segment_end";
 export const TRAINING_AUTOPILOT_PATH = "/autopilot/segment";
-/** This page, as the backend knows it: a request from the same page supersedes an older one still waiting or flying there
- *  (409). Random per page load. */
-export const TRAINING_AUTOPILOT_CLIENT_ID = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)),
-  (byte) => byte.toString(16).padStart(2, "0")).join("");
-/** The page's requests, numbered in the order it makes them (`seq`): the backend flies only the page's highest. */
-let requestSeq = 0;
-
 /** What the Training view asks for: the clicked word's segment of the selected flight's closed-loop sentence at Δ. */
 export interface TrainingAutopilotRequest {
   airport: string;
@@ -65,6 +62,9 @@ export interface TrainingAutopilotRequest {
   column: TrainingColumn;
   /** The Δ row the word is said at (`closedLoop[Δ].events[].row`). */
   row: number;
+  /** The page's wind switch (`AppContext.windOn`): off, an air set's segment is flown in no wind from the word on, the flight
+   *  to the word in its wind (it starts on the stored path). */
+  windOn: boolean;
 }
 
 /** The flown segment every control cycle, on the flight's clock. */
@@ -91,6 +91,11 @@ export interface TrainingAutopilotTrack {
   bankRightDeg: number[];
   loadFactor: number[];
   attitude: TrainingAttitude;
+  /** What the words are judged on, as on a set's tracks (`TrainingTrack`): the track and ground speed, or an air set's
+   *  heading, indicated airspeed and wind. */
+  wordHeadingPlotDeg: number[];
+  wordSpeedMps: number[];
+  wind: { eastMps: number[]; northMps: number[] } | null;
 }
 
 export interface TrainingAutopilotSegment {
@@ -121,12 +126,26 @@ export interface TrainingAutopilotSegment {
   crossing: TrainingCrossing | null;
   /** The live flight against the exported flown states on the 2 s rows both have. */
   stored: { rows: number; horizontalM: number; verticalM: number };
+  /** The segment against the flown path the view draws (`storedPathOf`). */
+  path: TrainingAutopilotPath;
+  /** The wind switch it was flown under, and whether the backend held it to the export (false: an air set flown with the
+   *  wind off — from the word on another flight than the stored one, measured but not refused). */
+  wind: { on: boolean; comparedWithExport: boolean };
 }
+
+/** Where the live segment is against the drawn flown path: on it; farther aside, or in height, than the first edge of that
+ *  path's own deviation colours at some time (``metres``: the largest distance; a picture, not a check); or on it, but
+ *  flown to another outcome. */
+export type TrainingAutopilotPath =
+  | { kind: "on" }
+  | { kind: "aside"; metres: number }
+  | { kind: "height"; metres: number }
+  | { kind: "ends" };
 
 /** What the panel publishes for the sentence bar, the read-back window and 3D. */
 export type TrainingAutopilotView =
   | { status: "flying"; request: TrainingAutopilotRequest }
-  | { status: "failed"; request: TrainingAutopilotRequest; problem: string }
+  | { status: "failed"; request: TrainingAutopilotRequest; failure: AutopilotFailure }
   /** `playedAt`: when the answer arrived, and the 3D scene began flying it out. */
   | { status: "ready"; request: TrainingAutopilotRequest; segment: TrainingAutopilotSegment; playedAt: number };
 
@@ -145,11 +164,11 @@ export function nextPick(current: TrainingPick | null, rowIntervalS: number, col
   return { rowIntervalS, column, row, attempt: same ? current.attempt + 1 : 0 };
 }
 
-/** The request for a pick of the flight on screen. */
-export function trainingAutopilotRequest(selection: TrainingSelection, pick: TrainingPick): TrainingAutopilotRequest {
+/** The request for a pick of the flight on screen, under the page's wind switch. */
+export function trainingAutopilotRequest(selection: TrainingSelection, pick: TrainingPick, windOn: boolean): TrainingAutopilotRequest {
   return {
     airport: selection.airport, setId: selection.setId, flightKey: selection.flight.flightKey,
-    rowIntervalS: pick.rowIntervalS, column: pick.column, row: pick.row,
+    rowIntervalS: pick.rowIntervalS, column: pick.column, row: pick.row, windOn,
   };
 }
 
@@ -176,11 +195,24 @@ export function autopilotHasLine(segment: TrainingAutopilotSegment): boolean {
   return segment.track.tS.length >= 2;
 }
 
-/** The colour a flown segment is drawn in, everywhere: blue, or the failure red when the flight was flown on to an outcome
- *  other than a landing. */
+/** The live segment ``live`` against the stored flown path it starts on: the rows from its word on (an earlier pass of the
+ *  path is not the segment's). */
+function storedPathOf(live: PlanLine & { tS: number[] }, closed: TrainingClosedLoop, endsOtherwise: boolean): TrainingAutopilotPath {
+  const { flown } = closed;
+  // two rows at least, where the path has them: the line runs on by its last step
+  const first = Math.max(Math.min(rowAtTime(flown.tS, live.tS[0]), flown.tS.length - 2), 0);
+  const off = farthestFromLine(live, {
+    eM: flown.eM.slice(first), nM: flown.nM.slice(first), altitudeMslM: flown.altitudeMslM.slice(first),
+  });
+  if (off.horizontalM > TRAINING_DEVIATION_EDGES_M[0]) return { kind: "aside", metres: off.horizontalM };
+  if (off.verticalM > TRAINING_DEVIATION_EDGES_M[0]) return { kind: "height", metres: off.verticalM };
+  return { kind: endsOtherwise ? "ends" : "on" };
+}
+
+/** The colour a flown segment is drawn in, everywhere, whichever word it flies: blue on the drawn flown path, red off it
+ *  (the user, 2026-11-22); how the flight ended is the status line's. */
 export function autopilotColour(segment: TrainingAutopilotSegment): string {
-  const { end } = segment.segment;
-  return end === TRAINING_AUTOPILOT_SEGMENT_END || end === "landed" ? TRAINING_AUTOPILOT_COLOR : TRAINING_FAILURE_COLOR;
+  return segment.path.kind === "on" ? TRAINING_AUTOPILOT_COLOR : TRAINING_FAILURE_COLOR;
 }
 
 // ── flying it out in 3D ──────────────────────────────────────────────────────
@@ -220,7 +252,7 @@ export function autopilotAircraftLabel(track: TrainingAutopilotTrack, index: num
 
 // ── the answer ───────────────────────────────────────────────────────────────
 
-function parseTrack(reader: Reader, startS: number, referenceDeg: number): TrainingAutopilotTrack {
+function parseTrack(reader: Reader, startS: number, referenceDeg: number, frame: TrainingWordsFrame): TrainingAutopilotTrack {
   const cycle = reader.numbers("cycle");
   // one state is an answer too: a dynamics failure in the first cycle keeps only the state it started from
   if (cycle.length < 1) reader.fail("cycle is empty");
@@ -232,13 +264,16 @@ function parseTrack(reader: Reader, startS: number, referenceDeg: number): Train
   });
   const tS = reader.numbers("tS", n).map((value) => value + startS);
   const trackDeg = reader.numbers("trackDeg", n);
+  const trackPlotDeg = unwrapDegrees(trackDeg, referenceDeg);
+  const groundSpeedMps = reader.numbers("groundSpeedMps", n);
   return {
     cycle, tS, eM: reader.numbers("eM", n), nM: reader.numbers("nM", n), lon: reader.numbers("lonDeg", n),
     lat: reader.numbers("latDeg", n), altitudeMslM: reader.numbers("altitudeMslM", n), altitudeHaeM: reader.numbers("altitudeHaeM", n),
-    trackDeg, trackPlotDeg: unwrapDegrees(trackDeg, referenceDeg), groundSpeedMps: reader.numbers("groundSpeedMps", n),
+    trackDeg, trackPlotDeg, groundSpeedMps,
     verticalRateMps: reader.numbers("verticalRateMps", n), thrustFraction: reader.numbers("thrustFraction", n - 1),
     bankRightDeg: reader.numbers("bankRightDeg", n - 1), loadFactor: reader.numbers("loadFactor", n - 1),
     attitude: readAttitude(reader.child("attitude"), n),
+    ...wordFrameOf(reader, frame, n, trackPlotDeg, groundSpeedMps),
   };
 }
 
@@ -287,7 +322,7 @@ export function parseTrainingAutopilot(
     const endCycle = segment.count("endCycle");
 
     const track = parseTrack(answer.child("track"), closed.startS,
-      closed.flown.trackPlotDeg[rowAtTime(closed.flown.tS, closed.startS + startCycle * cycleS)]);
+      closed.flown.trackPlotDeg[rowAtTime(closed.flown.tS, closed.startS + startCycle * cycleS)], selection.vocabulary.wordsFrame);
     if (track.cycle[0] !== startCycle) answer.fail(`track starts at cycle ${track.cycle[0]}, not at the word's cycle ${startCycle}`);
     // a segment stopped at its end has its last state at `endCycle`; a flight flown to its outcome at the last state the judge
     // keeps (`lastStateCycle`: a dynamics failure's failed state is left out)
@@ -300,6 +335,14 @@ export function parseTrainingAutopilot(
       answer.fail("gives a crossing for a flight stopped at its segment's end");
     }
     const stored = answer.child("stored");
+    const windReader = answer.child("wind");
+    const wind = { on: windReader.boolean("on"), comparedWithExport: windReader.boolean("comparedWithExport") };
+    if (wind.on !== request.windOn) windReader.fail(`on is ${wind.on}, but the page's wind switch was ${request.windOn ? "on" : "off"}`);
+    // only an air set flown with the wind off is not held to the export
+    if (wind.comparedWithExport !== (wind.on || selection.vocabulary.wordsFrame !== "air")) {
+      windReader.fail(`comparedWithExport is ${wind.comparedWithExport}, but an ${selection.vocabulary.wordsFrame} set flown with ` +
+        `the wind ${wind.on ? "on" : "off"} is ${wind.comparedWithExport ? "not " : ""}compared with the export`);
+    }
     const timing = answer.child("timing");
     return {
       airport: request.airport, setId: request.setId, flightKey: request.flightKey, datasetId: answer.string("datasetId"),
@@ -314,39 +357,8 @@ export function parseTrainingAutopilot(
       track,
       crossing: crossingReader === null ? null : readCrossing(crossingReader, selection.candidates.length),
       stored: { rows: stored.count("rows"), horizontalM: stored.number("horizontalM"), verticalM: stored.number("verticalM") },
+      path: storedPathOf(track, closed, end !== TRAINING_AUTOPILOT_SEGMENT_END && end !== closed.replay.outcome),
+      wind,
     };
   });
-}
-
-/** Ask the backend to fly the segment. Resolves to its answer's JSON (parse it with `parseTrainingAutopilot`); rejects
- *  with the backend's own refusal, or with the reason nothing answered. */
-export async function requestTrainingAutopilot(
-  backendUrl: string, request: TrainingAutopilotRequest, signal?: AbortSignal,
-): Promise<unknown> {
-  const url = `${backendUrl.replace(/\/+$/, "")}${TRAINING_AUTOPILOT_PATH}`;
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...request, clientId: TRAINING_AUTOPILOT_CLIENT_ID, seq: (requestSeq += 1) }), signal,
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new Error(`the backend at ${backendUrl} did not answer (is it running? ./start_app.sh): ${
-      error instanceof Error ? error.message : String(error)}`);
-  }
-  const text = await response.text();
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    throw new Error(`the backend at ${backendUrl} answered HTTP ${response.status} with something that is not JSON: ` +
-      `${text.slice(0, 120)}`);
-  }
-  if (!response.ok) {
-    const refusal = typeof body === "object" && body !== null && typeof (body as { error?: unknown }).error === "string"
-      ? (body as { error: string }).error : `HTTP ${response.status}`;
-    throw new Error(`the backend refused (${response.status}): ${refusal}`);
-  }
-  return body;
 }

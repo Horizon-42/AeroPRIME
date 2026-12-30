@@ -35,7 +35,7 @@ changes. Its numbers are no result: the record says so, and `prior_select` reads
 
 STEPS STARTED EARLY, so that the GPU never waits for the CPU work of a step. While a step runs, the next `AHEAD` steps
 of the plan that may start early (`Step.early`: the training run of a fold and its free generation; never a reader of
-the val days) are started with ``--gate``. A training run makes its data on the CPU. Then each waits for its turn (`io_utils.wait_for_turn`) before it uses the
+the val days) are started with ``--gate``. A training run makes its data on the CPU. Then each waits for its turn (`campaign.gate.wait_for_turn`) before it uses the
 device, reads the output of an earlier step or writes a file. Their turns come in the plan's order, each when the step
 before it has ended: one step at a time on the GPU, and every result as from a step started at its turn. A stopped
 campaign stops the steps that it started early; such a step wrote nothing, and a resume starts it again.
@@ -58,7 +58,8 @@ from pathlib import Path
 
 from ts_transformer.campaign.prior_plan import Child, hold, open_campaign, run_campaign
 from io_utils import utc_now
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from ts_transformer.repo_layout import git_state
+from data_roots import repo_path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -71,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--smoke", type=int, default=None, metavar="N",
                         help="SMOKE: every step at a small size, N sentences of each airport and split (no result)")
     args = parser.parse_args(argv)
-    instructions, executor, campaign = (path if path.is_absolute() else REPO_ROOT / path
+    instructions, executor, campaign = (repo_path(path)
                                         for path in (args.instructions, args.executor, args.out))
     git = git_state()
     if git["dirty"] and args.smoke is None:

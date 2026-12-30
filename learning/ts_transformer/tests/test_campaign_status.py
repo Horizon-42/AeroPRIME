@@ -1,4 +1,5 @@
-"""`experiments/campaign_status.py`: a stage D campaign at a glance, from its own records (R99)."""
+"""`experiments/campaign_status.py`: a post-training campaign at a glance, stage C or D read the same way, from its own
+records (R99)."""
 
 from __future__ import annotations
 
@@ -10,13 +11,20 @@ import sys
 import pytest
 
 from ts_transformer.experiments import campaign_status
-from ts_transformer.experiments.campaign_status import MULTI_CAMPAIGN_SCHEMA, campaign_of, running, status
+from ts_transformer.experiments.campaign_status import (
+    MULTI_CAMPAIGN_SCHEMA,
+    POST_CAMPAIGN_SCHEMA,
+    campaign_of,
+    running,
+    status,
+)
 
 
-def test_the_mirrored_schema_is_stage_ds():
-    from ts_transformer.campaign.multi_settings import MULTI_CAMPAIGN_SCHEMA as REAL
+def test_the_mirrored_schemas_are_the_stages():
+    from ts_transformer.campaign.multi_settings import MULTI_CAMPAIGN_SCHEMA as REAL_D
+    from ts_transformer.campaign.round_settings import CAMPAIGN_SCHEMA as REAL_C
 
-    assert MULTI_CAMPAIGN_SCHEMA == REAL
+    assert (POST_CAMPAIGN_SCHEMA, MULTI_CAMPAIGN_SCHEMA) == (REAL_C, REAL_D)
 
 
 def _cell(landed, lost, other, masked=None):
@@ -24,12 +32,16 @@ def _cell(landed, lost, other, masked=None):
     return cell if masked is None else {**cell, "speed_mask_rows": masked}
 
 
-def _round(directory, r, airports, *, batches=10, newer=True):
-    """Round ``r``: ``airports`` = {code: (landed, lost, other)}; ``newer``: the columns of a recent campaign."""
+def _round(directory, r, airports, *, batches=10, newer=True, stage="D"):
+    """Round ``r``: ``airports`` = {code: (landed, lost, other)}; ``newer``: the columns of a recent campaign; ``stage``:
+    the readout's form (D: each airport split by window length and kind, its whole ``all`` / ``all``; C: the airport's
+    cell itself)."""
     (directory / f"round_{r}").mkdir()
+    def whole(counts):
+        cell = _cell(*counts, masked=7 if newer else None)
+        return {"all": {"all": cell, "real": _cell(0, 0, 1)}, "300": {"all": _cell(0, 0, 1)}} if stage == "D" else cell
     j = {"finished_utc": "2026-11-15T12:00:00+00:00",
-         "selection_readout": {code: {"all": {"all": _cell(*counts, masked=7 if newer else None)}}
-                               for code, counts in airports.items()},
+         "selection_readout": {code: whole(counts) for code, counts in airports.items()},
          "speaking": {"batches": batches, **({"failed_aircraft": 3, "shortfall_groups": 5} if newer else {})},
          "pass": {"kl": 0.5}, "turns_readout": {"all": {"heading_reversals_per_min": 0.25}}}
     (directory / f"round_{r}" / "round.json").write_text(json.dumps(j))
@@ -40,7 +52,7 @@ def _campaign(directory, settings, start=None, schema=MULTI_CAMPAIGN_SCHEMA):
     settings = {**settings, "start": start}
     (directory / "campaign.json").write_text(json.dumps({
         "schema": schema, "started_utc": "2026-11-15T10:00:00+00:00", "git": {"head": "0123456789ab", "dirty": False},
-        "inputs": {"settings": settings}}))
+        "inputs": {"prior": "prior/base/A/s1337", "settings": settings}}))
     return directory
 
 
@@ -139,17 +151,48 @@ def test_the_8_draw_reads_beside_it_that_read_it(tmp_path):
     assert "read ceiling_other:" not in lines
 
 
-def test_a_campaign_not_of_stage_d_or_not_started_is_refused_by_name(tmp_path):
-    other = _campaign(tmp_path / "c", {"rounds": 1, "seed": 1}, schema="ts-post-train-v1")
-    with pytest.raises(SystemExit, match="ts-post-train-v1 campaign, not stage D's"):
+def test_a_stage_c_campaign_reads_as_stage_ds_from_the_base_and_from_a_stage_c_start(tmp_path):
+    """Stage C: the airport's readout is its whole cell; a first campaign starts from the base (no start's rounds, its
+    first round counted alone); a continued one shows its start's campaign as stage D's does."""
+    base = _campaign(tmp_path / "c0", {"rounds": 2, "seed": 1}, schema=POST_CAMPAIGN_SCHEMA)
+    _round(base, 0, {"KRDU": (90, 10, 0), "KSJC": (95, 0, 5)}, batches=125, stage="C")
+    (base / "round_1").mkdir()
+    (base / "round_1" / "record_0.json").write_text("{}")
+    lines = status(base, "KRDU", 6)
+    assert lines[1] == "start: the base prior/base/A/s1337" and lines[2].startswith("now: ")
+    at = lines.index("rounds (select readout, one draw; KRDU apart), newest first:")
+    assert lines[at + 1] == "  1   running: speaking, 1 of about 125 batches spoken"
+    assert lines[at + 2].startswith("  0   92.50 / 5.00  KL 0.500") and "KRDU 90.00 / 10.00  others 95.00 / 0.00" in lines[at + 2]
+    assert not any(line.startswith("its start's campaign") for line in lines)
+    first = _campaign(tmp_path / "c1", {"rounds": 3, "seed": 2}, schema=POST_CAMPAIGN_SCHEMA)
+    (first / "round_0").mkdir()
+    assert "  0   running: 0 batches spoken" in status(first, "KRDU", 6)
+    on = _campaign(tmp_path / "c2", {"rounds": 4, "seed": 3}, start={"campaign": str(base), "round": 0},
+                   schema=POST_CAMPAIGN_SCHEMA)
+    lines = status(on, "KRDU", 6)
+    assert lines[1] == "start: c0 round 0" and "  differs from its start's campaign: rounds: 2 → 4" in lines
+    assert lines[lines.index("its start's campaign, rounds 0 (the start) to 0:") + 1].startswith("  0   92.50 / 5.00")
+
+
+def test_a_campaign_of_another_format_or_not_started_is_refused_by_name(tmp_path):
+    other = _campaign(tmp_path / "c", {"rounds": 1, "seed": 1}, schema="ts-other-v1")
+    with pytest.raises(SystemExit, match="ts-other-v1 campaign, not a post-training campaign"):
         status(other, "KRDU", 6)
     with pytest.raises(SystemExit, match="no campaign.json"):
         status(tmp_path / "nothing", "KRDU", 6)
 
 
-def test_a_campaign_id_alone_is_found_in_the_campaigns_directory(tmp_path, monkeypatch):
-    monkeypatch.setattr(campaign_status, "CAMPAIGNS", tmp_path)
-    assert campaign_of(campaign_status.Path("multi_x")) == tmp_path / "multi_x"
+def test_a_campaign_id_alone_is_found_in_the_one_campaigns_directory_that_holds_it(tmp_path, monkeypatch):
+    post, multi = tmp_path / "post", tmp_path / "multi"
+    for d in (post / "c_x", multi / "multi_x", post / "both", multi / "both"):
+        d.mkdir(parents=True)
+    monkeypatch.setattr(campaign_status, "CAMPAIGNS", (post, multi))
+    assert campaign_of(campaign_status.Path("multi_x")) == multi / "multi_x"
+    assert campaign_of(campaign_status.Path("c_x")) == post / "c_x"
+    with pytest.raises(SystemExit, match="in more than one"):
+        campaign_of(campaign_status.Path("both"))
+    with pytest.raises(SystemExit, match="in no"):
+        campaign_of(campaign_status.Path("none"))
     assert campaign_of(tmp_path / "a" / "b") == tmp_path / "a" / "b"
 
 

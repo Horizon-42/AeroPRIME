@@ -4,9 +4,10 @@
  * THE CURSOR SLIDER (frontend §6.1, D155): one line of the left panel, under the item's readouts, the same in every
  * stage. It moves the view's one cursor (`useTrainingCursor`) along its axis — by a drag of its thumb, a click on its
  * track, or the keys (← → one row, with Shift ten, Home and End the first and the last) — and PLAYS it: the button at its
- * left moves the cursor on at the speed chosen at its right (`useCursorPlayback`; the user, 2026-10-12). Every reader of
- * the cursor follows it: the aircraft in the scene, the word and the runway in force, the traffic, the bar's cursor line,
- * the read-back charts. It drives no Cesium clock and flies nothing.
+ * left moves the cursor on at the speed chosen at its right (`useCursorPlayback`; the user, 2026-10-12). The sentence bar
+ * has the same button (`PlayButton`) for the same one playback (the user, 2026-11-22). Every reader of the cursor follows
+ * it: the aircraft in the scene, the word and the runway in force, the traffic, the bar's cursor line, the read-back
+ * charts. It drives no Cesium clock and flies nothing.
  *
  * Its axis is the session's (`TrainingSliderAxis`): by default the sentence bar's axis (`sentenceAxis`, stages A, B, C);
  * stage D's session gives the window scene's (`sceneAxis`). Its rows and marks are `data/trainingSlider.ts`'s, on the
@@ -17,7 +18,7 @@
 
 import { useRef, type PointerEvent } from "react";
 import { useApp, useTrainingCursor } from "../../context/AppContext";
-import useCursorPlayback, { PLAYBACK_SPEEDS } from "../../hooks/useCursorPlayback";
+import useCursorPlayback, { PLAYBACK_SPEEDS, type CursorPlayback } from "../../hooks/useCursorPlayback";
 import { formatSeconds, trainingReadingOf, trainingSelectionKey } from "../../data/trainingSample";
 import {
   nearestStop,
@@ -27,6 +28,17 @@ import {
   type TrainingSliderAxis,
   type TrainingSliderMark,
 } from "../../data/trainingSlider";
+
+/** The Play button of the cursor's one playback: Pause while it plays (`useCursorPlayback`). */
+export function PlayButton({ playback }: { playback: CursorPlayback }) {
+  return (
+    <button type="button" className="training-cursor-slider-play" onClick={playback.toggle}
+      aria-label={playback.playing ? "Pause" : "Play"} aria-pressed={playback.playing}
+      title={playback.playing ? "Pause" : `Play the tracks from the cursor at ${playback.speed}× (no flight is computed)`}>
+      {playback.playing ? "❚❚" : "▶"}
+    </button>
+  );
+}
 
 /** The track's drawing width (the SVG stretches it to the line). */
 const WIDE = 1000;
@@ -64,11 +76,7 @@ export default function CursorSlider({ marks, axis: given }: { marks: TrainingSl
 
   return (
     <div className="training-cursor-slider" aria-label="Cursor">
-      <button type="button" className="training-cursor-slider-play" onClick={playback.toggle}
-        aria-label={playback.playing ? "Pause" : "Play"} aria-pressed={playback.playing}
-        title={playback.playing ? "Pause" : `Play the tracks from the cursor at ${playback.speed}× (no flight is computed)`}>
-        {playback.playing ? "❚❚" : "▶"}
-      </button>
+      <PlayButton playback={playback} />
       <span className="training-cursor-slider-time">{clock} {formatSeconds(atS)} s</span>
       <div className="training-cursor-slider-track" role="slider" tabIndex={0} aria-label="Cursor"
         aria-valuemin={0} aria-valuemax={stops.length - 1} aria-valuenow={place}

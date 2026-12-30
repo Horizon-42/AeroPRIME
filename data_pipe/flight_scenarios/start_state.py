@@ -42,6 +42,7 @@ import math
 from geokit import wgs84_curvature_radii
 
 from aerodynamic_model.common import GeodeticState
+from final_approach.fit import fit_line
 
 # Seconds of track used to estimate the velocity. A line fit over this window rides out 1 Hz
 # ADS-B jitter; ~15 s spans a stabilized-approach segment without smearing across maneuvers.
@@ -192,9 +193,10 @@ def _velocity_lsq(window: list[Waypoint]) -> tuple[float, float, float]:
     north = [(s[2] - lat0) * m_per_deg_lat for s in samples]
     up = [s[3] - alt0 for s in samples]
 
-    ve = _slope(ts, east)
-    vn = _slope(ts, north)
-    vu = _slope(ts, up)
+    # the one OLS line (`final_approach.fit.fit_line`); the window's times are strictly increasing
+    ve = fit_line(ts, east).slope
+    vn = fit_line(ts, north).slope
+    vu = fit_line(ts, up).slope
 
     ground_speed = math.hypot(ve, vn)
     V = math.sqrt(ve * ve + vn * vn + vu * vu)
@@ -205,12 +207,3 @@ def _velocity_lsq(window: list[Waypoint]) -> tuple[float, float, float]:
     return V, psi, gamma
 
 
-def _slope(ts: list[float], xs: list[float]) -> float:
-    """Least-squares slope ``d(x)/d(t)`` (0 if the times don't vary)."""
-    n = len(ts)
-    mean_t = sum(ts) / n
-    denom = sum((t - mean_t) ** 2 for t in ts)
-    if denom == 0.0:
-        return 0.0
-    mean_x = sum(xs) / n
-    return sum((t - mean_t) * (x - mean_x) for t, x in zip(ts, xs)) / denom

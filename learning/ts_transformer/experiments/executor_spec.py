@@ -14,8 +14,17 @@ opens the spec flies them again first and is refused by name off them.
 The start rule (how the start state reads the observed rows before the row it starts at) is the user's choice from a
 measurement of the rules, given with ``--start-rule``; only the rules of `params.FORMAL_START_RULES` are written (the
 data plane's centred fit, which reads up to 7.5 s after the row, was only a comparison). ``--airframe`` and
-``--bank-error-gain`` (`params` THE AIRFRAME, THE BANK'S ERROR GAIN): each default is the executor that a spec written
-without the option has.
+``--bank-error-gain`` (`params` THE AIRFRAME, THE BANK'S ERROR GAIN), ``--bank-max``, ``--normal-accel-max``,
+``--speed-floor-ratio``, ``--turn-rate-max``, ``--longitudinal-accel-max``, ``--thrust-up`` and
+``--go-around-bank-max`` (`params` THE FLYING LIMITS) and ``--variation-floor`` (`params` THE VARIATION FLOOR): each
+default is the executor that a spec written without the
+option has. The capture acceleration (`params` THE CAPTURE) is the vocabulary spec's `level_capture_accel_mps2` (the
+labels say a level where its capture starts). ``--roll-rate`` sets p (default `ROLL_RATE_DEG_S`, the optimizer's too).
+
+The flying limits of an airliner in service (the user, 2026-11-19; docs/simulation/executor/realism_review.zh.md):
+
+    --roll-rate 5 --bank-max 30 --normal-accel-max 1.524 --speed-floor-ratio 1.23 \\
+    --turn-rate-max 3 --longitudinal-accel-max 0.61 --thrust-up 2.7 --go-around-bank-max 15
 
     python learning/run_ts.py executor_spec \\
         --instructions outputs/learning/POOLED/instruction_language/<artefact> \\
@@ -42,11 +51,44 @@ from executor.spec import params_sha256, write_spec
 from labeller.artefact import load_candidates, load_spec
 from labeller.conformance import require_conforming_labeller
 from ts_transformer.repo_layout import REPO_ROOT, git_state
+from data_roots import repo_path
 
 #: Δt, the control period, s (the user's choice).
 CYCLE_S = 1.0
 #: A flight is given this many times its own instruction sequence's time before it times out.
 TIMEOUT_FACTOR = 1.5
+#: Where each flying limit of an airliner in service comes from (the user, 2026-11-19; the sources and the quotes:
+#: docs/simulation/executor/realism_review.zh.md, docs/literature/flyability_limits, roll_rate_and_turn_response,
+#: control_normalization): each value and its source. ``measurements.json`` records the source of each value a spec
+#: sets away from the executor before it, or that the value was given with no source.
+IN_SERVICE = {
+    "bank_rate_deg_s": (5.0, "FAA Order 8260.3G App. E Sec. 4 ¶6.a (roll-in/out nominally 3°/s, up to 5°/s); PANS-OPS "
+                       "25° bank established in 5 s; the normal manual rate of NASA TN D-5957 (≈5°/s)"),
+    "bank_max_deg": (30.0, "the recorded turns: bank on turning rows p95 26.0°, p99 28.9°, p99.9 31.5° (instruction "
+                    "artefact v24 measurements, 1.67 M rows); with the turn-rate cap below this is PANS-OPS Doc 8168 "
+                    "Vol II I-4-3 3.6.2 f) ('25° or the bank angle giving a turn rate of 3° per second, whichever is "
+                    "the lesser') at the approach speeds, and leaves the faster recorded turns flyable"),
+    "normal_accel_max_mps2": (1.524, "5 ft/s²: BADA 3.7 User Manual §5.2, a_n,max for civil flight"),
+    "speed_floor_stall_ratio": (1.23, "14 CFR 25.125(b)(2)(i)(A), V_REF not less than 1.23 V_SR0"),
+    "turn_rate_max_deg_s": (3.0, "PANS-OPS Doc 8168 Vol II Table I-2-3-1 general note 2: 'The rate of turn … shall not "
+                           "be greater than 3º/s'; recorded turning rows p99 3.2°/s"),
+    "longitudinal_accel_max_mps2": (0.61, "2 ft/s²: BADA 3.7 User Manual §5.2, a_l,max for civil flight; recorded "
+                                   "ground-speed transitions p95 0.64 m/s² (instruction artefact v24 measurements)"),
+    "thrust_up_time_constant_s": (2.7, "14 CFR 25.119: go-around thrust 'eight seconds after initiation of movement of "
+                                 "the power controls from the minimum flight idle'; our reading: a first-order lag "
+                                 "95 % there in 8 s, τ = 8 / 3"),
+    "go_around_bank_max_deg": (15.0, "PANS-OPS Doc 8168 Vol II I-4-6 6.4.3 f) (missed approach: 'Average achieved bank "
+                              "angle: 15°'); our reading: while the go-around climbs to its altitude target"),
+}
+#: The executor before the flying limits, each setting's value (the roll rate is the optimizer's p).
+BEFORE = {**LATER_SETTINGS, "bank_rate_deg_s": ROLL_RATE_DEG_S}
+
+
+def _source(name: str, value: float) -> str:
+    known, source = IN_SERVICE[name]
+    return source if value == known else "given at the command line; no source recorded"
+
+
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -59,11 +101,26 @@ def main(argv: list[str] | None = None) -> int:
                         help="the polar and the thrust's range (`params` THE AIRFRAME)")
     parser.add_argument("--bank-error-gain", type=float, default=LATER_SETTINGS["bank_error_gain"],
                         help="the bank asked for at most this × the heading error, deg/deg (0: none)")
+    parser.add_argument("--roll-rate", type=float, default=ROLL_RATE_DEG_S, help="p, the largest roll rate, deg/s")
+    parser.add_argument("--bank-max", type=float, default=LATER_SETTINGS["bank_max_deg"], help="the largest bank, deg")
+    parser.add_argument("--normal-accel-max", type=float, default=LATER_SETTINGS["normal_accel_max_mps2"],
+                        help="the largest acceleration normal to the path in the vertical plane, m/s² (0: none)")
+    parser.add_argument("--speed-floor-ratio", type=float, default=LATER_SETTINGS["speed_floor_stall_ratio"],
+                        help="the speed floor as a multiple of the stall speed at the load factor")
+    parser.add_argument("--turn-rate-max", type=float, default=LATER_SETTINGS["turn_rate_max_deg_s"],
+                        help="the largest turn rate, deg/s (0: none)")
+    parser.add_argument("--longitudinal-accel-max", type=float, default=LATER_SETTINGS["longitudinal_accel_max_mps2"],
+                        help="the largest airspeed rate either way, m/s² (0: none)")
+    parser.add_argument("--thrust-up", type=float, default=LATER_SETTINGS["thrust_up_time_constant_s"],
+                        help="the thrust's lag while it rises, s (0: the one thrust lag)")
+    parser.add_argument("--go-around-bank-max", type=float, default=LATER_SETTINGS["go_around_bank_max_deg"],
+                        help="the largest bank in a go-around's climb, deg (0: none)")
+    parser.add_argument("--variation-floor", type=float, default=LATER_SETTINGS["variation_floor"],
+                        help="a varied value's least factor under a variation seed, in (0, 1] (1: no variation)")
     args = parser.parse_args(argv)
     # normalised (".." resolved, links kept): a worktree's data trees are links to the main tree's
-    instructions = Path(os.path.normpath(args.instructions if args.instructions.is_absolute()
-                                         else REPO_ROOT / args.instructions))
-    directory = args.dir if args.dir.is_absolute() else REPO_ROOT / args.dir
+    instructions = Path(os.path.normpath(repo_path(args.instructions)))
+    directory = repo_path(args.dir)
     if directory.exists():
         parser.error(f"{directory} exists; an executor spec is never overwritten")
     # named as the repository names it (a worktree's data trees are links to the main tree's)
@@ -76,22 +133,37 @@ def main(argv: list[str] | None = None) -> int:
     labeller = require_conforming_labeller(instructions)
     spec = load_spec(instructions)
 
-    params = ExecutorParams(cycle_s=CYCLE_S, bank_rate_deg_s=ROLL_RATE_DEG_S,
+    params = ExecutorParams(cycle_s=CYCLE_S, bank_rate_deg_s=args.roll_rate,
                             thrust_time_constant_s=THRUST_TIME_CONSTANT_S, bank_time_constant_s=BANK_TIME_CONSTANT_S,
                             load_time_constant_s=LOAD_TIME_CONSTANT_S, timeout_factor=TIMEOUT_FACTOR,
-                            start_rule=args.start_rule, airframe=args.airframe, bank_error_gain=args.bank_error_gain)
+                            start_rule=args.start_rule, capture_accel_mps2=spec.level_capture_accel_mps2,
+                            airframe=args.airframe, bank_error_gain=args.bank_error_gain,
+                            bank_max_deg=args.bank_max, normal_accel_max_mps2=args.normal_accel_max,
+                            speed_floor_stall_ratio=args.speed_floor_ratio,
+                            turn_rate_max_deg_s=args.turn_rate_max,
+                            longitudinal_accel_max_mps2=args.longitudinal_accel_max,
+                            thrust_up_time_constant_s=args.thrust_up, go_around_bank_max_deg=args.go_around_bank_max,
+                            variation_floor=args.variation_floor,
+                            words_frame=spec.words_frame)     # the executor flies the words in the frame they are said
     try:
         params.check(spec, spec.step_s)
     except ValueError as error:
         parser.error(str(error))
-    print(f"roll rate p {ROLL_RATE_DEG_S:g}°/s; actuator time constants (assumed) {params.time_constants_s} s",
+    print(f"roll rate p {params.bank_rate_deg_s:g}°/s; actuator time constants (assumed) {params.time_constants_s} s",
           flush=True)
 
     measurements = {
         "decided": {
-            "bank_rate_deg_s": {"value": ROLL_RATE_DEG_S,
-                                "rule": "the user's decision D2 (vocabulary §5.4, 2026-10-11): the largest rate the "
-                                        "actual bank is rolled at, from the roll-rate sweep on the lag plant"},
+            "bank_rate_deg_s": {"value": params.bank_rate_deg_s,
+                                "rule": _source("bank_rate_deg_s", params.bank_rate_deg_s)
+                                if params.bank_rate_deg_s != ROLL_RATE_DEG_S
+                                else "the user's decision D2 (vocabulary §5.4, 2026-10-11): the largest rate the "
+                                     "actual bank is rolled at, from the roll-rate sweep on the lag plant"},
+            **{name: {"value": getattr(params, name), "rule": _source(name, getattr(params, name))}
+               for name in IN_SERVICE if name != "bank_rate_deg_s" and getattr(params, name) != BEFORE[name]},
+            "capture_accel_mps2": {"value": params.capture_accel_mps2,
+                                   "rule": "the vocabulary spec's level_capture_accel_mps2 (labeller.measure "
+                                           "CAPTURE_SOURCE)"},
         },
         "assumed": {
             "time_constants_s": {"value": list(params.time_constants_s),
@@ -99,8 +171,12 @@ def main(argv: list[str] | None = None) -> int:
                                          "identified from data (vocabulary §8); accepted over the literature's "
                                          "1–3.5 s for the bank (V3)"},
         },
-        "from_the_vocabulary": {"heading_lead_s": spec.heading_lead_s, "angle_lead_s": spec.angle_lead_s,
-                                "speed_lead_s": spec.speed_lead_s, "lined_up_deg": spec.lined_up_deg},
+        "from_the_vocabulary": {"lined_up_deg": spec.lined_up_deg,
+                                "descent_angle_max_deg": spec.descent_angle_max_deg,
+                                "climb_angle_max_deg": spec.climb_angle_max_deg,
+                                "step_targets": "each word is reached at the next step: a heading, an altitude and a "
+                                                "speed target one row interval Δ after it is heard; the altitude law "
+                                                "solves the path angle within the flyable angles (executor.vertical)"},
         "from_the_runway": {
             "rule": "each candidate's published threshold crossing height, glidepath angle and decision altitude (the "
                     "judge's decision-altitude check), from the artefact's candidates.json (D61); recorded here as the "

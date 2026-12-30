@@ -13,8 +13,8 @@ from torch import nn
 
 from vocabulary.words import COLUMNS, Words
 from ts_transformer.prior import train as training
-from ts_transformer.prior.batch import collate
-from ts_transformer.prior.model import Prior, PriorConfig
+from ts_transformer.prior.batch import POSITION_COLUMNS, SentenceRows, collate
+from ts_transformer.prior.model import Outputs, Prior, PriorConfig
 from ts_transformer.prior.runs import Run, RunData, held_out_sentences, run_data
 from ts_transformer.prior.train import TrainConfig, column_nll, evaluate, length_groups, train
 from ts_transformer.tests.support import instruction_spec, prior_sentence
@@ -90,21 +90,67 @@ def test_the_batches_hold_every_sentence_once_within_the_padded_rows():
     assert len(draws) > 1
 
 
+def test_batches_by_length_and_candidates_hold_one_count_of_candidates_and_by_length_mix_them(words):
+    """`TrainConfig.batches_by` (the user 2026-11-28): `BY_LENGTH` by default (a run recorded without it reads so),
+    whose batches mix counts of candidates; `BY_LENGTH_AND_CANDIDATES` keeps every sentence once
+    within the padded rows and each batch of one count of candidates; another name is refused by name."""
+    from ts_transformer.prior.train import BY_LENGTH, BY_LENGTH_AND_CANDIDATES, train_kinds
+
+    rng = np.random.default_rng(3)
+    sentences = [prior_sentence(rng, words, candidates=k, rows=r)
+                 for k, r in [(2, 20), (4, 20), (2, 24), (4, 22), (2, 22), (4, 26)] * 3]
+    lengths = [s.rows for s in sentences]
+    assert TrainConfig().batches_by == BY_LENGTH and train_kinds(sentences, TrainConfig()) is None
+    kinds = train_kinds(sentences, TrainConfig(batches_by=BY_LENGTH_AND_CANDIDATES))
+    assert kinds == [s.candidates.shape[1] for s in sentences]
+    for draw in (None, np.random.default_rng(0)):
+        groups = length_groups(lengths, 70, draw, kinds)
+        assert sorted(i for g in groups for i in g) == list(range(len(sentences)))
+        assert all(len({kinds[i] for i in g}) == 1 for g in groups)
+        assert all(len(g) == 1 or max(lengths[i] for i in g) * len(g) <= 70 for g in groups)
+    mixed = length_groups(lengths, 70, None)                        # by length: counts of candidates mixed
+    assert any(len({kinds[i] for i in g}) > 1 for g in mixed)
+    with pytest.raises(ValueError, match="batches_by 'airport'"):
+        TrainConfig(batches_by="airport")
+
+
 def test_the_loss_counts_only_the_asked_rows(words):
+    """The loss's 10 terms (`LOSS_TERMS`) at the asked rows only: each column's class; each position column's "said" at
+    the rows whose class is unchanged; its position's negative log density (the truncated Gaussians' mixture,
+    written out with scipy) at the rows that say one, a position at the band's edge read as it is."""
+    from scipy.special import expit, logsumexp
+    from scipy.stats import truncnorm
+
     torch.manual_seed(0)
     model = Prior(PriorConfig.from_words(words, "full", **SMALL)).eval()
     rng = np.random.default_rng(3)
     group = [prior_sentence(rng, words, rows=n) for n in (12, 30)]
+    said = group[1].target_positions.copy()
+    said[group[1].first_step, 0] = 0.0                       # at the band's edge: read as it is (no clip)
+    group[1] = SentenceRows(**{**group[1].__dict__, "target_positions": said})
     rows = collate(group, CPU)
     with torch.no_grad():
-        logits = model(rows)
-        nll = column_nll(logits, rows)
-        expected = torch.zeros(len(COLUMNS))
-        for b, sentence in enumerate(group):
-            for r in range(sentence.first_step, sentence.rows):
-                for c, logit in enumerate(logits):
-                    expected[c] -= torch.log_softmax(logit[b, r], -1)[rows.targets[b, r, c]]
-    torch.testing.assert_close(nll, expected, rtol=1e-5, atol=1e-4)
+        outputs = model(rows)
+        nll = column_nll(outputs, rows)
+    expected = np.zeros(len(training.LOSS_TERMS))
+    count, held_rows = len(COLUMNS), 0
+    for b, sentence in enumerate(group):
+        for r in range(sentence.first_step, sentence.rows):
+            for c, logit in enumerate(outputs.classes):
+                expected[c] -= float(torch.log_softmax(logit[b, r], -1)[rows.targets[b, r, c]])
+            for k, out in enumerate(outputs.positions):
+                position = sentence.target_positions[r, k]
+                if sentence.targets[r, 1 + k] == -1:
+                    p = expit(float(out.said[b, r]))
+                    expected[count + k] -= np.log(p) if not np.isnan(position) else np.log(1.0 - p)
+                    held_rows += POSITION_COLUMNS[k] == "altitude" and np.isnan(position)
+                if not np.isnan(position):
+                    m, s = out.centre[b, r].double().numpy(), out.spread[b, r].double().numpy()
+                    density = truncnorm.pdf(float(position), -m / s, (1.0 - m) / s, loc=m, scale=s)
+                    expected[count + len(POSITION_COLUMNS) + k] -= logsumexp(out.weights[b, r].double().numpy()
+                                                                              + np.log(density))
+    np.testing.assert_allclose(nll.double().numpy(), expected, rtol=1e-4, atol=1e-3)
+    assert held_rows > 0                                     # an altitude value held: the altitude's term read
     # the per-step loss does not depend on the batches it is summed over
     small, large = evaluate(model, group, 30, CPU), evaluate(model, group, 10_000, CPU)
     assert small["steps"] == large["steps"] == sum(s.rows - s.first_step for s in group)
@@ -193,6 +239,30 @@ def test_the_learning_rate_rises_over_the_warm_up_then_stays_or_falls_along_a_co
     assert factors[10] == 1.0 and factors[60] == pytest.approx(0.5) and 0.0 < factors[-1] < 1e-3
 
 
+def test_the_decay_scope_all_decays_every_parameter_and_weights_spares_biases_norms_and_embeddings(words):
+    """`decay_groups` (the user 2026-11-28): a new run takes `DECAY_WEIGHTS`; `DECAY_ALL` gives the groups as they are; `DECAY_WEIGHTS` splits each group into its weight matrices, decayed with its
+    options, and its biases, norm gains and embedding tables at weight decay 0, every parameter once; another scope is
+    refused by name, by `decay_groups` and by `TrainConfig`."""
+    model = Prior(PriorConfig.from_words(words, "full", **SMALL))
+    params = list(model.parameters())
+    assert TrainConfig().decay_scope == training.DECAY_WEIGHTS
+    (same,) = training.decay_groups(model, [{"params": params, "lr": 0.1}], training.DECAY_ALL)
+    assert same["params"] == params and same["lr"] == 0.1 and "weight_decay" not in same
+    decayed, spared = training.decay_groups(model, [{"params": params, "lr": 0.1}], training.DECAY_WEIGHTS)
+    tables = {id(m.weight) for m in model.modules() if isinstance(m, nn.Embedding)}
+    assert tables and {id(p) for p in decayed["params"]} & tables == set()
+    assert all(p.ndim >= 2 for p in decayed["params"]) and "weight_decay" not in decayed
+    assert spared["weight_decay"] == 0.0 and spared["lr"] == decayed["lr"] == 0.1
+    assert all(p.ndim < 2 or id(p) in tables for p in spared["params"]) and tables <= {id(p) for p in spared["params"]}
+    assert sorted(map(id, decayed["params"] + spared["params"])) == sorted(map(id, params))
+    optimiser = torch.optim.AdamW([decayed, spared], weight_decay=0.5)
+    assert [g["weight_decay"] for g in optimiser.param_groups] == [0.5, 0.0]
+    with pytest.raises(ValueError, match="decay scope 'norms'"):
+        training.decay_groups(model, [{"params": params}], "norms")
+    with pytest.raises(ValueError, match="decay_scope 'norms'"):
+        TrainConfig(decay_scope="norms")
+
+
 def test_a_schedule_is_one_of_the_known_and_a_cosine_one_trains_every_epoch():
     with pytest.raises(ValueError, match="schedule"):
         TrainConfig(schedule="linear")
@@ -230,25 +300,28 @@ def test_the_range_test_raises_the_learning_rate_exponentially_and_stops_where_t
     assert rates[0] == pytest.approx(1e-5) and all(b / a == pytest.approx((1e6) ** (1 / 39)) for a, b in
                                                    zip(rates, rates[1:]))
     assert len(rows) < 40                                  # up to 10: the loss diverges before the last step
-    smooth = training.smoothed([row["loss"] for row in rows])
+    smooth = training.smoothed([row["classes"] for row in rows])      # the part of the loss that is never negative
     assert not np.isfinite(rows[-1]["loss"]) or smooth[-1] > 4 * min(smooth)
+    assert all(row["classes"] >= 0.0 for row in rows if np.isfinite(row["loss"]))
     with pytest.raises(ValueError):
         training.learning_rate_range(model, data, TrainConfig(), CPU, steps=1, low=1e-5, high=1.0)
 
 
 def test_the_range_choice_is_a_tenth_of_the_learning_rate_at_the_smallest_smoothed_loss():
     losses = [5.0] * 20 + [1.0] * 30 + [50.0] * 10 + [float("nan")]
-    rows = [{"learning_rate": 10.0 ** (k / 10 - 6), "loss": loss} for k, loss in enumerate(losses)]
+    rows = [{"learning_rate": 10.0 ** (k / 10 - 6), "loss": loss, "classes": loss} for k, loss in enumerate(losses)]
     choice = training.range_choice(rows)
     smooth = training.smoothed(losses[:-1])
     at = int(np.argmin(smooth))
     assert choice["at_step"] == at and 20 <= at < 60 and choice["smallest_smoothed_loss"] == smooth[at]
     assert choice["diverged"] and not choice["minimum_at_last_step"]
-    falling = training.range_choice([{"learning_rate": 10.0 ** (k / 10 - 6), "loss": 5.0 - k / 10} for k in range(40)])
+    falling = training.range_choice([{"learning_rate": 10.0 ** (k / 10 - 6), "loss": 5.0 - k / 10,
+                                      "classes": 5.0 - k / 10} for k in range(40)])
     assert falling["minimum_at_last_step"] and not falling["diverged"]
     # falling straight into a non-finite loss: diverged below the upper end, the choice stands
-    blown = training.range_choice([{"learning_rate": 10.0 ** (k / 10 - 6), "loss": 5.0 - k / 10} for k in range(40)]
-                                  + [{"learning_rate": 1.0, "loss": float("nan")}])
+    blown = training.range_choice([{"learning_rate": 10.0 ** (k / 10 - 6), "loss": 5.0 - k / 10,
+                                    "classes": 5.0 - k / 10} for k in range(40)]
+                                  + [{"learning_rate": 1.0, "loss": float("nan"), "classes": float("nan")}])
     assert blown["diverged"] and not blown["minimum_at_last_step"] and blown["at_step"] == 39
     # a non-finite loss before the end: the smallest loss at the last step run is still at the last step
     gap = [{"learning_rate": 10.0 ** (k / 10 - 6), "loss": 5.0 - k / 10} for k in range(40)]
@@ -417,7 +490,7 @@ def test_the_first_step_runway_counts_the_sentences_whose_top_class_is_the_label
             target = (rows.targets[..., RUNWAY] + torch.where(rows.first, self.shift, 0)) % classes
             runway = nn.functional.one_hot(target, classes).float()
             runway[~rows.first] = nn.functional.one_hot((target[~rows.first] + 1) % classes, classes).float()
-            return [runway]
+            return Outputs([runway], [])
 
     assert first_step_runway(Oracle(0), sentences, 4096, CPU) == {"sentences": 5, "top1": 5, "share": 1.0}
     assert first_step_runway(Oracle(1), sentences, 4096, CPU)["top1"] == 0

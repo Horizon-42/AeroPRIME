@@ -1,28 +1,26 @@
-"""The batch driver behind every scenario batch: process pool, resume, stale sweep, summary.
-
-:func:`run_batch` solves each scenario through a caller's process-pool ``worker`` and writes one
-``*_states.json`` + ``*_eval.json`` pair per scenario (a failed one gets an eval record with empty
-lists) and one ``summary.json``. The record filenames (:func:`scenario_filename` and its siblings)
-are defined here, once.
+"""The records of a scenario batch: one ``*_states.json`` + ``*_eval.json`` pair per scenario (a failed one gets an
+eval record with empty lists), the summary row, the stale sweep and the solver's thread limits. The record filenames
+(:func:`scenario_filename` and its siblings) are defined here, once. (The process-pool driver ``run_batch`` of the
+archived M1 batch was deleted 2026-11-20, architecture review §5.)
 """
 
 from __future__ import annotations
 
 import json
 import os
-from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
 from flight_scenarios import FlightScenario, flight_key
-from evaluation_export import (
+from judge.record_files import (
     EVAL_SUFFIX as _EVAL_SUFFIX,
     OBSERVED_TRACK_SUFFIX,
     REFERENCE_EVAL_SUFFIX as _REFERENCE_EVAL_SUFFIX,
     STATES_SUFFIX as _STATES_SUFFIX,
+    sidecar_filename,
     summary_row,
 )
-from evaluation.record_writer import failed_evaluation_record, state_dict
+from judge.record_writer import failed_evaluation_record
 
 
 def resolve_jobs(jobs: int, n_tasks: int) -> int:
@@ -53,13 +51,8 @@ def limit_solver_threads() -> None:
         os.environ.setdefault(var, "1")
 
 
-# The record-filename suffixes are single-sourced in evaluation_export.py (imported above)
+# The record-filename suffixes are single-sourced in judge.record_files (imported above)
 # — shared with ts_transformer/inference/export.py, which writes the same directory shape.
-
-
-def sidecar_filename(states_name: str, suffix: str) -> str:
-    """``<flight>_states.json`` → ``<flight><suffix>`` (a batch's per-record sidecar)."""
-    return states_name.removesuffix(_STATES_SUFFIX) + suffix
 
 
 def _clear_stale_records(out: Path, keep: set[str] | None = None, sidecar_suffix: str | None = None) -> None:
@@ -82,60 +75,6 @@ def _clear_stale_records(out: Path, keep: set[str] | None = None, sidecar_suffix
         path.unlink()
     if stale:
         print(f"… cleared {len(stale)} record file(s) from a previous batch in {out}")
-
-
-def _resumable_record(
-    out: Path, scenario: FlightScenario, index: int,
-    expected_config: dict[str, Any], sidecar_suffix: str | None = None,
-) -> tuple[str, dict[str, Any]] | None:
-    """The summary row for one scenario's already-complete record pair, or ``None``.
-
-    A 70k-solve batch runs for tens of hours and ``summary.json`` is only written at the
-    end, so a crash at hour 25 used to discard every finished record with it. This reads
-    one finished record back and rebuilds its roster row, so ``--resume`` re-runs only what
-    is genuinely missing. It is deliberately strict — identity must match the scenario, a
-    solved record must still have its states file, and the record's stamped
-    ``optimization_config`` must equal THIS batch's — because a half-written record
-    silently reused is worse than one re-solved. The config check is what keeps the
-    ``--skip-optimize`` guarantee honest: without it, a resume across a changed
-    ``--max-iterations``/``--fitting``/``--rollout-dt`` absorbed the old records and
-    stamped the new config over the whole roster (records with no stamp — pre-guard
-    batches — are re-solved for the same reason).
-    """
-    name = scenario_filename(scenario, index)
-    eval_path = out / eval_filename(name)
-    if not eval_path.is_file():
-        return None
-    try:
-        record = json.loads(eval_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    if record.get("optimization_config") != expected_config:
-        return None
-    # A record solved against another target is not this scenario's result: a scenario file
-    # regenerated under new target rules (the published approach speeds, 2026-09-24) keeps the
-    # flight identity but moves the runway target's V, and the old record must be re-solved.
-    if record.get("target_state") != state_dict(scenario.target):
-        return None
-    final_time = record.get("final_time_s")
-    if sidecar_suffix and not (out / sidecar_filename(name, sidecar_suffix)).is_file():
-        return None                            # a traffic batch: every record, failed or solved, has its sidecar
-    if final_time is None:
-        return (name, _summary_record(
-            scenario, status="failed", states_file=None,
-            eval_file=eval_path.name, final_time_s=None,
-            reason=record["reason"],
-        ))
-    if not (out / name).is_file():
-        return None
-    row = _summary_record(
-        scenario, status="solved", states_file=name, eval_file=eval_path.name,
-        final_time_s=float(final_time), reason=None,
-    )
-    chosen_iaf = record["source"].get("chosenIaf")
-    if chosen_iaf is not None:
-        row["chosenIaf"] = chosen_iaf
-    return (name, row)
 
 
 def write_failed_record(
@@ -193,151 +132,6 @@ def write_solved_record(
     return path, row
 
 
-def run_batch(
-    scenarios: list[FlightScenario],
-    *,
-    output_dir: str | Path,
-    worker: Any,
-    params: dict[str, Any],
-    optimization_config: dict[str, Any],
-    mode: str | None,
-    progress: str,
-    jobs: int,
-    scenarios_label: str | None,
-    references_dir: str | None,
-    resume: bool,
-    sidecar_suffix: str | None = None,
-) -> list[Path]:
-    """The ONE batch driver behind both public entry points (unconstrained +
-    constrained-IAF).
-
-    ``worker`` is the process-pool function (payload → picklable record), ``params``
-    its per-scenario keyword dict, ``optimization_config`` the persisted solver recipe —
-    stamped into every eval record (what ``--resume`` verifies) and into
-    ``summary.json`` (what ``--skip-optimize`` verifies). The two entry points used to
-    be ~150-line near-duplicates, and several real bugs came from updating one and
-    missing the other (the "batch edition" seam class in CLAUDE.md).
-
-    Each scenario is an independent NLP solve, so they run across a process pool
-    (``jobs`` workers; ``0`` ⇒ half the CPU cores). Processes — not threads — because
-    the IPOPT solve is CPU-bound C++; a pool sidesteps the GIL entirely. All file IO
-    and logging stay in the parent (collected as workers finish). Per-scenario ORDER
-    varies with worker count, and a pooled run additionally pins each worker's BLAS
-    pools to one thread (:func:`limit_solver_threads`) while a serial run does not —
-    a borderline scenario can tip between solving and ``Maximum_Iterations_Exceeded``
-    across that difference (a known open item; do not read bit-identical output into
-    ``--jobs``).
-
-    Infeasible / failed scenarios are **skipped and logged** (a real landings file mixes
-    feasible approaches with too-slow or noisy ones), so one bad scenario never aborts
-    the batch. A summary of failures is printed at the end.
-
-    ``sidecar_suffix``: a worker's solved ``result_dict`` carries a ``"sidecar"`` payload, written
-    beside the record as ``<flight><sidecar_suffix>`` (not into the states file); resume and the
-    stale sweep treat it as part of the record.
-    """
-    out = Path(output_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    # Resume BEFORE the stale sweep: the rows we keep are exactly the files it must spare.
-    records: dict[int, dict[str, Any]] = {}  # index -> summary record (parallel-safe ordering)
-    resumed_files: set[str] = set()
-    pending = list(range(len(scenarios)))
-    if resume:
-        pending = []
-        for index, scenario in enumerate(scenarios):
-            found = _resumable_record(out, scenario, index, optimization_config, sidecar_suffix)
-            if found is None:
-                pending.append(index)
-                continue
-            name, row = found
-            records[index] = row
-            resumed_files.update({name, eval_filename(name)})
-            if sidecar_suffix:
-                resumed_files.add(sidecar_filename(name, sidecar_suffix))
-        if records:
-            print(f"… resuming: {len(records)} record(s) already complete, "
-                  f"{len(pending)} to solve")
-    _clear_stale_records(out, keep=resumed_files, sidecar_suffix=sidecar_suffix)
-    payloads = [(index, scenarios[index], params) for index in pending]
-    workers = resolve_jobs(jobs, len(payloads))
-
-    written: list[Path] = []
-    failures: list[tuple[str, str]] = []
-
-    def _handle(
-        record: tuple[int, str, dict[str, Any] | None, dict[str, Any] | None, str | None],
-    ) -> None:
-        index, flight_id, result_dict, eval_dict, error = record
-        scenario = scenarios[index]
-        if error is not None:
-            failures.append((flight_id, error))
-            records[index] = write_failed_record(out, scenario, index, error, result_dict,
-                                                 optimization_config=optimization_config, sidecar_suffix=sidecar_suffix,
-                                                 references_dir=references_dir)
-            print(f"✗ {flight_id}: skipped ({error.split(':', 1)[0]})")
-            return
-        path, row = write_solved_record(out, scenario, index, result_dict, eval_dict,
-                                        optimization_config=optimization_config, references_dir=references_dir,
-                                        sidecar_suffix=sidecar_suffix)
-        written.append(path)
-        chosen_iaf = row.get("chosenIaf")
-        if chosen_iaf is not None:
-            print(f"✓ {path.name}: IAF {chosen_iaf}, T={result_dict['final_time_s']:.1f}s")
-        else:
-            print(
-                f"✓ {path.name}: optimizer {len(result_dict['optimizer_states'])} states, "
-                f"simulator {len(result_dict['simulator_states'])} states, "
-                f"T={result_dict['final_time_s']:.1f}s"
-            )
-        records[index] = row
-
-    if not payloads:
-        pass
-    elif workers == 1:
-        for payload in payloads:
-            _handle(worker(payload))
-    else:
-        limit_solver_threads()
-        print(f"… solving {len(payloads)} scenario(s){progress} "
-              f"across {workers} worker process(es)")
-        with ProcessPoolExecutor(max_workers=workers) as pool:
-            futures = [pool.submit(worker, payload) for payload in payloads]
-            for future in as_completed(futures):
-                _handle(future.result())
-
-    # One summary per run: the failure rate + which flights solved/failed, with the ids
-    # needed to find each flight's reference (e.g. for the comparison CZML).
-    total = len(scenarios)
-    solved_rows = sum(1 for row in records.values() if row["status"] == "solved")
-    summary: dict[str, Any] = {"scenarios": scenarios_label}
-    if mode is not None:
-        summary["mode"] = mode
-    summary.update({
-        "optimization_config": optimization_config,
-        "total": total,
-        "solved": solved_rows,
-        "failed": total - solved_rows,
-        "failure_rate": ((total - solved_rows) / total) if total else 0.0,
-        "results": [records[i] for i in sorted(records)],
-    })
-    if len(records) != total:
-        raise RuntimeError(
-            f"roster is incomplete: {len(records)} row(s) for {total} scenario(s)"
-        )
-    (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-
-    if failures:
-        print(f"\n⚠ {len(failures)}/{total} scenario(s) skipped:")
-        for flight_id, reason in failures[:15]:
-            print(f"    {flight_id}: {reason}")
-        if len(failures) > 15:
-            print(f"    … and {len(failures) - 15} more")
-    print(f"✓ solved {solved_rows}/{total} scenario(s){progress} "
-          f"(failure rate {summary['failure_rate']:.1%}) -> {out}")
-    print(f"  summary -> {out / 'summary.json'}")
-    return written
-
-
 def _summary_record(
     scenario: FlightScenario,
     *,
@@ -349,7 +143,7 @@ def _summary_record(
 ) -> dict[str, Any]:
     """One summary row: the flight's identity (so its reference can be found by id) + status.
 
-    The row shape is single-sourced in ``evaluation_export.summary_row`` (shared with
+    The row shape is single-sourced in ``record_files.summary_row`` (shared with
     ts_transformer's batch writer).
     """
     return summary_row(
@@ -383,7 +177,7 @@ def scenario_filename(scenario: FlightScenario, index: int) -> str:
     A callsign + runway is NOT unique: the same aircraft can land more than once, and a
     callsign can recur across days — so ``id_runway`` silently overwrote sibling scenarios.
     The identity ``id_runway_icao24_landingTime`` is single-sourced in
-    ``flight_scenarios.identity.flight_key`` — the SAME function keys ts_transformer's
+    ``trajectory_data_process.identity.flight_key`` — the SAME function keys ts_transformer's
     train/val/test split and record stems, so learned and optimized records for one flight
     always share a filename stem.
     """

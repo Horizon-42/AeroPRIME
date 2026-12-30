@@ -9,7 +9,8 @@ windows of recorded traffic that the Training view reads. A window holds:
 
 - the head of the commanded flight (as stage A gives it: its observed track, its open-loop instruction sequence and its
   labelled closed-loop sequence at the campaign's Δ, `training_sets.split_flights`);
-- the surrounding aircraft, replayed from their records over the window;
+- the surrounding aircraft, replayed from their records over the window, each with its kind: a recorded arrival or,
+  in a campaign at the level ``departures``, a recorded departure (`traffic_payload`);
 - for each chosen round of a post-training campaign, the instruction sequence (sentence) that its model drew for the
   commanded aircraft, flown: its instructions and the probability of each in the distribution it was drawn from, its
   flown track and attitude, outcome and crossing, its reward and the rows where the speed mask acted;
@@ -76,17 +77,18 @@ from typing import Any, Callable, Mapping, Sequence
 import numpy as np
 import torch
 
-from labeller.closed_loop import open_closed_loop
-from judge.landing import TIMEOUT
+from ts_transformer.autopilot.closed_loop import open_closed_loop
+from landing_judge import TIMEOUT, FlownWind
 from ts_transformer.campaign.training_procedure import procedure_text, require_procedure, write_procedure
 from ts_transformer.campaign.round_draw import batches
 from traffic_windows.kinds import judged_window, kind_window
-from ts_transformer.campaign.round_loop import round_model, settings_of
+from ts_transformer.campaign.round_loop import inputs_here, round_model, settings_of
 from ts_transformer.campaign.round_readout import readout_numbers, readout_pool
-from ts_transformer.campaign.round_settings import CAMPAIGN_SCHEMA, KINDS, POST_CHECKPOINT_SCHEMA, Context, open_context
+from ts_transformer.campaign.round_settings import (CAMPAIGN_SCHEMA, KINDS, POST_CHECKPOINT_SCHEMA, CampaignPaths, Context,
+                                                   open_context)
 from ts_transformer.campaign.training_flights import crossing_payload, last_state_cycle
 from ts_transformer.campaign.training_sets import (
-    FORMATS, ChangedFlight, airport_head, candidate_hae_minus_msl_m, events, flown_sentence, split_flights,
+    FORMATS, ChangedFlight, airport_head, events, flown_sentence, runway_hae_minus_msl_m, split_flights,
 )
 from ts_transformer.campaign.window_loop import WindowLoop
 from ts_transformer.campaign.window_result import WindowResult
@@ -94,24 +96,32 @@ from labeller import training_files as stage_a_files
 from vocabulary.spec import READING_RULE
 from vocabulary.words import Words
 from io_utils import file_sha256
-from ts_transformer.post.loss import CLIP, KL_WEIGHT
+from ts_transformer.post.loss import CLIP
 from ts_transformer.post import training_files as files
 from traffic_windows.recorded import NO_START_MOVE, StartMove
 from traffic_windows.kind_names import COMPRESSED, INSERTED_SUFFIX, MOVED_START, REAL
 from traffic_windows.scene import Window
 from traffic_windows.judge import opens_inside_loss
+from traffic_windows.traffic_levels import ARRIVALS, DEPARTURES, RecordedTraffic
+from trajectory_data_process.identity import ARRIVAL, DEPARTURE
 from ts_transformer.post.window_lists import ListedWindow, WindowList, read_window_list
 from ts_transformer.prior.checkpoint import CHECKPOINT_SCHEMA, run_config, trained_settings
 from ts_transformer.prior.model import Prior
-from vocabulary.masks.procedure import PROCEDURE_MASKS, PROCEDURE_RULES
+from vocabulary.masks.contracts import add_contract_argument, contract_given
 from ts_transformer.prior.speaker import MOST_GO_AROUNDS
-from data_roots import PUBLISHED_AIRPORTS_ROOT
-from ts_transformer.repo_layout import REPO_ROOT, git_state, repo_relative, this_checkout
+from data_roots import PUBLISHED_AIRPORTS_ROOT, repo_path
+from ts_transformer.repo_layout import git_state, repo_relative, this_checkout
 
 #: The splits a set is exported from (the val days are read only by a planned readout).
 SPLITS = ("train", "select")
 #: The model at the start of a campaign, as ``--rounds`` names it.
 START = "start"
+#: The levels of recorded traffic the Training view draws (the user, 2026-11-22): the arrivals, and the departures in a
+#: grey of their own. The level ``all`` is refused: its ``other`` tracks are not drawn (the user set it aside,
+#: `recorded_traffic_kinds.md` §3 item 1).
+DRAWN_LEVELS = (ARRIVALS, DEPARTURES)
+#: The kinds of recorded aircraft a window's traffic holds (`traffic_payload`), as the set writes them.
+DRAWN_KINDS = (ARRIVAL, DEPARTURE)
 
 
 # ---- the windows
@@ -171,8 +181,10 @@ def sentence_payload(loop: WindowLoop, b: int, result: WindowResult, first_row: 
     # the envelopes read the sentence the executor heard (`Spoken`): from its start, after the given rows (its sentence
     # time 0 there), a taken-over aircraft's first step written over the words in force after them
     heard = closed.spoken.sentences()[b, : len(result.words) - result.given]
-    block = flown_sentence(executed, b, geometry, reference, heard, closed.interval_s, aero[b], words,
-                           outcome=outcome, end_cycle=end_cycle, last_cycle=last, crossing=crossing)
+    heard_at = closed.spoken.positions()[b, : len(result.words) - result.given]
+    block = flown_sentence(executed, b, geometry, reference, heard, heard_at, closed.interval_s, aero[b], words,
+                           outcome=outcome, end_cycle=end_cycle, last_cycle=last, crossing=crossing,
+                           flown_wind=FlownWind.of(closed.winds, b))
     return {
         "rows": len(result.words), "words": result.words.astype(int).tolist(),
         "events": events(result.words, None, geometry, words),
@@ -223,9 +235,8 @@ def round_end_payload(results: Sequence[WindowResult], keys: Sequence[str], wind
 def member_numbers(seed: int, place: int, member: int) -> np.random.Generator:
     """The uniform random numbers of commanded aircraft ``member`` of window ``place``: those of the anchor are the
     selection readout's (`round_readout.readout_numbers`, as for a stage C window of one); those of a later member are
-    the stage D readout's (`multi_readout.readout_numbers`, MIRROR: the import rule of stage C refuses
-    `campaign.multi_*`)."""
-    return readout_numbers(seed, place) if member == 0 else np.random.default_rng([seed, 1 << 30, place, member])
+    the stage D readout's (the same function with ``member``)."""
+    return readout_numbers(seed, place) if member == 0 else readout_numbers(seed, place, member=member)
 
 
 @dataclass(frozen=True)
@@ -285,8 +296,11 @@ def fly_round(model: Prior, context: Context, split: str, windows: Sequence[Wind
 # ---- the window's traffic
 def traffic_payload(window: Window, end_s: float, hae_minus_msl_m: dict[str, float]) -> list[dict[str, Any]]:
     """The other aircraft of ``window`` from its row 0 to ``end_s`` (UTC epoch s), each on its record's 2 s rows in that
-    span: its key, its role (``recorded``; ``inserted``, window A's; ``moved``, window D's, with its shift), its runway
-    and category, and its positions with the times from the window's row 0."""
+    span: its key, its kind (`DRAWN_KINDS`: a recorded arrival or departure; an ``other`` track is refused by name), its
+    role (``recorded``; ``inserted``, window A's; ``moved``, window D's, with its shift), its runway (an arrival's landing
+    runway, a departure's departure runway) and category, its runway's HAE − MSL (``hae_minus_msl_m``: every runway's,
+    `runway_hae_minus_msl_m`), its landing (none for a departure) and its positions with the times from the window's
+    row 0."""
     geometry = window.scene.geometry
     shifts = dict(window.moved)
     out = []
@@ -294,15 +308,19 @@ def traffic_payload(window: Window, end_s: float, hae_minus_msl_m: dict[str, flo
     for flight in window.scene.between(window.step0_s, end_s):
         if flight.key in commanded:
             continue
+        if flight.kind not in DRAWN_KINDS:
+            raise ValueError(f"{flight.key}: the Training view draws the recorded kinds {DRAWN_KINDS} only, not a "
+                             f"{flight.kind} (recorded_traffic_kinds.md S8)")
         times = flight.start_s + flight.step_s * np.arange(len(flight.e_m))
         kept = (times >= window.step0_s) & (times <= end_s)
         lat, lon = geometry.frame.latlon_from_horizontal(flight.e_m[kept], flight.n_m[kept])
-        runway = geometry.candidates[flight.runway_index].ident
+        arrival = flight.kind == ARRIVAL
+        runway = geometry.candidates[flight.runway_index].ident if arrival else flight.departure_runway
         role = ("inserted" if flight.key.endswith(INSERTED_SUFFIX) else "moved" if flight.key in shifts
                 else "recorded")
-        out.append({"key": flight.key, "role": role, "shiftS": shifts.get(flight.key), "runway": runway,
-                    "category": flight.category, "haeMinusMslM": hae_minus_msl_m[runway],
-                    "landingS": round(flight.landing_s - window.step0_s, 3),
+        out.append({"key": flight.key, "kind": flight.kind, "role": role, "shiftS": shifts.get(flight.key),
+                    "runway": runway, "category": flight.category, "haeMinusMslM": hae_minus_msl_m[runway],
+                    "landingS": round(flight.landing_s - window.step0_s, 3) if arrival else None,
                     "tS": stage_a_files.rounded(times[kept] - window.step0_s, 3),
                     "eM": stage_a_files.rounded(flight.e_m[kept], 1), "nM": stage_a_files.rounded(flight.n_m[kept], 1),
                     "latDeg": stage_a_files.rounded(lat, 7), "lonDeg": stage_a_files.rounded(lon, 7),
@@ -402,16 +420,26 @@ def window_set(context: Context, split: str, windows: Sequence[Window], rounds: 
 
 def campaign_training(record: Mapping[str, Any], stages: Mapping[str, "StageExport"]) -> dict[str, Any]:
     """How a campaign (a ``campaign.json`` ``record`` of one of the ``stages``) trained, for the Training view's
-    comparison of the models (frontend AV64): its stage, its settings as its stage reads them (a setting added after
-    the record has its default, `SETTINGS_ADDED`), and the loss's weights that are not all settings: the clip ε of the
+    comparison of the models (frontend AV64): its stage, its settings as its stage reads them (every field from the
+    record, `record_fields`), and the loss's weights that are not all settings: the clip ε of the
     ratio (`post.loss.CLIP`, every campaign's) and the KL term's weight (`StageExport.kl_weight`). A campaign of
-    another format is refused by name."""
+    another format is refused by name. The view draws the levels `DRAWN_LEVELS` of recorded traffic: a campaign of the
+    level ``all`` is refused by name (design `recorded_traffic_kinds.md` S8). The settings hold the level
+    (``recorded_traffic``)."""
     if record["schema"] not in stages:
         raise ValueError(f"a {record['schema']} campaign, not one of {sorted(stages)}")
     stage = stages[record["schema"]]
     settings = stage.settings_of(record)
+    refuse_undrawn(settings.recorded_traffic)
     return {"stage": stage.stage, "settings": asdict(settings),
             "loss": {"clip": CLIP, "kl_weight": stage.kl_weight(settings)}}
+
+
+def refuse_undrawn(traffic: RecordedTraffic) -> None:
+    """Refuse by name a level of recorded traffic the Training view does not draw (`DRAWN_LEVELS`)."""
+    if traffic.level not in DRAWN_LEVELS:
+        raise SystemExit(f"the Training view draws recorded traffic at the levels {DRAWN_LEVELS} only; recorded_traffic "
+                         f"{traffic.level!r} is not built for it (recorded_traffic_kinds.md S8)")
 
 
 def base_block(prior: Path) -> dict[str, Any]:
@@ -491,8 +519,7 @@ class StageExport:
     flying: Callable[[Context, Any, Numbers], Flying]
     drawn_numbers: Callable[[Any, int], Numbers]
     find: Callable[[Context, Any], Callable[[str, Mapping[str, Any]], Window | None]]
-    #: the KL term's weight its rounds trained with, from its settings (stage C's: `post.loss.KL_WEIGHT`, its round
-    #: passes none; stage D's: its setting ``kl_weight``)
+    #: the KL term's weight its rounds trained with, from its settings (stage C's and stage D's setting ``kl_weight``)
     kl_weight: Callable[[Any], float]
     identity: Callable[[Window], dict[str, Any]]
     selection_fields: Callable[[Any], dict[str, Any]]
@@ -527,9 +554,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
                         help=f"a drawn set of stage C: default {REAL}")
     parser.add_argument("--seed", type=int, default=None, help=f"the set's numbers (and a drawn set's draw): default {DRAWN_SEED}")
     parser.add_argument("--device", default="cpu")
-    parser.add_argument("--procedure-rules", choices=PROCEDURE_RULES, default=None,
-                        help="the procedure masks' rules the set's models speak under: default the campaign's own "
-                             "(its setting procedure_rules); another one is recorded as the set's model.procedureRules")
+    add_contract_argument(parser, reader=True)   # the contract the set's models speak under: the campaign's, or one named
     parser.add_argument("--smoke", action="store_true", help="SMOKE: allowed from a tree with changes; recorded")
 
 
@@ -558,7 +583,7 @@ def export_sets(parser: argparse.ArgumentParser, args: argparse.Namespace, stage
     name for another format), every airport built before any is written, into the stage's index: of drawn windows, or
     of a window list's (``--windows``), each flown with the numbers of the set's seed and its place in the set (drawn)
     or in the list (listed)."""
-    campaign = args.campaign if args.campaign.is_absolute() else REPO_ROOT / args.campaign
+    campaign = repo_path(args.campaign)
     record = json.loads((campaign / "campaign.json").read_text(encoding="utf-8"))
     if record["schema"] not in stages:
         parser.error(f"{campaign} is a {record['schema']} campaign, not one of {sorted(stages)}")
@@ -579,23 +604,21 @@ def export_sets(parser: argparse.ArgumentParser, args: argparse.Namespace, stage
         parser.error(f"{campaign} is a smoke campaign: only a --smoke set is made from it")
     rounds = [r if r == START else int(r) for r in args.rounds]
     # the campaign's paths as this checkout reads them (a campaign run in the main checkout, exported from a worktree)
-    inputs = {**record["inputs"], **{key: str(this_checkout(record["inputs"][key]))
-                                     for key in ("instructions", "executor", "prior", "windows", "procedure_root")}}
-    instructions, executor = Path(inputs["instructions"]), Path(inputs["executor"])
-    params, opened, words = open_closed_loop(instructions, executor)
-    edges_reference = Path(inputs["windows"]) / "conformance" / "edges.npz"
+    inputs = inputs_here(record["inputs"])
+    paths = CampaignPaths.of(inputs)
+    params, opened, words = open_closed_loop(paths.instructions, paths.executor)
     settings = stage.settings_of(record)
-    if args.procedure_rules is not None:   # the models speak under other rules than they trained under (the user, 11-14)
-        settings = replace(settings, procedure_rules=args.procedure_rules)
-    context = open_context(Path(inputs["prior"]), instructions, executor, edges_reference, torch.device(args.device),
-                           Path(inputs["procedure_root"]),
-                           procedure_rules=settings.procedure_rules, speed_mask=settings.speed_mask,
+    # the models may speak under another mask contract than they trained under (the user, 2026-11-14): its name recorded
+    # as the set's model.procedureMasks, the campaign's in model.settings
+    settings = replace(settings, mask_contract=contract_given(args, settings.masks).name)
+    context = open_context(paths, torch.device(args.device), masks=settings.masks, variation=settings.executor_variation,
+                           recorded_traffic=settings.recorded_traffic, recorded_losses=settings.recorded_losses,
                            formal=False, data=False)
     seed = DRAWN_SEED if args.seed is None else args.seed
     listed_by_airport: dict[str, list[tuple[int, Window]]] = {}
     missing_by_airport: dict[str, list[dict[str, Any]]] = {}
     if args.windows is not None:
-        list_path = args.windows if args.windows.is_absolute() else REPO_ROOT / args.windows
+        list_path = repo_path(args.windows)
         listed = read_window_list(list_path)
         found, missing = listed_windows(parser, stage, listed, args.split, stage.find(context, settings))
         for place, window in found:
@@ -615,21 +638,20 @@ def export_sets(parser: argparse.ArgumentParser, args: argparse.Namespace, stage
         airports = args.airports or sorted(context.geometries)
         per_airport = DRAWN_PER_AIRPORT if args.per_airport is None else args.per_airport
         kinds = (args.kinds or [REAL]) if stage.stage == "C" else [REAL]
-    signals_record = json.loads((instructions / "signals.json").read_text(encoding="utf-8"))
+    signals_record = json.loads((paths.instructions / "signals.json").read_text(encoding="utf-8"))
     existing = {airport: stage_files.read_index(args.root / airport / "training", airport, args.set_id)
                 for airport in airports}
     model = {"campaign": repo_relative(campaign), "rounds": rounds, "rowIntervalS": context.interval_s,
-             "mostGoArounds": MOST_GO_AROUNDS, "procedureMasks": PROCEDURE_MASKS,
-             "procedureRules": settings.procedure_rules,
-             **model_training(record, Path(inputs["prior"]), stages)}
+             "mostGoArounds": MOST_GO_AROUNDS, "procedureMasks": settings.mask_contract,
+             **model_training(record, paths.prior, stages)}
     source = {"campaign": repo_relative(campaign), "campaignGit": record["git"], "campaignSmoke": inputs["smoke"],
-              "instructions": repo_relative(instructions), "executor": repo_relative(executor),
+              "instructions": repo_relative(paths.instructions), "executor": repo_relative(paths.executor),
               "specSha256": words.spec.sha256, "executorSpecSha256": opened["sha256"],
               "git": git, "smoke": args.smoke, "device": args.device}
     started = time.perf_counter()
     built = {}
     for airport in airports:
-        hae = candidate_hae_minus_msl_m(signals_record["runway_ends_from"], context.geometries[airport])
+        hae = runway_hae_minus_msl_m(signals_record["runway_ends_from"], context.geometries[airport])
         if args.windows is not None:
             places = [place for place, _ in listed_by_airport[airport]]
             chosen = [window for _, window in listed_by_airport[airport]]
@@ -682,7 +704,7 @@ STAGE_C = StageExport(
     flying=lambda context, settings, numbers: stage_c_flying(settings.batch_windows, numbers),
     drawn_numbers=lambda settings, seed: lambda place, member: member_numbers(seed, place, member),
     find=lambda context, settings: stage_c_find(context),
-    kl_weight=lambda settings: KL_WEIGHT,
+    kl_weight=lambda settings: settings.kl_weight,
     identity=lambda window: {"flight": window.commanded.key, "row0_s": window.row0_s, "kind": window.kind},
     selection_fields=lambda settings: {"select_seed": settings.select_seed, "per_airport": settings.select_per_airport},
     drawn_from="a seeded draw of the airport's real windows that do not open inside a loss (D113)")

@@ -76,7 +76,7 @@ export function airportLandingsIndexUrl(airportCode: string): string {
 
 // ── Prediction-comparison trajectories (three-coloured: reference/optimizer/simulator) ───
 //
-// Produced by `apps/frontend/python/build_scenario_comparison_czml.py` into
+// Produced by `apps/publishing/build_scenario_comparison_czml.py` into
 // `<airport>/comparison/`: one result CZML per runway plus a single
 // `comparison_index.json`. References are selected from the canonical observed datasource;
 // the index lets the frontend sample groups without loading every result file.
@@ -110,7 +110,7 @@ export function airportEvaluationReportUrl(
 }
 
 /**
- * The measured ground-truth category (`data_pipe/trajectory_data_process/harvest/publish.py`).
+ * The measured ground-truth category (`data_pipe/observed_evaluation/publish.py`).
  * Report-only — it ships no CZML, because the flown track it describes is already the
  * observed layer on screen. Named here so the frontend's ground-truth report readers and
  * the publisher cannot drift.
@@ -129,7 +129,7 @@ export type ComparisonResultSource = typeof COMPARISON_RESULT_SOURCES[number];
 /**
  * Dataset partition of a learned-prediction category and of its comparison index.
  * "select" is the two-tier day split's select days: the Training sets' flights, in Evaluate since 2026-11-14.
- * MIRRORED by `python/build_scenario_comparison_czml.py` `DATASET_SPLITS`.
+ * MIRRORED by `apps/publishing/build_scenario_comparison_czml.py` `DATASET_SPLITS`.
  */
 export const DATASET_SPLITS = ["train", "val", "test", "select"] as const;
 export type DatasetSplit = typeof DATASET_SPLITS[number];
@@ -359,79 +359,6 @@ export interface ComparisonInitialState {
   m?: number;
 }
 
-/**
- * A traffic window's recorded aircraft (`build_scenario_comparison_czml.py --traffic-sidecars`; absent
- * on every other group): the window's `outcome`, and the aircraft recorded around the commanded one —
- * `recorded[i]` the `ref-<flight_key>` reference id (resolved in the arrival window like the group's own
- * reference), entering `startOffsetsS[i]` seconds after the commanded aircraft (negative: already there).
- */
-export interface ComparisonTraffic {
-  outcome: string;
-  recorded: string[];
-  startOffsetsS: number[];
-}
-
-export function isComparisonTraffic(value: unknown): value is ComparisonTraffic {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.outcome === "string" &&
-    Array.isArray(candidate.recorded) &&
-    candidate.recorded.every((id) => typeof id === "string" && id.startsWith("ref-")) &&
-    Array.isArray(candidate.startOffsetsS) &&
-    candidate.startOffsetsS.length === candidate.recorded.length &&
-    candidate.startOffsetsS.every(isFiniteNumber)
-  );
-}
-
-/**
- * A group of an M2 run shown as ONE scene (`build_scenario_comparison_czml.py` over a `traffic:m2` summary; absent
- * on every other group): `startOffsetS` is the group's entry minus the scene start (its result paths are already
- * written on the scene clock; its reference, served on its own entry clock, is shifted by this), `outcome` its
- * sidecar's outcome (an unsolved group's reason), `delayS` its scheduled delay (null: it has no slot).
- */
-export interface ComparisonGroupScene {
-  startOffsetS: number;
-  outcome: string;
-  delayS: number | null;
-}
-
-/**
- * The scene an index describes (present only on an M2 run): `startUtc` the earliest group entry, `background` the
- * recorded aircraft that are not groups — `recorded[i]` the `ref-<flight_key>` reference id, entering
- * `startOffsetsS[i]` seconds after the scene start (negative: already there).
- */
-export interface ComparisonScene {
-  startUtc: string;
-  background: { recorded: string[]; startOffsetsS: number[] };
-}
-
-export function isComparisonGroupScene(value: unknown): value is ComparisonGroupScene {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    isFiniteNumber(candidate.startOffsetS) &&
-    typeof candidate.outcome === "string" &&
-    (candidate.delayS === null || isFiniteNumber(candidate.delayS))
-  );
-}
-
-export function isComparisonScene(value: unknown): value is ComparisonScene {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Record<string, unknown>;
-  const background = candidate.background as Record<string, unknown> | null | undefined;
-  return (
-    typeof candidate.startUtc === "string" &&
-    !!background &&
-    typeof background === "object" &&
-    Array.isArray(background.recorded) &&
-    background.recorded.every((id) => typeof id === "string" && id.startsWith("ref-")) &&
-    Array.isArray(background.startOffsetsS) &&
-    background.startOffsetsS.length === background.recorded.length &&
-    background.startOffsetsS.every(isFiniteNumber)
-  );
-}
-
 /** One flight's comparison group: the entity ids of its (up to) three coloured paths. */
 export interface ComparisonGroup {
   /** Unique group key, `${flightId}_${runway}`. */
@@ -473,10 +400,6 @@ export interface ComparisonGroup {
   massKg?: number | null;
   /** CZML entity ids belonging to this group (e.g. ref-/opt-/sim-`${group}`). */
   entities: string[];
-  /** The recorded aircraft around this commanded flight; traffic-window (M1) categories only. */
-  traffic?: ComparisonTraffic;
-  /** This group's place in the scene of an M2 run; scene categories only (never with `traffic`). */
-  scene?: ComparisonGroupScene;
   /**
    * A Learning set's flight (`set_records`, 2026-11-15): the first loss of separation its aircraft answered for, in s on
    * the group's clock, or null when it answered for none — present on every group of such a category, which is then a
@@ -585,8 +508,6 @@ export interface ComparisonIndex {
   prediction?: PredictionAccuracyStats;
   /** Immutable report artifact committed by this same index generation. */
   evaluationReport: string;
-  /** An M2 run as one scene: present, and then EVERY group carries its `scene`; absent, and none does. */
-  scene?: ComparisonScene;
 }
 
 export function isComparisonGroup(value: unknown): value is ComparisonGroup {
@@ -611,12 +532,10 @@ export function isComparisonGroup(value: unknown): value is ComparisonGroup {
       candidate.observedRunwayVerdict === "indeterminate") &&
     Array.isArray(candidate.entities) &&
     candidate.entities.every((entity) => typeof entity === "string") &&
-    (candidate.traffic === undefined || isComparisonTraffic(candidate.traffic)) &&
     (candidate.lostSeparationS === undefined || candidate.lostSeparationS === null ||
       isFiniteNumber(candidate.lostSeparationS)) &&
     (candidate.referenceLostSeparationS === undefined || candidate.referenceLostSeparationS === null ||
-      isFiniteNumber(candidate.referenceLostSeparationS)) &&
-    (candidate.scene === undefined || (isComparisonGroupScene(candidate.scene) && candidate.traffic === undefined))
+      isFiniteNumber(candidate.referenceLostSeparationS))
   );
 }
 
@@ -633,11 +552,7 @@ export function isComparisonIndex(value: unknown): value is ComparisonIndex {
       (DATASET_SPLITS as readonly unknown[]).includes(candidate.datasetSplit)) &&
     typeof candidate.evaluationReport === "string" &&
     Array.isArray(candidate.groups) &&
-    candidate.groups.every(isComparisonGroup) &&
-    (candidate.scene === undefined
-      ? candidate.groups.every((group: ComparisonGroup) => group.scene === undefined)
-      : isComparisonScene(candidate.scene) &&
-        candidate.groups.every((group: ComparisonGroup) => group.scene !== undefined))
+    candidate.groups.every(isComparisonGroup)
   );
 }
 

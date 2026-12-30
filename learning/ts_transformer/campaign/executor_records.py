@@ -15,8 +15,8 @@ the one-tier paths that an executor flight never sets are still written: `projec
 in the summary rows the CTA and the duration-interval columns as null, the two flags `cta_from_quantiles` and
 `z_from_posterior` as false.
 
-The record shape comes from ``evaluation.record_writer``; the file suffixes and the roster row come from
-``optimization/evaluation_export.py``, shared with the optimizer's batches.
+The record shape comes from ``judge.record_writer``; the file suffixes and the roster row come from
+``judge.record_files``, shared with the optimizer's batches.
 """
 
 from __future__ import annotations
@@ -36,11 +36,11 @@ from aerodynamic_model.common import GeodeticState, LoadFactorControl
 from aerodynamic_model.rollout import RolloutSample
 
 from executor.executor import Flown
-from judge.landing import CROSSINGS, TIMEOUT, Outcome, Verdict, threshold_target
+from landing_judge import CROSSINGS, TIMEOUT, Outcome, Verdict, threshold_target
 from ts_transformer.published_records import PREDICTION_CONTROL
 from ts_transformer.data.approach_difficulty import ApproachDifficulty, approach_difficulty, difficulty_block
-from ts_transformer.data.channels import channels_from_states, states_from_channels
-from ts_transformer.data.series import FlightSeries
+from flight_series.channels import channels_from_states, states_from_channels
+from flight_series.series import FlightSeries
 from ts_transformer.geometry.metrics import (
     RAW_KINEMATIC_METRIC_KEYS, common_physical_time_flight_metrics, raw_kinematic_metrics,
 )
@@ -49,15 +49,10 @@ from io_utils import write_json_atomic
 from vocabulary.airport import AirportGeometry
 import import_roots
 
-# `evaluation_export` lives beside the optimizer. It has no casadi import, so it loads in the torch environment.
-_OPT_DIR = REPO_ROOT / "optimization"
-if str(_OPT_DIR) not in sys.path:
-    sys.path.insert(0, str(_OPT_DIR))
-
-from evaluation_export import (  # noqa: E402
+from judge.record_files import (  # noqa: E402
     EVAL_SUFFIX, REFERENCE_EVAL_SUFFIX, REFERENCES_DIR, STATES_SUFFIX, summary_row,
 )
-from evaluation.record_writer import (  # noqa: E402
+from judge.record_writer import (  # noqa: E402
     evaluation_record, observed_track_states, reference_evaluation_record,
 )
 from flight_scenarios import flight_key  # noqa: E402
@@ -118,7 +113,7 @@ class ExecutorTrack:
 class FlownTrack(Protocol):
     """What `observed_series_metrics` reads of a flown path: its rows after the series row ``anchor`` in the series'
     chart channels, each row's time after the anchor, and its last row's (`ExecutorTrack`; a rolled baseline's
-    `campaign.baseline_judge.RolledTrack`)."""
+    `campaign.baseline_records.RolledTrack`)."""
 
     anchor: int
     values: np.ndarray
@@ -255,7 +250,7 @@ def grade_on_landed_runway(rows: Sequence[dict[str, Any]], records_dir: Path, di
                            geometry: AirportGeometry, split: str) -> dict[str, str]:
     """The ``rows`` (each with its record's ``stem`` and the runway it crossed, ``crossed_runway``: an approach crossing
     of another runway than the observed flight's) graded again on that runway: their evaluation records in
-    ``records_dir`` copied into ``directory`` with that runway and its threshold target (`judge.landing.threshold_target`,
+    ``records_dir`` copied into ``directory`` with that runway and its threshold target (`landing_judge.threshold_target`,
     the landing judge's own), no reference, their states read where they are; rostered and evaluated there. Each one's
     verdict, by its stem. (Moved from `experiments.generation_records`, unchanged, 2026-11-14: `aeroviz_backend`'s
     `set_records` grades the same way.)"""

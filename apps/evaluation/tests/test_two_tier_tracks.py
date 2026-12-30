@@ -54,8 +54,9 @@ def test_a_taken_over_aircraft_is_written_from_its_first_own_step(monkeypatch):
 
     every, start, given, n_words = 2, int(round(two_tier.OBSERVATION_S / 4.0)), 2, 6
     states = np.arange((start + n_words) * every * 6, dtype=float).reshape(-1, 6)
-    words = np.arange(n_words * 3).reshape(n_words, 3)
-    end = SimpleNamespace(given=given, states=states, words=words, outcome="landed", reward=1.0, go_arounds=0,
+    words = np.arange(n_words * 4).reshape(n_words, 4)
+    end = SimpleNamespace(given=given, states=states, words=words, positions=np.full((n_words, 4), np.nan),
+                          outcome="landed", reward=1.0, go_arounds=0,
                           loss=None, other=None, loss_step=None)
     window = SimpleNamespace(scene=SimpleNamespace(geometry="G"), commanded_all=(SimpleNamespace(key="k"),),
                              signal_indices=(7,))
@@ -69,7 +70,7 @@ def test_a_taken_over_aircraft_is_written_from_its_first_own_step(monkeypatch):
     monkeypatch.setattr(two_tier, "flight_masses", lambda s, indices: {7: 60_000.0})
     monkeypatch.setattr(two_tier, "track_states", lambda before, flown, geometry, mass, step_s: (
         before_seen.append(before), np.zeros((len(flown), 7)), np.ones(len(flown)))[1:])
-    monkeypatch.setattr(two_tier, "words_in_force", lambda s, w, first, voc, geometry, ev: [
+    monkeypatch.setattr(two_tier, "words_in_force", lambda w, p, first, voc, geometry: [
         (q, False) for q in range(first + len(w) + 1)])
     (written,) = two_tier.track_windows(read)
     aircraft, refused = written.aircraft

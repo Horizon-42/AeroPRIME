@@ -17,10 +17,12 @@ again on the states flown, `multi_readout.window_losses_of`), with the commanded
 as traffic). Such an aircraft was never taken over: its outcome is ``not_flown: <reason>``, counted, and left out of the
 shares, which are of the aircraft flown.
 
-THE PROCEDURE RULES are the campaign's own (`MultiSettings.procedure_rules`) unless ``--procedure-rules`` names other
-ones (the user, 2026-11-16: D309 r10 read again under the full procedure mask); THE SPEED MASK is the campaign's own
-(`MultiSettings.speed_mask`) unless ``--speed-mask`` names another (the user, 2026-11-18: D309 r7 read under the
-separation mask), the two refused by name where `vocabulary.masks.speed.require_speed_mask` refuses them.
+THE MASK CONTRACT is the campaign's own (`MultiSettings.masks`), or the one ``--masks`` names in its place
+(`vocabulary.masks.contracts`; the user, 2026-11-16: D309 r10 read again under the full procedure mask; 2026-11-18: D309
+r7 read under the separation mask); the campaign's own named is refused.
+
+THE RECORDED TRAFFIC is the set's (its header's ``recorded_traffic``, `traffic_windows.traffic_levels.set_traffic`;
+a set written before the setting: arrivals only), whatever the campaign trained with; a smoke's is the campaign's.
 
 A MODULE SWITCHED OFF (``--switched-off``, an ablation at reading time): ``traffic``, the output layer of every Traffic
 Attention module set to zero (`post.traffic_attention.traffic_off`): its Traffic Attention reads no other aircraft, its
@@ -61,7 +63,7 @@ import torch
 
 from io_utils import file_sha256
 from labeller.artefact import held_out_airport, opened_from
-from labeller.closed_loop import open_closed_loop
+from ts_transformer.autopilot.closed_loop import open_closed_loop
 from labeller.test_reads import claim_test_read
 from traffic_windows.fixed_sets import SplitWindows, augmented_list, real_list, rebuilt
 from traffic_windows.multi import Anchors
@@ -73,13 +75,14 @@ from ts_transformer.campaign.multi_draw import takeover_rule
 from ts_transformer.campaign.multi_process import add_worker_arguments, profiled_speakers, require_profiles, \
     workers_refused
 from ts_transformer.campaign.multi_settings import MultiSettings, multi_settings_of
-from ts_transformer.campaign.round_settings import Context, open_context, split_data
+from ts_transformer.campaign.round_settings import CampaignPaths, Context, open_context, split_data
 from ts_transformer.multi.joint import joint_off
 from ts_transformer.post.traffic_attention import traffic_off
 from ts_transformer.post.reward import LANDED, LOST_SEPARATION
-from vocabulary.masks.procedure import PROCEDURE_RULES
-from vocabulary.masks.speed import SPEED_MASKS, require_speed_mask
-from ts_transformer.repo_layout import REPO_ROOT, git_state, repo_relative, this_checkout
+from vocabulary.masks.contracts import MaskContract, add_contract_argument, contract_given
+from traffic_windows.traffic_levels import set_traffic
+from ts_transformer.repo_layout import git_state, repo_relative, this_checkout
+from data_roots import repo_path
 
 #: The format of a read's ``config.json`` and ``readout.json`` (`campaign_test`'s; `evaluation.windows.two_tier` writes
 #: them too).
@@ -94,12 +97,10 @@ SMOKE_SPLIT = "select"
 SWITCHES = {"traffic": traffic_off, "joint": joint_off}
 
 
-def reader(prefix: str, list_name: str, rules: str | None, speed_mask: str | None, switched_off: str | None) -> str:
-    """The ledger's reader ``prefix`` of the list ``list_name`` under the campaign's rules (``rules`` None) or under
-    ``rules``, the campaign's speed mask (``speed_mask`` None) or ``speed_mask``, with every module on (``switched_off``
-    None) or ``switched_off`` off (module docstring)."""
-    return (f"{prefix}_{list_name}" + ("" if rules is None else f"_{rules}")
-            + ("" if speed_mask is None else f"_{speed_mask}")
+def reader(prefix: str, list_name: str, masks: MaskContract | None, switched_off: str | None) -> str:
+    """The ledger's reader ``prefix`` of the list ``list_name`` under the campaign's mask contract (``masks`` None) or
+    under ``masks``, with every module on (``switched_off`` None) or ``switched_off`` off (module docstring)."""
+    return (f"{prefix}_{list_name}" + ("" if masks is None else f"_{masks.name}")
             + ("" if switched_off is None else f"_{switched_off}_off"))
 
 
@@ -114,10 +115,7 @@ def add_read_arguments(parser: argparse.ArgumentParser) -> None:
                         help="read a list of the test days (once a model); without it a test list is refused")
     parser.add_argument("--smoke", metavar="AIRPORT",
                         help="SMOKE: a few windows of AIRPORT on the select days drawn as the set draws them; no test day")
-    parser.add_argument("--procedure-rules", choices=PROCEDURE_RULES, default=None,
-                        help="the procedure masks' rules if not the campaign's own (vocabulary.masks.procedure.PROCEDURE_RULES)")
-    parser.add_argument("--speed-mask", choices=SPEED_MASKS, default=None,
-                        help="the speed mask if not the campaign's own (vocabulary.masks.speed.SPEED_MASKS)")
+    add_contract_argument(parser, reader=True)   # a contract in place of the campaign's
     parser.add_argument("--switched-off", choices=tuple(SWITCHES), default=None,
                         help="a module switched off at reading time (module docstring); default: none")
     parser.add_argument("--device", default="cuda")
@@ -159,20 +157,13 @@ class ListRead:
 def read_list(args: argparse.Namespace, reader_prefix: str) -> ListRead:
     """The read of the module docstring with the arguments of `add_read_arguments`; its test claim under the reader
     ``reader_prefix`` (`reader`)."""
-    absolute = lambda p: p if p.is_absolute() else REPO_ROOT / p                      # noqa: E731
-    campaign, out = absolute(args.campaign), absolute(args.out)
+    campaign, out = repo_path(args.campaign), repo_path(args.out)
     record = json.loads((campaign / "campaign.json").read_text(encoding="utf-8"))
     settings = multi_settings_of(record)
-    if args.procedure_rules == settings.procedure_rules:
-        raise SystemExit(f"--procedure-rules {args.procedure_rules} are the campaign's own: leave the option out")
-    rules = args.procedure_rules or settings.procedure_rules
-    if args.speed_mask == settings.speed_mask:
-        raise SystemExit(f"--speed-mask {args.speed_mask} is the campaign's own: leave the option out")
-    speed_mask = args.speed_mask or settings.speed_mask
-    try:
-        require_speed_mask(speed_mask, rules)
-    except ValueError as refused:
-        raise SystemExit(str(refused)) from None
+    masks = contract_given(args, settings.masks)
+    named_masks = args.masks is not None
+    if named_masks and masks == settings.masks:
+        raise SystemExit(f"the mask contract named is the campaign's own ({masks.name}): leave the option out")
     device = torch.device(args.device)
     refused_workers = workers_refused(args.speak_workers, settings.cpu_batches, args.profile, args.cpu_profile, device)
     if refused_workers is not None:
@@ -185,24 +176,28 @@ def read_list(args: argparse.Namespace, reader_prefix: str) -> ListRead:
     if args.smoke is None and (git["dirty"] or record["inputs"]["smoke"]):
         raise SystemExit("a list is read from a clean tree, of a formal campaign")
     inputs = round_loop.inputs_here(record["inputs"])         # the paths as this checkout reads them
-    profiles = [None if p is None else absolute(p) for p in (args.profile, args.cpu_profile)]
+    profiles = [None if p is None else repo_path(p) for p in (args.profile, args.cpu_profile)]
     require_profiles(profiles[0], profiles[1], settings, inputs, device)           # before the claim
-    development, executor = Path(inputs["instructions"]), Path(inputs["executor"])
+    paths = CampaignPaths.of(inputs)
+    development = paths.instructions
     if args.smoke is None:
-        path, header = checked_list(absolute(args.windows), args.list, test=args.test)
+        path, header = checked_list(repo_path(args.windows), args.list, test=args.test)
         instructions, split_name = this_checkout(header["instructions"]), header["split"]
         if (opened_from(instructions) if args.test else instructions) != development:
             raise SystemExit(f"{instructions} is not the campaign's artefact {development}"
                              + (", nor a test artefact of it" if args.test else ""))
         named = {"windows": repo_relative(path), "list": args.list, "set": header}
+        traffic = set_traffic(header)                   # a list is flown with its set's recorded traffic
     else:
         instructions, split_name, named = development, SMOKE_SPLIT, {"smoke_airport": args.smoke}
-    open_closed_loop(instructions, executor)
-    edges_reference = Path(inputs["windows"]) / "conformance" / "edges.npz"
+        traffic = settings.recorded_traffic
+    paths = replace(paths, instructions=instructions)                # the list's artefact (a test one with --test)
+    open_closed_loop(paths.instructions, paths.executor)
     # the context is opened on the CPU: the workers are forked before this process uses the GPU
-    context = open_context(Path(inputs["prior"]), instructions, executor, edges_reference, torch.device("cpu"),
-                           Path(inputs["procedure_root"]), procedure_rules=rules,
-                           speed_mask=speed_mask, formal=args.smoke is None, data=False, splits=())
+    context = open_context(paths, torch.device("cpu"), masks=masks, variation=settings.executor_variation,
+                           recorded_losses=settings.recorded_losses,
+                           formal=args.smoke is None, data=False,
+                           splits=())
     multi_round.round_model(context, settings, campaign, args.round)               # the read's own options, checked
     if args.smoke is None and float(header["row_interval_s"]) != context.interval_s:
         raise SystemExit(f"{path}: windows at Δ {header['row_interval_s']} s, the prior's Δ {context.interval_s} s")
@@ -210,12 +205,13 @@ def read_list(args: argparse.Namespace, reader_prefix: str) -> ListRead:
     claim = None
     if args.test:
         claim = claim_test_read(instructions, checkpoint,
-                                reader(reader_prefix, args.list, args.procedure_rules, args.speed_mask, args.switched_off), out, {
+                                reader(reader_prefix, args.list, masks if named_masks else None, args.switched_off), out, {
                                     "windows": repo_relative(path), "list": args.list,
                                     "campaign": repo_relative(campaign), "round": args.round,
                                     "switched_off": args.switched_off, "device": str(device)})
-    context = replace(context, splits={split_name: split_data(instructions, split_name, context.words,
-                                                              context.interval_s, context.geometries, executor)})
+    context = replace(context, recorded_traffic=traffic,
+                      splits={split_name: split_data(instructions, split_name, context.words, context.interval_s,
+                                                     context.geometries, paths.executor, recorded_traffic=traffic)})
     if args.smoke is None:
         places, records = zip(*read_fixed_windows(path)[1])
         windows = [rebuilt(layer_split(context, split_name), r.to_json()) for r in records]
@@ -240,11 +236,11 @@ def read_list(args: argparse.Namespace, reader_prefix: str) -> ListRead:
     lines = [{**line, "place": places[line["place"]], **not_flown_part(line, why)}
              for line, why in zip(lines, refused, strict=True)]
     config = {"campaign": repo_relative(campaign), "round": args.round, "checkpoint_sha256": file_sha256(checkpoint),
-              "settings": inputs["settings"], "procedure_rules": rules, "speed_mask": speed_mask,
+              "settings": inputs["settings"], "mask_contract": masks.name, "recorded_traffic": traffic.record(),
               "switched_off": args.switched_off,
               "instructions": repo_relative(instructions), "split": split_name,
-              "held_out_airport": held_out_airport(instructions), "executor": repo_relative(executor),
-              "edges_reference": repo_relative(edges_reference), "windows_read": len(windows),
+              "held_out_airport": held_out_airport(instructions), "executor": repo_relative(paths.executor),
+              "edges_reference": repo_relative(paths.edges_reference), "windows_read": len(windows),
               **named, "git": git, "smoke": args.smoke is not None, "device": str(device),
               "workers": {"speak": args.speak_workers, "profile": str(args.profile),
                           "cpu_profile": str(args.cpu_profile), "profiled_fit": fit}}

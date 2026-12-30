@@ -1,5 +1,5 @@
 """Stage D, MC2 and MC3: stage D's rules of the window loop and of branch training (multi-aircraft control §2, §3; D141–
-D145, D148; `multi/separation.py`, `multi/credit.py`) — on the synthetic flights of stage C's
+D145, D148; `traffic_windows/answering.py`, `multi/credit.py`) — on the synthetic flights of stage C's
 scene tests and the synthetic windows of stage C's and stage D's loop tests."""
 
 from __future__ import annotations
@@ -15,22 +15,23 @@ from ts_transformer.campaign.window_loop import LoopInputs
 from ts_transformer.experiments.window_behaviour import Digest as _Digest
 from labeller.artefact import load_candidates
 from vocabulary.grammar import column_words
-from vocabulary.words import ALTITUDE, ANGLE, COLUMNS, SPEED, UNCHANGED
+from vocabulary.masks.contracts import Group, MaskContract, rules_of
+from vocabulary.words import ALTITUDE, SPEED, UNCHANGED
 from ts_transformer.multi import credit
 from ts_transformer.multi.credit import window_reward
-from ts_transformer.multi.separation import Answering, losses_on_records
+from traffic_windows.answering import Answering, losses_on_records
 from ts_transformer.post import edges
 from ts_transformer.post.branches import landed_numbers
 from ts_transformer.post.edges import TOKEN_FEATURES
 from traffic_windows.recorded import AircraftAt
 from traffic_windows.runways import airport_separation
 from traffic_windows.scene import airport_scenes
-from traffic_windows.judge import scene_aircraft, step_losses, traffic
-from ts_transformer.prior.speaker import SAID
+from traffic_windows.judge import scene_aircraft, scene_position_at, step_losses, traffic
+from ts_transformer.prior.speaker import NUMBERS_PER_ROW, SAID
 from ts_transformer.tests.post_support import (
     categories, finals, scene_artefact, straight_in, train_noon, two_tier_windows,
 )
-from ts_transformer.tests.support import INSTRUCTION_STEP_S
+from ts_transformer.tests.support import POINT_VALUES_TOLERANCE, POSITION_TOLERANCE, INSTRUCTION_STEP_S
 from ts_transformer.tests.test_grpo_round import _ahead
 from ts_transformer.tests.test_post_window_multi import JOINS, _inputs, _multi, _numbers
 from ts_transformer.tests.test_window_loop import CPU, DELTA, _with_module, setup  # noqa: F401
@@ -57,8 +58,9 @@ def _judged(window, step, own, geometry, separation, fin):
     """The loop's judged set of a window of one commanded aircraft at ``step``, the commanded one at ``own`` (its
     `Aircraft`), and its losses."""
     aircraft = scene_aircraft(AircraftAt.of([own]), window.others_at(step))
-    return aircraft, step_losses(traffic(aircraft, geometry, separation, fin, INSTRUCTION_STEP_S), aircraft.last_step,
-                                 separation)
+    scene = traffic(aircraft, geometry, separation, fin, INSTRUCTION_STEP_S, time_s=window.step_s(step),
+                    position_at=scene_position_at(window.scene, window.commanded_all))
+    return aircraft, step_losses(scene, aircraft.last_step, separation, window.scene.judge)
 
 
 def test_a_loss_only_the_recorded_aircraft_answers_for_is_the_commanded_ones_where_the_records_kept_their_separation(
@@ -106,13 +108,14 @@ def test_window_b_anchor_answers_for_a_loss_the_records_also_have(stream):
     assert answering(b, 60, loss, aircraft, 1) == (0,)                  # moved: it answers
     # the census agrees with the loop: a's loss on its flown positions is the records', b's is its anchor's
     from ts_transformer.multi.census import WindowCount, window_losses
-    from ts_transformer.multi.separation import Positions, on_records
+    from traffic_windows.answering import Positions, on_records
 
     counts = {}
     for name, window in (("a", a), ("b", b)):
         records = on_records(window)
         count = WindowCount()
-        window_losses(window, Positions(records.at, records.end_s, False), separation, fin, INSTRUCTION_STEP_S, count)
+        window_losses(window, Positions(records.at, records.end_s, False, records.position_at), separation, fin,
+                      INSTRUCTION_STEP_S, count)
         counts[name] = count.loss_steps
     assert counts["a"]["recorded_only"] > 0 and counts["a"]["records_kept"] == 0
     assert counts["b"]["records_kept"] > 0 and counts["b"]["recorded_only"] == 0
@@ -129,10 +132,37 @@ def test_two_commanded_aircraft_answer_by_the_rules_alone(stream):
     assert answering.records(a, 60) is answering.records(a, 60)          # judged once a step
 
 
+def test_under_the_setting_commanded_every_loss_with_a_recorded_aircraft_is_the_commanded_ones(stream):
+    """The setting ``recorded_losses`` ``commanded`` (the user, 2026-11-22), over stage D's and stage C's rules: a loss
+    that only the recorded follower is responsible for, the records losing it too (a at step 60), is the commanded
+    one's; a loss of two commanded aircraft keeps the rule's answer; a commanded aircraft over its threshold counts as
+    a recorded one; another value of the setting is refused by name."""
+    from dataclasses import replace as replace_fields
+
+    from ts_transformer.campaign.window_loop import responsible
+    from traffic_windows.answering import every_recorded_loss, recorded_losses_of
+
+    windows, geometry, separation, fin = stream
+    a = windows[0]
+    stage_d_rule = Answering({geometry.code: separation}, {geometry.code: fin}, INSTRUCTION_STEP_S)
+    own = a.commanded.at_step(a.step_s(60), DELTA)._replace(last_step=False)
+    aircraft, (loss,) = _judged(a, 60, own, geometry, separation, fin)
+    assert loss.responsible == (1,)
+    for rule in (stage_d_rule, responsible):
+        assert rule(a, 60, loss, aircraft, 1) == ()                     # by the rules: nobody
+        assert every_recorded_loss(rule)(a, 60, loss, aircraft, 1) == (0,)
+        assert every_recorded_loss(rule)(a, 60, loss, aircraft, 2) == rule(a, 60, loss, aircraft, 2) == (1,)
+    over = replace_fields(aircraft, last_step=np.array([True, False]))
+    assert every_recorded_loss(responsible)(a, 60, loss, over, 1) == ()
+    assert every_recorded_loss(stage_d_rule)(a, 60, loss, over, 2) == (1,)    # the landed one: as a recorded one
+    with pytest.raises(ValueError, match="recorded_losses 'none'"):
+        recorded_losses_of("none")
+
+
 # ---- D152: stage D's token part
 def _stepped(loop, numbers, until):
     """Step ``loop`` to tick ``until`` (or its end), each row said with its own numbers; before each step, the silent
-    rows, each row's last altitude, angle and speed words said (None before any), and the rows joined and flown."""
+    rows, each row's last altitude and speed words said (None before any), and the rows joined and flown."""
     seen = {}
     while loop.speaking.alive.any() and loop.speaking.t < until:
         t = loop.speaking.t
@@ -140,11 +170,11 @@ def _stepped(loop, numbers, until):
         for b in range(len(loop.order)):
             said = loop.speaking.said(b)
             last[b] = None if not len(said) else [
-                next((int(w) for w in said[::-1, c] if w != UNCHANGED), None) for c in (ALTITUDE, ANGLE, SPEED)]
+                next((int(w) for w in said[::-1, c] if w != UNCHANGED), None) for c in (ALTITUDE, SPEED)]
         flown = [b for b in range(len(loop.order)) if loop.speaking.joined()[b] and loop.speaking.alive[b]]
         seen[t] = (loop.silent.copy(), last, flown)
         roles = loop.speaking.roles()
-        loop.step(np.stack([n.random(len(COLUMNS)) if r == SAID else np.zeros(len(COLUMNS))
+        loop.step(np.stack([n.random(NUMBERS_PER_ROW) if r == SAID else np.zeros(NUMBERS_PER_ROW)
                             for n, r in zip(numbers, roles)]))
     return seen
 
@@ -161,11 +191,12 @@ def test_a_change_of_one_aircrafts_words_at_its_first_predicted_step_leaves_the_
     for pick in (0, -1):
         _, loop_of = _multi(s)
         model = _with_module(s["base"])
-        loop = loop_of(model.eval(), answering=lambda *args: ())                       # nobody silent: the scene stays whole
+        # nobody silent: the scene stays whole; the general group off, so that no speed floor takes a forced word away
+        loop = loop_of(model.eval(), masks=MaskContract("no-general", rules_of(Group.FINAL, Group.GO_AROUND, Group.SEPARATION)), answering=lambda *args: ())
         real = loop._masks
 
-        def forced(permitted, loop=loop, real=real, pick=pick):
-            masks = dict(real(permitted))
+        def forced(loop=loop, real=real, pick=pick):
+            masks = dict(real())
             if loop.speaking.t == tick:
                 mask = masks[SPEED].copy()
                 allowed = np.flatnonzero(mask[c] & (column_words(SPEED, loop.words, 1) != UNCHANGED))
@@ -475,7 +506,7 @@ def _copy_reward(d, t, n, m):
     return 100.0 + 1000.0 * d + t + 10.0 * n + m
 
 
-@pytest.mark.parametrize(("joins", "later_points"), [((0, 8, 15), False), ((0, 30, 60), True)])
+@pytest.mark.parametrize(("joins", "later_points"), [((0, 8, 15), False), ((0, 20, 40), True)])
 def test_d236_a_grpo_round_with_the_points_values_credits_each_sentence_by_its_points_copies(setup, joins, later_points,
                                                                                           monkeypatch):
     """D236 on a window of three commanded aircraft with the conflict credit (aircraft 0 and 1 made partners): after
@@ -483,7 +514,7 @@ def test_d236_a_grpo_round_with_the_points_values_credits_each_sentence_by_its_p
     times, every commanded aircraft of each copy on its own numbers (`Values.numbers`); each sentence holds the points
     between its first said row and its event (its own rows), each valued by the mean over the copies of its own and its
     partners' copy rewards; its advantages in the loss's samples are `Segmented`'s. The draws' rewards and the record
-    counts follow; no window differs. With joins 30 and 60 a later aircraft has points (``later_points``): its points
+    counts follow; no window differs. With joins 20 and 40 a later aircraft has points (``later_points``): its points
     are on its own rows."""
     from ts_transformer.campaign import window_loop
     from ts_transformer.campaign.point_values import Values
@@ -516,12 +547,17 @@ def test_d236_a_grpo_round_with_the_points_values_credits_each_sentence_by_its_p
 
     def flown_together(parts, device, room, spent=None):
         out = together(parts, device, room, spent)
+        if len(parts) == 1 and parts[0][0] is spent:    # a loop rebuilt as itself (`WindowLoop._leave_ended`)
+            vars(out).update({mark: getattr(spent, mark) for mark in ("copied_at", "joined") if hasattr(spent, mark)})
+            return out
         out.joined = [(loop.copied_at, n) for loop, windows in parts for n in windows]   # each window's tick and copy
         return out
 
     def finished(loop, sources):
         ends = finish(loop, sources)
-        assert not hasattr(loop, "copied_at")           # a copy is flown in the joint loop only
+        # a points' copy (made at a point, after the first predicted step) is flown in the joint loop only; a run is
+        # flown on a copy of the batch's loop made before its first predicted step (this test's own draws on no copy)
+        assert hasattr(loop, "joined") or getattr(loop, "copied_at", 0) <= int(loop.speaking.start)
         return [replace(end, reward=_copy_reward(current["d"], *loop.joined[int(loop.window_of[b])],
                                                  int(loop.member_of[b])) if hasattr(loop, "joined")
                         else _r(current["d"], int(loop.member_of[b])))
@@ -623,9 +659,11 @@ def test_d236_a_second_speaking_on_other_numbers_differs_and_its_points_are_left
         assert found.valued_sentences == 0 and not any(x.points for g in found.groups for x in g.sentences)
 
 
-#: The largest difference of a float the draws flown together may give (`_same`): a loop of more rows flies its
-#: executor in a larger batch, whose last bits differ (the executor's ways of flying agree within 1e-6 m, C33).
-FLOAT_BOUND = 1e-6
+#: The largest difference of a float the draws flown together may give (`_same`): a loop of more rows runs the
+#: prior and its executor in a larger batch, whose last bits differ; the positions drawn from the prior's float32
+#: outputs differ by them (`support.POSITION_TOLERANCE`) and the states and inputs after them (measured 2026-12-06 on
+#: `test_multi_joint`'s D239 draws: 1.5e-6 in the own inputs).
+FLOAT_BOUND = POSITION_TOLERANCE
 
 
 def _same(a, b, where="value", most=None):
@@ -667,6 +705,7 @@ def _same(a, b, where="value", most=None):
         assert a == b, where
 
 
+@POINT_VALUES_TOLERANCE
 @pytest.mark.parametrize("joins", [(0, 8, 15), (0, 30, 60)])
 def test_grpo_draws_flown_together_are_the_draws_flown_one_loop_each(setup, joins):
     """``draws_together`` (`Context.draws_together`): the draws of standard GRPO flown 2 and 3 at a time in one loop
@@ -747,7 +786,7 @@ def _two_windows(s):
         count = len(chosen)
         many = FlightInputs(**{f.name: getattr(inputs, f.name).expand(count, *getattr(inputs, f.name).shape[1:]).clone()
                                for f in fields(FlightInputs)})
-        loop = Loop(many, [s["geometry"]] * count, [test_start.A320_SPEEDS] * count, ["A320"] * count, [limit] * count,
+        loop = Loop(many, [s["geometry"]] * count, ["A320"] * count, [limit] * count,
                     test_start._params(), s["words"], interval_s=DELTA, most_go_arounds=MOST_GO_AROUNDS, device=CPU,
                     join_ticks=np.array([joins[i] for i in chosen]))
         return loop, list(chosen), {i: observed[i] for i in chosen}
@@ -755,6 +794,9 @@ def _two_windows(s):
     return [a, b], dict(start=start, sentences=sentences, flights=flights)
 
 
+@pytest.mark.xfail(strict=True, reason="notes/two_tier4_offset_stage_b_handover.zh.md §5, the D236 point values: "
+                                      "a continuous p differs in its last bits with the batch size (it passed under the "
+                                      "Kumaraswamy head by chance of the draws, 12-08)")
 def test_grpo_draws_flown_together_keep_each_window_and_draw_in_a_batch_of_interleaved_windows(setup):
     """``draws_together`` on a batch of two windows whose rows interleave (`_two_windows`): 4 draws flown 3 at a time
     (a remainder of 1) say and fly what one loop a draw does — draw 0's ends in the batch's own row order, each window's

@@ -20,13 +20,14 @@ from pathlib import Path
 
 import numpy as np
 
-from labeller.artefact import load_candidates, load_signals, load_spec
+from labeller.artefact import load_candidates, load_signals, load_spec, load_winds
 from labeller.figures import draw_flight
+from labeller.decoy_roster import load_decoys
 from labeller.read import read_flight
 from vocabulary.records import Refused
 from labeller.readout import STRATA, stratum
 from vocabulary.words import Words
-from ts_transformer.repo_layout import REPO_ROOT
+from data_roots import repo_path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -35,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--count", type=int, default=24, help="pages, half per stratum")
     parser.add_argument("--seed", type=int, default=1337)
     args = parser.parse_args(argv)
-    directory = args.dir if args.dir.is_absolute() else REPO_ROOT / args.dir
+    directory = repo_path(args.dir)
     out = directory / "figures"
     if out.exists():
         parser.error(f"{out} exists; an instruction artefact is never overwritten")
@@ -48,10 +49,12 @@ def main(argv: list[str] | None = None) -> int:
     rng = np.random.default_rng(args.seed)
     wanted = {stratum: args.count // 2 for stratum in STRATA}
     chosen = []
+    winds, decoys = load_winds(directory, spec), load_decoys(directory, spec)
     for index in rng.permutation(len(flights)):
         flight = flights[int(index)]
         try:
-            reading = read_flight(flight, geometries[flight.airport], spec, words)
+            reading = read_flight(flight, geometries[flight.airport], spec, words, wind=winds.of(flight.airport),
+                                  decoys=decoys.of(flight.dataset_id))
         except Refused:
             continue
         kind = stratum(reading)
@@ -66,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         writer.writerow(["file", "dataset_id", "stratum", "verdict (对 / 漏读 / 误读)", "note"])
         for page, (kind, flight, reading) in enumerate(chosen):
             name = f"{page:02d}_{kind}_{flight.dataset_id.replace(':', '_')}.png"
-            draw_flight(flight, reading, geometries[flight.airport], spec, out / name)
+            draw_flight(flight, reading, geometries[flight.airport], spec, out / name, winds.of(flight.airport))
             writer.writerow([name, flight.dataset_id, kind, "", ""])
     print(f"wrote {len(chosen)} pages to {out} (seed {args.seed}; short strata: "
           f"{ {s: n for s, n in wanted.items() if n} or 'none'})")

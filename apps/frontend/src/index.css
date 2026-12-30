@@ -392,6 +392,65 @@ textarea {
 }
 
 /* ── Layers (collapsible sub-control under the Camera panel) ──────────────── */
+/* The wind switch (WindSwitch): a row like the Layers head with a sliding switch at its end. The real checkbox covers
+   the row (keyboard + screen reader); the track and the knob are the look. */
+.hud-wind-switch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid #2a3550;
+  cursor: pointer;
+}
+.hud-wind-switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.hud-wind-switch-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: #7eb8f7;
+}
+.hud-wind-switch-state {
+  flex: 1;
+  font-size: 11px;
+  color: #8898aa;
+}
+.hud-switch-track {
+  position: relative;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 16px;
+  border: 1px solid #3a4a6a;
+  border-radius: 8px;
+  background: #1a2236;
+  box-sizing: border-box;
+  transition: background 0.15s, border-color 0.15s;
+}
+.hud-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #8898aa;
+  transition: transform 0.15s, background 0.15s;
+}
+.hud-wind-switch input:checked ~ .hud-switch-track { background: #1a4a8a; border-color: #5a9be8; }
+.hud-wind-switch input:checked ~ .hud-switch-track .hud-switch-knob { transform: translateX(12px); background: #d8f3ff; }
+.hud-wind-switch:has(input:checked) .hud-wind-switch-state { color: #c8d8ec; }
+.hud-wind-switch:hover .hud-switch-track { border-color: #5a7ab8; }
+.hud-wind-switch input:focus-visible ~ .hud-switch-track { outline: 2px solid #7eb8f7; outline-offset: 1px; }
+
 .hud-layers {
   margin-top: 5px;
   padding-top: 5px;
@@ -554,32 +613,6 @@ textarea {
   font-family: "Inter", "Segoe UI", sans-serif;
   font-size: 12px;
   box-shadow: 0 12px 30px rgba(2, 8, 23, 0.34);
-}
-
-/* "Scene time (UTC)" of a traffic scene, just above the transport bar (docs/apps/frontend/35-viewer-reference.md AV48) */
-.scene-time-readout {
-  position: absolute;
-  bottom: 86px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 110;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 3px 10px;
-  border: 1px solid rgba(103, 232, 249, 0.24);
-  border-radius: 6px;
-  background: rgba(15, 19, 30, 0.92);
-  color: #aebbd0;
-  font-family: "Inter", "Segoe UI", sans-serif;
-  font-size: 11px;
-  pointer-events: none;
-}
-
-.scene-time-readout time {
-  color: #e0f2fe;
-  font-family: "Courier New", monospace;
-  font-size: 12px;
 }
 
 .workbench-bottom-bar button {
@@ -2254,12 +2287,6 @@ body.workbench-training-active:not(.workbench-presentation-active) .cesium-viewe
   gap: 2px;
 }
 
-/* the explanation of a colour, under the entry it explains */
-.comparison-legend-explains {
-  margin-left: 20px;
-  color: #8a97ab;
-}
-
 .control-panel-comparison-kinds i {
   width: 14px;
   height: 3px;
@@ -3521,6 +3548,17 @@ label.control-panel-airport-selector {
   stroke-width: 3px;
 }
 
+/* the masks' W OCS, named beside its line */
+.approach-view-precision-surface-label {
+  fill: #f87171;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.92);
+  stroke-width: 3px;
+}
+
 .approach-view-segment-debug-label {
   fill: #fca5a5;
   font-family: "Inter", "Segoe UI", sans-serif;
@@ -4762,11 +4800,6 @@ label.control-panel-airport-selector {
 /* the title on the left; Details and the ⓘ at the right end, as the Learning panel's header */
 .evaluation-summary-head h4 { margin: 0 auto 0 0; }
 
-/* The notes the ⓘ opens take the head's full width below it; in the narrow card each term stands above its text. */
-.evaluation-summary-head .training-notes-list { grid-template-columns: minmax(0, 1fr); gap: 0; }
-
-.evaluation-summary-head .training-notes-list > div + div dt { margin-top: 5px; }
-
 .evaluation-summary-details {
   background: #1d2a44;
   color: #9fc3ff;
@@ -4806,13 +4839,30 @@ label.control-panel-airport-selector {
 
 .eval-report-gate-toggle {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: 4px;
   margin: 0 0 10px;
   font-size: 12px;
   color: #b7c1d4;
+}
+
+.eval-report-gate-toggle label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   cursor: pointer;
   user-select: none;
+}
+
+.eval-report-gate-toggle .training-notes { max-width: 640px; }
+
+/* a row's ⓘ opens its note under the metric's name, in the row header's width */
+.eval-report-aggregates th .training-notes {
+  max-width: 320px;
+  font-weight: normal;
+  text-align: left;
+  white-space: normal;
 }
 
 .eval-report-card {
@@ -4930,13 +4980,6 @@ label.control-panel-airport-selector {
   color: #ffb3a1;
   font-size: 10px;
   background: #09101c;
-}
-
-.eval-report-gates {
-  font-size: 10.5px;
-  color: #8ea4c4;
-  line-height: 1.45;
-  margin: 0 0 10px;
 }
 
 .eval-report-deviation-warning {
@@ -7171,4 +7214,125 @@ label.control-panel-airport-selector {
 .training-models-line {
   margin: 0;
   white-space: normal;
+}
+
+/* ── Wind panel (WindPanel → WindLegend): the right column, under the Camera panel ── */
+.wind-legend {
+  box-sizing: border-box;
+  width: var(--overlay-left-width);
+  margin-top: 8px;
+  pointer-events: auto;
+  padding: 8px 10px 7px;
+  border: 1px solid rgba(103, 232, 249, 0.24);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.82);
+  backdrop-filter: blur(7px);
+  box-shadow: 0 12px 30px rgba(2, 8, 23, 0.32);
+  color: #dbeafe;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.wind-legend-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.wind-legend-title {
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 11px;
+  color: #a5f3fc;
+}
+.wind-legend-caption {
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wind-legend-note {
+  margin: 2px 0;
+  color: #cbd5e1;
+}
+.wind-legend-rows {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.wind-legend-rows th {
+  text-align: right;
+  font-weight: 500;
+  color: #94a3b8;
+  padding: 1px 6px 1px 0;
+  white-space: nowrap;
+}
+.wind-legend-rows td {
+  padding: 1px 4px;
+  white-space: nowrap;
+}
+.wind-legend-arrow svg {
+  display: block;
+}
+.wind-legend-speed {
+  text-align: right;
+  font-weight: 600;
+}
+.wind-legend-unknown {
+  color: #64748b;
+  font-style: italic;
+}
+.wind-legend-scale {
+  margin-top: 6px;
+}
+.wind-legend-bar {
+  height: 6px;
+  border-radius: 3px;
+}
+.wind-legend-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  color: #94a3b8;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.wind-legend-unit {
+  margin-left: 4px;
+}
+/* at most two lines (the user, 2026-11-22); the whole text is the title */
+.wind-legend-foot {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+/* ── Fly: the wind card ─────────────────────────────────────────────────────── */
+.pilot-wind-kinds {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin: 4px 0 6px;
+}
+.pilot-wind-kinds button[aria-pressed="true"] {
+  border-color: rgba(103, 232, 249, 0.75);
+  background: rgba(8, 145, 178, 0.28);
+  color: #ecfeff;
+}
+.pilot-wind-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.pilot-wind-fields label {
+  display: grid;
+  gap: 2px;
+  font-size: 11px;
+  color: #94a3b8;
 }

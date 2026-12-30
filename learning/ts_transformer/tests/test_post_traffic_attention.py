@@ -17,9 +17,9 @@ from ts_transformer.post.traffic_attention import (
 )
 from ts_transformer.prior.batch import collate
 from ts_transformer.prior.model import Prior, PriorConfig
-from ts_transformer.prior.speaker import Position, Speaker
+from ts_transformer.prior.speaker import NUMBERS_PER_ROW, Position
 from ts_transformer.tests.post_support import airport, finals
-from ts_transformer.tests.support import instruction_spec, prior_sentence
+from ts_transformer.tests.support import PATH_DEG, instruction_spec, prior_sentence, speaker_for
 
 CPU = torch.device("cpu")
 SMALL = {"d_model": 32, "layers": 2, "heads": 4, "feedforward": 64}
@@ -66,7 +66,7 @@ def test_the_module_added_at_its_start_leaves_every_output_of_the_base():
     model = _with_module(base)
     extra = _traffic(rng, 3, rows.present.shape[1])
     with torch.no_grad():
-        for got, expected in zip(model(rows, extra), base(rows)):
+        for got, expected in zip(model(rows, extra).flat(), base(rows).flat()):
             assert torch.equal(got, expected)
         past_a, past_b = base.no_past(3, 4), model.no_past(3, 4)
         for r in range(rows.present.shape[1]):                     # row by row, as a speaker extends the cache
@@ -87,7 +87,7 @@ def test_without_other_aircraft_the_module_gives_zero_at_any_weights():
     x = torch.randn(3, length, SMALL["d_model"])
     assert torch.equal(module(x, empty), torch.zeros_like(x))
     with torch.no_grad():
-        for got, expected in zip(model(rows, empty), base(rows)):
+        for got, expected in zip(model(rows, empty).flat(), base(rows).flat()):
             assert torch.equal(got, expected)
     # rows without traffic are untouched when other rows have some: the module adds nothing there
     some = _traffic(rng, 3, length, empty_rows=range(0, length, 2))
@@ -103,8 +103,8 @@ def test_a_permutation_of_the_other_aircraft_changes_nothing():
     order = torch.as_tensor(rng.permutation(extra.tokens.shape[2]))
     permuted = Traffic(extra.tokens[:, :, order], extra.present[:, :, order])
     with torch.no_grad():
-        a, b = model(rows, extra), model(rows, permuted)
-        changed = model(rows, Traffic(extra.tokens * 2.0, extra.present))
+        a, b = model(rows, extra).flat(), model(rows, permuted).flat()
+        changed = model(rows, Traffic(extra.tokens * 2.0, extra.present)).flat()
     for x, y in zip(a, b):
         finite = torch.isfinite(x)
         assert torch.equal(finite, torch.isfinite(y))
@@ -117,18 +117,20 @@ def test_the_speaker_passes_the_traffic_and_says_the_bases_words_at_the_start():
     model = _with_module(base)
     first, length = 8, rows.present.shape[1]
     extra = _traffic(rng, 2, length)
-    numbers = np.random.default_rng(4).random((length - first, 2, 5))
+    numbers = np.random.default_rng(4).random((length - first, 2, NUMBERS_PER_ROW))
     fin = [finals(airport())] * 2
     said = {}
     for name, m, x in (("base", base, None), ("module", model, extra)):
-        speaker = Speaker(m, WORDS, fin, capacity=length)
+        speaker = speaker_for(m, WORDS, fin, capacity=length)
         speaker.observe(rows.between(0, first), [Position(np.full(2, -15_000.0 + 140.0 * r), np.zeros(2),
-                                                          np.full(2, 700.0 - 4.0 * r), np.full(2, 70.0))
+                                                          np.full(2, 700.0 - 4.0 * r), np.full(2, 70.0),
+                                                          np.full(2, PATH_DEG))
                                                  for r in range(first)],
                         None if x is None else Traffic(x.tokens[:, :first], x.present[:, :first]))
         out = []
         for r in range(first, length):
-            at = Position(np.full(2, -15_000.0 + 140.0 * r), np.zeros(2), np.full(2, 700.0 - 4.0 * r), np.full(2, 70.0))
+            at = Position(np.full(2, -15_000.0 + 140.0 * r), np.zeros(2), np.full(2, 700.0 - 4.0 * r), np.full(2, 70.0),
+                          np.full(2, PATH_DEG))
             part = None if x is None else Traffic(x.tokens[:, r:r + 1], x.present[:, r:r + 1])
             out.append(speaker.speak(rows.between(r, r + 1), at, numbers[r - first], None, part))
         said[name] = (np.stack(out), np.stack(speaker.drawn_probability))
@@ -180,9 +182,9 @@ def test_one_token_network_shared_by_the_layers_embeds_a_step_once():
     modules[0].tokens.register_forward_hook(lambda module, inputs, output: calls.append(output.shape))
     extra = _traffic(rng, 3, rows.present.shape[1])
     with torch.no_grad():
-        first = model(rows, extra)
+        first = model(rows, extra).flat()
         assert len(calls) == 1 and extra.embedded is None               # once for the two layers, dropped after
-        again = model(rows, extra)                                       # the same input again: embedded again, alike
+        again = model(rows, extra).flat()                                # the same input again: embedded again, alike
     assert len(calls) == 2 and all(torch.equal(a, b) for a, b in zip(first, again))
     shared = {id(p) for p in modules[0].tokens.parameters()}
     counted = [id(p) for g in parameter_groups(model, 1e-4, 1e-3) for p in g["params"]]

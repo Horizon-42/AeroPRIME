@@ -24,8 +24,6 @@ const { appState, canonicalEntities } = vi.hoisted(() => {
       activeAirportCode: "KRDU",
       selectedRunway: null,
       trajectorySampleCount: 200,
-      selectedFlightId: null,
-      setSceneTime: () => undefined,
       setSelectedFlightId: () => undefined,
       setTrajectoryDataSource: () => undefined,
       trajectoryDataSource: {

@@ -14,34 +14,27 @@ namespace autopilot {
 
 namespace {  // an unnamed namespace: these names are private to this file
 
-// The words a flight refuses (a runway outside its table, `Flight::cycle`) and a law refuses (`Vertical::rate`,
-// `Speed::rate`), checked without running the flight.
-void check_flight_words(const Flight& flight, const FlightSetup& setup, const WordsNow& w, const Config& config) {
-    (void)flight;  // `(void)x` marks a parameter as deliberately unused (no compiler warning)
-    require_runway(w, setup);
-    if (w.no_level_off && !(ANGLE_LEVEL + 1 <= w.angle_class && w.angle_class <= config.n_descent))
-        throw std::invalid_argument("\"no level-off\" in force without a descent class (vocabulary §3.7, rule 4)");
-    if (w.no_level_off && w.go_around)
-        throw std::invalid_argument("\"no level-off\" in force while a go-around is (vocabulary §3.7, rules 5 and 6)");
-    const auto& a = setup.approach_speeds;
-    if (w.unspecified && !w.go_around && (std::isnan(a[0]) || std::isnan(a[1]) || std::isnan(a[2])))
-        throw std::invalid_argument("\"unspecified\" in force for a flight whose type publishes no approach speed");
-}
+// The words a flight refuses (a runway outside its table, `Flight::cycle`), checked without running the flight.
+void check_flight_words(const FlightSetup& setup, const WordsNow& w) { require_runway(w, setup); }
 
 }  // namespace
 
-Batch::Batch(const Config& config, std::vector<FlightSetup> setups, double reserve_s, int threads)
-    : config_(config), threads_(threads) {
+Batch::Batch(const std::vector<Config>& configs, std::vector<FlightSetup> setups, double reserve_s, int threads)
+    : cycle_s_(configs.empty() ? 0.0 : configs.front().cycle_s), threads_(threads) {
+    if (configs.size() != setups.size())
+        throw std::invalid_argument("one config per flight: " + std::to_string(configs.size()) + " configs for " +
+                                    std::to_string(setups.size()) + " flights");
     flights_.reserve(setups.size());  // one allocation for all flights instead of several as the vector grows
-    for (FlightSetup& setup : setups) {
-        if (setup.start_cycle < 0) throw std::invalid_argument("a flight's start cycle is negative");
-        flights_.emplace_back(config, std::move(setup), reserve_s);  // build the Flight in place, no temporary
+    for (std::size_t i = 0; i < setups.size(); ++i) {
+        if (setups[i].start_cycle < 0) throw std::invalid_argument("a flight's start cycle is negative");
+        if (configs[i].cycle_s != cycle_s_) throw std::invalid_argument("the flights' cycle periods differ");
+        flights_.emplace_back(configs[i], std::move(setups[i]), reserve_s);  // build the Flight in place
     }
     cycles_ = lay_out();
 }
 
-Batch::Batch(const Config& config, std::vector<Flight> flights, std::int64_t count, std::int64_t cycles, int threads)
-    : config_(config), flights_(std::move(flights)), count_(count), cycles_(cycles), threads_(threads) {}
+Batch::Batch(double cycle_s, std::vector<Flight> flights, std::int64_t count, std::int64_t cycles, int threads)
+    : cycle_s_(cycle_s), flights_(std::move(flights)), count_(count), cycles_(cycles), threads_(threads) {}
 
 std::int64_t Batch::lay_out() const {
     std::int64_t most = 0;
@@ -98,22 +91,11 @@ std::vector<double> Batch::time_limit_s() const {
     return out;
 }
 
-std::vector<std::uint8_t> Batch::level_captured() const {
-    std::vector<std::uint8_t> out;
-    out.reserve(flights_.size());
-    for (const Flight& f : flights_) out.push_back(f.level_captured());
-    return out;
-}
-
 void Batch::check_words(const std::vector<WordsNow>& words, std::int64_t cycles) const {
     for (std::size_t i = 0; i < flights_.size(); ++i) {
         const Flight& f = flights_[i];
         if (count_ + cycles <= f.start_cycle()) continue;  // waiting through every cycle: its words are not read
-        check_flight_words(f, f.setup(), words[i], config_);
-        // The go-around a flying flight would hear now (`Flight::cycle`): within its reserve.
-        if (!f.halted() && words[i].go_around && words[i].issued_step[COLUMN_RUNWAY] != f.runway_issued() &&
-            !f.done())
-            f.check_extension(GO_AROUND_EXTRA_S);
+        check_flight_words(f.setup(), words[i]);
     }
 }
 
@@ -173,7 +155,7 @@ std::vector<State> Batch::fly_cycles(const std::vector<WordsNow>& words, std::in
             for (std::int64_t k = 0; k < count; ++k) {
                 const std::int64_t own = start + k - f.start_cycle();
                 if (own >= 0) {
-                    const double sentence = static_cast<double>(own) * config_.cycle_s;
+                    const double sentence = static_cast<double>(own) * cycle_s_;
                     if (f.halted())
                         f.hold(words[i], sentence);
                     else
@@ -201,7 +183,7 @@ Batch Batch::take(const std::vector<std::int64_t>& flights) const {
     std::vector<Flight> copies;
     copies.reserve(flights.size());
     for (std::int64_t f : flights) copies.push_back(flights_[static_cast<std::size_t>(f)]);  // a copy of the Flight
-    return Batch(config_, std::move(copies), count_, cycles_, threads_);
+    return Batch(cycle_s_, std::move(copies), count_, cycles_, threads_);
 }
 
 Batch Batch::together(const std::vector<Part>& parts, int threads) {
@@ -217,13 +199,16 @@ Batch Batch::together(const std::vector<Part>& parts, int threads) {
             if (copy.start_cycle() < 0) throw std::invalid_argument("a part's cycles left out are a flight's own");
             flights.push_back(std::move(copy));
         }
-    Batch out(parts.front().batch->config_, std::move(flights), count, 0, threads);
+    for (const Part& part : parts)
+        if (part.batch->cycle_s_ != parts.front().batch->cycle_s_)
+            throw std::invalid_argument("the parts' cycle periods differ");
+    Batch out(parts.front().batch->cycle_s_, std::move(flights), count, 0, threads);
     out.cycles_ = out.lay_out();
     return out;
 }
 
 Flown Batch::flown() const {
-    Flown out = empty_flown(size(), count_, config_.cycle_s);
+    Flown out = empty_flown(size(), count_, cycle_s_);
     const std::vector<std::int64_t> ends = done_cycle();
     for (std::size_t i = 0; i < flights_.size(); ++i) {
         const Flight& f = flights_[i];

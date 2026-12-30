@@ -15,7 +15,7 @@ the test days because the read's artefact is a test artefact).
   window.
 * A FLOWN AIRCRAFT (the read's ``status`` solved: a states file) must start at its flyer's start. Its track is its
   open-loop replay (``simulator_states``) with its actuator's load factors (the eval file's ``controls``) on the 2 s rows
-  from its start (`campaign.optimizer_tracks.track_rows`), cut at its time limit; its positions are its states' (east, north
+  from its start (`track_judge.track_rows`), cut at its time limit; its positions are its states' (east, north
   from latitude and longitude, height). The optimizer flies its plant in still air: its speed is an airspeed
   (``crossing_wind`` `NO_WIND`).
 * AN AIRCRAFT NOT FLOWN (``status`` failed: no ETA or no slot solve) is written as not flown.
@@ -40,16 +40,18 @@ import numpy as np
 from evaluation.cli import DEFAULT_METAR_ROOT
 from evaluation.windows.flights import WindowFlight, prepared
 from evaluation.windows.selection import list_selection
+from judge.records import STATE_KEYS
 from evaluation.windows.tracks import NO_WIND, AircraftTrack, TrackWindow, write_tracks
 from executor.frame import ALT, LAT, LON
-from flight_scenarios.identity import key_fields
+from trajectory_data_process.identity import key_fields
 from flight_scenarios.procedure_final import DEFAULT_PROCEDURE_ROOT
 from labeller.artefact import opened_from
 from traffic_windows.record import checked_list, read_fixed_windows, window_record
 from trajectory_data_process.harvest.utc import parse_iso_utc_s
-from ts_transformer.campaign.optimizer_tracks import track_rows
-from ts_transformer.repo_layout import REPO_ROOT, git_state, repo_relative, this_checkout
+from track_judge import track_rows
+from ts_transformer.repo_layout import git_state, repo_relative, this_checkout
 from vocabulary.spec import VocabularySpec
+from data_roots import repo_path
 
 #: The method's label in its tracks.
 METHOD = "optimizer"
@@ -72,8 +74,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    absolute = lambda p: p if p.is_absolute() else REPO_ROOT / p                      # noqa: E731
-    read, out, executor = absolute(args.read), absolute(args.out), absolute(args.executor)
+    read, out, executor = repo_path(args.read), repo_path(args.out), repo_path(args.executor)
     if out.exists():
         raise SystemExit(f"{out} exists; tracks are written once, into a new directory")
     git = git_state()
@@ -89,8 +90,8 @@ def main(argv: list[str] | None = None) -> int:
     if selection_rule["list"] != config["list"] or selection_rule["sha256"] != digest:
         raise SystemExit(f"{read}: read on list {selection_rule['list']} of SHA-256 {selection_rule['sha256']}, not "
                          f"{path} ({digest})")
-    metar_root = absolute(args.metar_root)
-    selection = list_selection(listed_path.parent, config["list"], absolute(args.procedure_root), test=test)
+    metar_root = repo_path(args.metar_root)
+    selection = list_selection(listed_path.parent, config["list"], repo_path(args.procedure_root), test=test)
     listed = read_fixed_windows(path)[1]
     by_place = {w["place"]: w for w in run["windows"]}
     if sorted(by_place) != sorted(selection.places) or any("error" in w for w in run["windows"]):
@@ -141,7 +142,7 @@ def read_names(names: Sequence[str], results: Sequence[dict[str, Any]], place: i
 def replay_of(states: dict[str, Any], evaluation: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
     """A flown aircraft's replay ``[T, 8]`` (t from 0, latitude, longitude, height, V, ψ math-ENU, γ, mass: the states
     file's ``simulator_states``) and its load factors ``[T]`` (the eval file's ``controls``), refused unless one a sample."""
-    samples = np.array([[s[k] for k in ("t", "lat", "lon", "alt", "V", "psi", "gamma", "m")]
+    samples = np.array([[s[k] for k in ("t", *STATE_KEYS)]
                         for s in states["simulator_states"]], dtype=float)
     load = np.array([c["load_factor"] for c in evaluation["controls"]], dtype=float)
     if len(load) != len(samples):

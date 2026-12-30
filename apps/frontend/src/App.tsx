@@ -17,16 +17,14 @@ import TrainingSentenceBar from "./components/TrainingSentenceBar";
 import TrainingScene from "./components/TrainingScene";
 import TrainingPriorScene from "./components/TrainingPriorScene";
 import TrainingWindowScene from "./components/TrainingWindowScene";
+import WindScene from "./components/WindScene";
 import WorkbenchLeftDock from "./components/WorkbenchLeftDock";
 import AirportLocalTerrainDemoPage from "./components/AirportLocalTerrainDemoPage";
 import ChartAnnotatedPage from "./components/ChartAnnotatedPage";
 import AirportLocalTerrainAlert from "./components/AirportLocalTerrainAlert";
-import HUD from "./components/HUD";
-import HudLayers from "./components/HudLayers";
+import InspectorColumn from "./components/InspectorColumn";
 import WorkbenchRightInspector from "./components/WorkbenchRightInspector";
 import WorkbenchBottomBar from "./components/WorkbenchBottomBar";
-import SceneClockLabels from "./components/SceneClockLabels";
-import SceneTimeReadout from "./components/SceneTimeReadout";
 import ProcedureDetailsPage from "./components/ProcedureDetailsPage";
 import ProcedureAnnotationPopup from "./components/ProcedureAnnotationPopup";
 import ProcedurePanel from "./components/ProcedurePanel";
@@ -92,6 +90,7 @@ function FlightApp() {
       <TrainingScene />
       <TrainingPriorScene />
       <TrainingWindowScene />
+      <WindScene flights={activeTrajectoryLayer.flightSummaries} />
 
       {/* Layer 1: the workbench shell — top context bar + a per-task left dock over the
           overlay host (clicks fall through to the globe; each dock re-enables them). */}
@@ -106,9 +105,7 @@ function FlightApp() {
         }
         right={
           <WorkbenchRightInspector>
-            <HUD>
-              <HudLayers />
-            </HUD>
+            <InspectorColumn />
           </WorkbenchRightInspector>
         }
         bottom={
@@ -121,8 +118,6 @@ function FlightApp() {
         }
       >
         <AirportLocalTerrainAlert />
-        <SceneTimeReadout />
-        <SceneClockLabels />
         <ProcedureAnnotationPopup />
         <ApproachViewPanel />
         {/* Procedures is an independent panel docked bottom-right (grid-area ops); it

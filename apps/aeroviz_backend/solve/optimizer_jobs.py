@@ -27,12 +27,10 @@ from aeroviz_backend.parent_watch import BACKEND_PID_ENV
 from aeroviz_backend.paths import REPO_ROOT
 import import_roots  # noqa: E402  (`aeroviz_backend.paths` put the repository's root on the path)
 from aeroviz_backend.http_errors import Conflict, NotFound
+from optimization.scenario_batch import SOLVER_THREAD_ENV
 
 RUNNING, DONE, FAILED, CANCELLED = "running", "done", "failed", "cancelled"
 KEPT_JOBS = 5
-#: The thread pools a job pins to one thread (a MIRROR of `scenario_batch.SOLVER_THREAD_ENV`: no optimizer import here).
-SOLVER_THREAD_ENV = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS",
-                     "VECLIB_MAXIMUM_THREADS")
 #: How long a cancelled job has to stop before it is killed.
 STOP_GRACE_S = 5.0
 

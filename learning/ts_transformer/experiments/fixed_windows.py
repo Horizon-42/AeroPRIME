@@ -17,7 +17,8 @@ kept only when both methods can fly every commanded aircraft of it; the set coun
 THE OUTPUT, a new directory: ``real.json`` (the real list) and ``augmented.json`` (the augmented list, each window with
 the place of the real window it was built from; none with ``--augmented-per-airport 0``, the user's choice for KAUS on
 2026-11-15: its real windows alone), each in the format `record.FIXED_WINDOWS_SCHEMA` with what built it
-(the artefact, its source, Δ, the spans, the seed, the counts per airport, the commit), the flights each method cannot
+(the artefact, its source, Δ, the spans, the seed, the recorded traffic (``recorded_traffic``: the level and its
+artefact, `traffic_windows.traffic_levels`), the counts per airport, the commit), the flights each method cannot
 fly by reason and what the draw counted; then every window read back from the files and rebuilt (`fixed_sets.rebuilt`),
 and ``SHA256SUMS``; the files read-only. Written under `outputs/` only from a clean tree.
 
@@ -37,7 +38,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Sequence
 
-from data_roots import OUTPUTS
+from data_roots import OUTPUTS, repo_path
 from flight_scenarios.procedure_final import DEFAULT_PROCEDURE_ROOT
 from io_utils import file_sha256, utc_now, write_json_atomic
 from labeller.artefact import TEST_SPLIT, artefact_splits, closed_loop_indices, opened_from
@@ -46,8 +47,11 @@ from traffic_windows.fixed_sets import (
 )
 from traffic_windows.record import FIXED_WINDOWS_SCHEMA, window_record
 from traffic_windows.scene import Window
+from traffic_windows.traffic_levels import (ARRIVALS, ARRIVALS_ONLY, FIELD, JUDGE_HELP, JUDGES_ABOVE_ARRIVALS, LEVELS,
+                                            RecordedTraffic)
+from ts_transformer.campaign.arguments import recorded_traffic_of
 from ts_transformer.campaign.test_window_set import SEED, SPANS_MIN, unflyable
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from ts_transformer.repo_layout import git_state
 
 #: The real windows of each airport and span: as many as stage D's selection and validation readouts read.
 PER_AIRPORT = 100
@@ -76,12 +80,13 @@ def read_set(directory: Path, split: SplitWindows, names: Sequence[str]) -> dict
     return out
 
 
-def drawn_split(instructions: Path, split_name: str, interval_s: float, procedure_root: Path
+def drawn_split(instructions: Path, split_name: str, interval_s: float, procedure_root: Path,
+                traffic: RecordedTraffic = ARRIVALS_ONLY
                 ) -> tuple[SplitWindows, list[Window], dict[str, dict[str, str]], str]:
     """The split ``split_name`` of ``instructions`` as the set draws it (`fixed_sets.split_windows` with the methods'
-    refusals), its anchors (every flight that may be commanded), by method the flights it cannot fly, and the sha256 of
-    the artefact's spec."""
-    split, windows, spec, _geometries = split_windows(instructions, split_name, interval_s, procedure_root)
+    refusals; the recorded traffic of ``traffic``), its anchors (every flight that may be commanded), by method the
+    flights it cannot fly, and the sha256 of the artefact's spec."""
+    split, windows, spec, _geometries = split_windows(instructions, split_name, interval_s, procedure_root, traffic)
     methods = unflyable(windows, closed_loop_indices(instructions, split_name, interval_s, spec))
     return replace(split, unflyable=methods), windows, methods, spec.sha256
 
@@ -102,8 +107,15 @@ def main(argv: list[str] | None = None) -> int:
                         help="augmented windows of each airport, span and kind (0: no augmented list)")
     parser.add_argument("--procedure-root", type=Path, default=DEFAULT_PROCEDURE_ROOT,
                         help="the CIFP procedures of the finals (prior §7 item 6)")
+    parser.add_argument("--recorded-traffic", choices=LEVELS, default=ARRIVALS,
+                        help="the kinds of recorded aircraft of the scenes (traffic_windows.traffic_levels; default "
+                             "arrivals, every set's before it); a set of another level is another set")
+    parser.add_argument("--recorded-traffic-artefact", type=Path,
+                        help="above arrivals: the recorded-traffic artefact of --instructions (C41)")
+    parser.add_argument("--judge-contract", choices=JUDGES_ABOVE_ARRIVALS, help=JUDGE_HELP)
     args = parser.parse_args(argv)
-    instructions, out, procedure_root = (p if p.is_absolute() else REPO_ROOT / p for p in (
+    traffic = recorded_traffic_of(args)
+    instructions, out, procedure_root = (repo_path(p) for p in (
         args.instructions, args.out, args.procedure_root))
     if out.exists():
         parser.error(f"{out} exists; a set is written once, to a new directory")
@@ -124,13 +136,14 @@ def main(argv: list[str] | None = None) -> int:
     git = git_state()
     if out.resolve().is_relative_to(OUTPUTS.resolve()) and git["dirty"]:
         parser.error("a set under outputs/ is written from a clean tree")
-    split, anchors, methods, spec_sha256 = drawn_split(instructions, split_name, args.interval_s, procedure_root)
+    split, anchors, methods, spec_sha256 = drawn_split(instructions, split_name, args.interval_s, procedure_root,
+                                                       traffic)
     spans_s = [60.0 * span for span in args.spans_min]
     real, real_left_out = real_list(split, seed=args.seed, spans_s=spans_s, per_airport=args.per_airport)
 
     built = {"instructions": str(instructions), "source": None if source is None else str(source),
              "spec_sha256": spec_sha256, "row_interval_s": args.interval_s, "split": split_name,
-             "spans_s": spans_s, "seed": args.seed, "git": git, "written_utc": utc_now(),
+             "spans_s": spans_s, "seed": args.seed, FIELD: traffic.record(), "git": git, "written_utc": utc_now(),
              "unflyable": {method: counted_by(refused.values(), str) for method, refused in methods.items()}}
     airport = lambda w: w.scene.geometry.code                                          # noqa: E731
     out.mkdir(parents=True)

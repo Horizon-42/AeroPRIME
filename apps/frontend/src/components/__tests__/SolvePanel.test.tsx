@@ -93,13 +93,13 @@ describe("SolvePanel", () => {
     expect(editor()).toBeNull();
   });
 
-  it("turns the globe's labels off and on by the Labels switch", () => {
+  it("opens without the globe's labels, turned on and off by the Labels switch", () => {
     render(<SolvePanel mode="multiAll" solver="twoTier" />);
-    expect(layer.last?.showLabels).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Labels" }));
     expect(layer.last?.showLabels).toBe(false);
     fireEvent.click(screen.getByRole("checkbox", { name: "Labels" }));
     expect(layer.last?.showLabels).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Labels" }));
+    expect(layer.last?.showLabels).toBe(false);
   });
 
   it("says who computes and for how long, for the model as for the optimizer", () => {

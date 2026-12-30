@@ -15,7 +15,7 @@ its published vertical path (`VerticalPath`: the threshold crossing height, the 
 altitude), read once from the harvest's runway data when the geometry is built: the landing judge's decision-altitude
 check reads it, the executor's laws never do. Each candidate carries the evaluation package's assessment context of its
 runway end too (`trajectory_data_process.harvest.assessment_context.assessment_for_runway`, built from the same harvest runway), which the judge's
-landing verdict reads (`judge.landing.landing_verdict`): there is one landing judgement, the evaluation's. Beside the
+landing verdict reads (`landing_judge.landing_verdict`): there is one landing judgement, the evaluation's. Beside the
 candidates the geometry keeps every runway end the harvest builds
 (`trajectory_data_process.harvest.airports.load_airport`), the set its landing rule measures parallel runways against
 (`landing_cross_limit_m`).
@@ -25,17 +25,17 @@ Design: vocabulary.md §3.2, §5.8 (D9, D58, D61, D78, D196).
 
 from __future__ import annotations
 
-import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 import numpy as np
 
 from judge.thresholds import AssessmentContext
 from final_approach.crossing import parallel_cross_limit_m
-from geokit import wgs84_curvature_radii
+from final_approach.glidepath import curvature_radius_m, glidepath_height_m
 from traffic_scene.final import relative_to_threshold
 from aerodynamic_model.coordinate_frames import AirportENUFrame, AirportReference
+from vocabulary.terrain import LookaheadTable, TerrainGrid
 
 
 @dataclass(frozen=True)
@@ -43,11 +43,15 @@ class VerticalPath:
     """One runway end's published vertical path and decision altitude: the FAA CIFP's vertical path and the
     plate's minima as the harvest reads them (`trajectory_data_process.harvest.airports.load_airport`). The decision
     altitude is the harvest's `Runway.decision_height_above_threshold_m`: the LPV line's, or the LNAV/VNAV line's where
-    the runway publishes no LPV (KRDU 32, KSMF 35R: for these two candidates the LNAV/VNAV DA stands for the LPV DA)."""
+    the runway publishes no LPV (KRDU 32, KSMF 35R: for these two candidates the LNAV/VNAV DA stands for the LPV DA).
+    The missed approach altitude M ends a go-around's climb (the executor's go-around bank limit, procedure mask rule
+    13): the CIFP's at-or-above altitude of the RNAV (GPS) approach's missed approach holding leg
+    (`flight_scenarios.procedure_final.ProcedureSkeleton.missed_altitude_m`)."""
 
     crossing_height_m: float        # the TCH, m above the threshold
     glidepath_deg: float            # the glidepath angle, deg
     decision_height_m: float        # the DA, m above the threshold
+    missed_altitude_m: float        # M, the missed approach altitude, MSL m
 
 
 @dataclass(frozen=True)
@@ -98,6 +102,36 @@ class AirportGeometry:
     candidates: tuple[RunwayCandidate, ...]
     #: Every runway end of the airport as the harvest builds it — a superset of the candidates.
     runway_ends: tuple[RunwayEnd, ...]
+    #: The airport's terrain grid (`vocabulary.terrain`): the ground of the executor's and the judge's terrain contact
+    #: and the floor of procedure mask rule 15. `labeller.artefact.load_candidates` reads it beside the static airport
+    #: data (`with_terrain`); None in a geometry built by hand, whose readers refuse it by name (`require_terrain`).
+    terrain: TerrainGrid | None = field(default=None, compare=False, repr=False)
+    #: Procedure mask rule 16's look-ahead table of the terrain grid (`vocabulary.masks.terrain.lookahead_table`):
+    #: built when first read (`require_lookahead`) and kept, so that every mask of the airport shares one; a loop whose
+    #: workers are forked builds it before (`vocabulary.masks.terrain.with_lookahead`), so that they share it too.
+    lookahead: LookaheadTable | None = field(default=None, compare=False, repr=False)
+
+    def require_terrain(self) -> TerrainGrid:
+        """The terrain grid; refused by name where the geometry holds none."""
+        if self.terrain is None:
+            raise ValueError(f"{self.code}: the airport's geometry holds no terrain grid (`labeller.artefact."
+                             f"load_candidates` reads it from ``data/airports/<ICAO>/terrain-floor/``)")
+        return self.terrain
+
+    def require_lookahead(self) -> LookaheadTable:
+        """Rule 16's look-ahead table of the terrain grid (`require_terrain`), built on the first read and kept."""
+        if self.lookahead is None:
+            from vocabulary.masks.terrain import lookahead_table
+
+            object.__setattr__(self, "lookahead", lookahead_table(self))
+        return self.lookahead
+
+    def with_terrain(self, grid: TerrainGrid) -> AirportGeometry:
+        """This geometry with ``grid``; refused by name unless the grid's reference is this airport's."""
+        if (grid.code, grid.lat0, grid.lon0) != (self.code, self.frame.lat0, self.frame.lon0):
+            raise ValueError(f"{self.code}: the terrain grid's reference {grid.code} ({grid.lat0}, {grid.lon0}) is "
+                             f"not the airport's ({self.frame.lat0}, {self.frame.lon0})")
+        return replace(self, terrain=grid)
 
     @property
     def elevation_m(self) -> float:
@@ -165,29 +199,19 @@ def relative_to_runway(e_m, n_m, track_deg, altitude_m, candidate: RunwayCandida
                           height_above_threshold_m=np.asarray(altitude_m) - candidate.elevation_m)
 
 
-def curvature_radius_m(lat_deg: float, course_deg: float) -> float:
-    """The earth's radius of curvature along a compass course at a latitude: Euler's formula on the WGS84 meridional
-    and prime-vertical radii."""
-    meridional, prime_vertical = wgs84_curvature_radii(lat_deg)
-    course = math.radians(course_deg)
-    return 1.0 / (math.cos(course) ** 2 / meridional + math.sin(course) ** 2 / prime_vertical)
+def departure_place(candidate: RunwayCandidate, e_m, n_m) -> tuple[np.ndarray, np.ndarray]:
+    """Where departures off ``candidate`` at ``(e_m, n_m)`` (any shape, broadcast) are (3-10-3 a2, 3-10-4 a): each
+    one's distance along the runway's course past the threshold, and its straight distance from the threshold (m)."""
+    before = relative_to_runway(e_m, n_m, 0.0, 0.0, candidate).before_threshold_m
+    return -before, np.hypot(np.asarray(e_m) - candidate.threshold_e_m, np.asarray(n_m) - candidate.threshold_n_m)
 
 
 def published_glidepath_height_m(geometry: AirportGeometry, index: int, before_threshold_m):
     """The height above its threshold of candidate ``index``'s published glidepath at each distance before the
     threshold: its vertical path's TCH and angle on the straight-line reference with the
-    earth's radius of curvature along its course at the airport (`glidepath_height_m`). The judge's decision-altitude
+    earth's radius of curvature along its course at the airport (`final_approach.glidepath`). The judge's decision-altitude
     check reads it, and so will the prior's input."""
     candidate = geometry.candidates[index]
     path = candidate.vertical_path
-    return glidepath_height_m(before_threshold_m, path.crossing_height_m, path.glidepath_deg,
-                              curvature_radius_m(geometry.frame.lat0, candidate.course_deg))
-
-
-def glidepath_height_m(before_threshold_m, crossing_height_m: float, glidepath_deg: float, radius_m: float):
-    """The published glidepath's height above the threshold at each distance before it, as a straight line in space
-    (the "straight line" reference): ``TCH + d · tan(angle) + d² / (2 R)``, R the earth's radius of
-    curvature along the course (`curvature_radius_m`) — the flat formula without the last term is up to 31 m low at
-    20 km. `published_glidepath_height_m` reads it with a candidate's vertical path."""
-    d = np.asarray(before_threshold_m, dtype=np.float64)
-    return crossing_height_m + d * math.tan(math.radians(glidepath_deg)) + d ** 2 / (2.0 * radius_m)
+    return glidepath_height_m(np.asarray(before_threshold_m, dtype=np.float64), path.crossing_height_m,
+                              path.glidepath_deg, curvature_radius_m(geometry.frame.lat0, candidate.course_deg))

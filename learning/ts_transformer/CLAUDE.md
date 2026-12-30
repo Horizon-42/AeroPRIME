@@ -34,7 +34,7 @@ python learning/run_ts.py track_end_readout --readout <readout dir> --out <new d
 - "It crossed the threshold" is `d ≤ 0` AND on the final (`final_approach_geometry.threshold_crossing_mask`; the
   observed-row scan of an unfitted flight reads it) — the plane alone fires ABEAM on a downwind; no crossing means
   say so, never cut somewhere (C3).
-- `dt_s = 2.0`, `seq_len = 60` (`data/series_settings.SeriesSettings`) — sized from MEASURED durations; do not resize
+- `dt_s = 2.0`, `seq_len = 60` (`flight_series.series_settings.SeriesSettings`, data lane) — sized from MEASURED durations; do not resize
   from the "3.5–5 min" estimate (C6). `SeriesSettings.record()` is what `signals.json` records and
   `labeller.flights.rebuild_series` compares (L36).
 - **The ts data identity is the eligible SET** (`ts-arrival-data-v4-eligible-set`, `arrival_data_provenance`), never
@@ -52,7 +52,8 @@ python learning/run_ts.py track_end_readout --readout <readout dir> --out <new d
   only in the tests, by `conformance` and at a campaign's start (the user 2026-11-16; before that in every process) —
   no passed record, no digest of code; candidates = the runway ends with a published vertical path, no flight decides
   one (D78; `ts-instruction-candidates-v5` since 2026-10-12: each candidate carries the evaluation's assessment context
-  of its runway end, which the judge's landing verdict reads); one
+  of its runway end, which the judge's landing verdict reads; v6 since 2026-12-06: its missed approach altitude M, which
+  the executor's go-around climb and mask rule 13 read); one
   gate (`read.admit`) for labelling and measuring; a sentence's words align with the FIRST `len(words)` rows of its
   signals (it ends before the landing); a flight with go-arounds is read approach by approach (D26); since v6
   (2026-10-02) every row is on the UTC even seconds; a change of speed says its 5 m/s steps, each reached one speed lead after it is heard (D43, D228);
@@ -63,7 +64,7 @@ python learning/run_ts.py track_end_readout --readout <readout dir> --out <new d
   split × row interval — the 2 s open-loop words flown from the first predicted step by an executor spec, each said at the
   Δ row nearest where the observed aircraft heard it (D42, D45), a heading word in the frame where it is heard (D46), with
   heading and angle corrections (none past the end of the observed path, D44), to the executor's end, and its outcome by name (the judge's on what it flew, D74 — for readouts and selection, never an input); the flown states on the data's 2 s rows, the Δ rows marked (D51), the errors against the observed path and the rows that allow no correction
-  (D34); written once by `instruction_closed_loop` with its own reference, opened by its readers with `closed_loop.open_closed_loop`; the
+  (D34); written once by `instruction_closed_loop` with its own reference (row intervals added later beside, never over, `additions.json`, the user 2026-12-06), opened by its readers with `closed_loop.open_closed_loop`; the
   labeller's, the executor's and the closed loop's checks (`require_conforming_closed_loop`, D69, D73) run only in
   the tests, by `conformance` and at a campaign's start (the user 2026-11-16); a speaker's closed loop starts where the reading does,
   through `autopilot/start.py` (`start`, `Loop.step`, D67; `Loop.copy`, `Loop.halt`, `start_moved`, D97) (C38).
@@ -78,7 +79,7 @@ python learning/run_ts.py track_end_readout --readout <readout dir> --out <new d
   (single-aircraft batch, multi-aircraft batch, single flight; and a taken-over flight, the loop against the single flight with its seed, D232) within 1e-6 m first (`conformance.require_conforming_executor`,
   ~27 s, of which the taken-over way ~2.6 s), refused by name otherwise; no passed record, no digest of code, no clean-checkout rule for a check; a code change
   that stays within the bounds opens everything and nothing is retrained; the vocabulary binds by its spec sha, the labeller by its conformance; **a
-  landing is the evaluation package's verdict on the approach crossing** (`judge.landing_verdict` → `evaluate_record`:
+  landing is the evaluation package's verdict on the approach crossing** (`landing_judge.landing_verdict` → `evaluate_record`:
   `landed` / `landing_failed`; the user, 2026-10-12 — the outcomes `unstable_at_minimums`, `crossed_too_high`,
   `crossed_off_runway` are deleted; the decision-altitude check stays, a record on the crossing that decides nothing;
   where a flight ends, `simulation/executor/ends.py`, is unchanged) (C33).
@@ -93,6 +94,13 @@ python learning/run_ts.py track_end_readout --readout <readout dir> --out <new d
   source, `test_opening`) holds them, read once a model (`labeller.test_reads`; the user 2026-11-07); a HELD-OUT airport's
   test artefact (`--open-test <source> --held-out KAUS`: every day of D158's deal, `data_pipe/scenes/held_out_split.py`; its
   own candidates; rebuilt from `harvest-heldout`; ledger `<source>.KAUS.test_reads/`) holds KAUS (D296) (C32).
+- **The recorded-traffic artefact (`ts-recorded-traffic-v2`, departures and `other` tracks on the 2 s grid, MSL; v2: each departure from its estimated lift-off, S10) belongs to
+  ONE instruction artefact** (its `signals.json` SHA-256) and keeps its day split; test days refused on write and read (C41).
+- **The traffic features are `post-edges-v3`** (2026-11-24): each other aircraft's kind (arrival/departure/other), a
+  departure's time since its lift-off (negative before it, `ifr-departures-v3`), the runway relation (a departure's
+  departure runway), and the judge's own horizontal and vertical separation with their minima
+  (`separation.judged_pair`, the window's contract); the edge reference stores each departure's first turn (`ifr-departures-v4`; `post-edges-reference-v3`, `edges_v3.npz`, 2026-11-26); no threshold rules, no time minimum; an older round starts only
+  with `--start-traffic new` (C42).
 - **The position-only baselines (`baselines/`) read `e_m, n_m, altitude_m` of the instruction artefact and nothing
   fitted**: the C1 velocity channels and the artefact's track / speeds come from a least-squares fit centred on each
   sample (±7.5 s), so at an anchor they read the future; a history ends at the anchor; the labelled flights only, day
@@ -121,10 +129,11 @@ python learning/run_ts.py track_end_readout --readout <readout dir> --out <new d
 ## Layout
 
 - A regular package under `learning/` (moved from `4dTrajectory/` 2026-11-11); **every import is qualified**
-  (`from ts_transformer.data.series import build_series`) and `learning/` — NEVER `ts_transformer/` itself — goes on
+  (`from ts_transformer.prior.checkpoint import …`) and `learning/` — NEVER `ts_transformer/` itself — goes on
   `sys.path` (`import_roots.install()`), or a SECOND copy of every module loads and identity checks fail silently
   (L1, L22).
-- Grouped by plane: `data/`, `geometry/`, `backbone/` (the vendored models), `outputs/dynamics/context.py`
+- Grouped by plane: `data/`, `geometry/` (the series, channels, settings, provenance, eligibility and the corridor
+  moved to `data_pipe/flight_series/`, architecture review 2.3, 2026-11-20), `backbone/` (the vendored models), `outputs/dynamics/context.py`
   (`rollout_context`, stage A's attitude export), the two-tier layers (`autopilot/`, `prior/`, `post/`, `multi/`,
   `campaign/`; since architecture step 2, 2026-11-11, the vocabulary, the executor's flying part, the dynamics and the
   judges are `simulation/{vocabulary,executor,dynamics,judge}/`, the labeller `data_pipe/labeller/`, the day split
@@ -134,7 +143,8 @@ python learning/run_ts.py track_end_readout --readout <readout dir> --out <new d
   imports a runner; `repo_layout.py` is the one definition of repository paths (L3). The code the runners share is
   `campaign/` (speaking and window loops, GRPO round, campaign round, speaker workers, Training flights; the ceiling
   readout, the command line of a campaign of stage C or D (`arguments`), the host clock; the test windows' recipe
-  (`test_window_set`) and the optimizer's replay on the rows (`optimizer_tracks`), which `apps/evaluation/windows` reads too; stage B's free generation,
+  (`test_window_set`), a judged baseline's or optimizer's record (`baseline_records`; the judge itself is
+  `track_judge`); stage B's free generation,
   choice and plan; the Training sets of stages A and B; stage D's `multi_{settings,draw,readout,process,round}`), above
   the layers and below the runners; no runner imports another runner (L33).
 - Measurement code is CODE — package + tests, or `experiments/`; `docs/` holds documents and no `.py` (L20).
@@ -146,20 +156,24 @@ python learning/run_ts.py track_end_readout --readout <readout dir> --out <new d
   grammar's rules and masks, and the procedure masks, are C++ since 2026-11-02** (`simulation/vocabulary/cpp/`, built
   per worktree, by category — README; `grammar.py`, `masks/procedure.py` hold the data, the state and the messages) (L30, D266); so is the
   separation mask's judgement of a row since 2026-11-16 (`RowJudge`; `masks/separation.py` holds the rules and the
-  words) (D310), and the speed mask's two rules (`speed_word_mask`; `masks/speed.py` gathers the inputs).
+  words) (D310); its rule 104 reads the windows' judge contract, departures' rules by time (contract
+  `approach-v7-terrain-table-ocs-as-judged`; design `docs/simulation/traffic_scene/judge_rules.md` §6), rule 102
+  `ifr-arrivals` as before. The masks are named by a contract, its rules written out, each rule one function
+  (`masks/contracts.py` `MaskContract`, the setting `mask_contract`, `--masks`; a contract never changes; the user
+  2026-11-21; design `vocabulary.md` §4).
 - **`autopilot/` + `simulation/executor/`**: the executor — flies the words through the point-mass model with three
   first-order actuators (not a second flight model; the optimizer's casadi plant flies the same track, P8) one 1 s cycle
   at a time, exact inverse, limits in order; three ways to fly (a single-aircraft batch, a multi-aircraft batch —
   `Executor(start_cycle=…)`, each flight from its own cycle, `halt` — and the single flight, `single.py`); **the
   computation is C++ since 2026-11-02** (`simulation/executor/cpp/`, built per worktree; `executor.py` / `single.py` are
-  its Python faces); imports no model, training or path package; `closed_loop.py` is the labeller's closed-loop
-  reading (L31).
+  its Python faces); imports no model, training or path package; `autopilot/closed_loop.py` is the closed-loop reading
+  (back from the labeller, architecture review 2.3) (L31).
 - **`prior/`**: the prior, stage B (network, constrained decoding, cache, checkpoint; design `prior.md`) (L32).
 - **An answer computed by rule (a route, a glidepath, a procedure) is a baseline and a diagnostic beside the learned
   second layer, never the model's fix** (the user's rule; first written for the archived rule guidance, L9).
 - **`baselines/`** (2026-11-06): PatchTST, iTransformer (vendored, per aircraft) and MAIFormer (scene) on one data and
   training contract; imports only `baselines.`, `backbone.vendor.`, `labeller.signals`, `io_utils`; only the
-  `baseline_*` runners import it; its rolled tracks are judged by `campaign/baseline_judge.py` (L34).
+  `baseline_*` runners import it; its rolled tracks are judged by `data_pipe/track_judge.py` (L34).
 - **The executor's speed is a ground speed** (the user, 2026-11-06: it flies without wind): `judge.CrossingWind`
   (default none) has the evaluation judge an approach crossing's speed plus the METAR headwind (evaluation EV23); used
   only by `prior_wind_regrade` (R86) and the baselines, never inside training.
@@ -180,7 +194,7 @@ python learning/run_ts.py track_end_readout --readout <readout dir> --out <new d
   `--executor` adds the executor's and the closed loop's, `--edges` the edge features'; run it after a change of that
   code and once before a batch of readouts, the user 2026-11-16) (R10) → `executor_spec` (no value from data; writes its reference tracks with it; clean tree) (R12) →
   `instruction_closed_loop` (the closed-loop sentences of every split at each row interval and their reference,
-  `--workers` a split a process, `--train-parts`; clean tree; `--check` runs the readers' checks) (R50) →
+  `--workers` a part a process, `--parts` every split; clean tree; `--check` runs the readers' checks) (R50) →
   `executor_replay` (`--row-interval-s`, `--closed-loop`; no criterion is read; select and val from a clean tree)
   (R12); `conformance --instructions … --executor <spec>` also checks a spec's reference after an `autopilot/` change
   (R42); `closed_loop_start_check`
@@ -198,7 +212,7 @@ python learning/run_ts.py track_end_readout --readout <readout dir> --out <new d
   rate by a range test, D261, R82); `prior_training_export` (the Training sets of stage B, `training/index_prior_v3.json`,
   sample v7, the procedure file `procedure_v1.json`; `training_procedure` for older sets, R96) (R62).
 - **Stages C and D, post-training**: `campaign_train --stage C|D` (version 2, standard GRPO only; the settings keep
-  only the value kept, `C_KEPT`/`D_KEPT`) (R65, R84, R87); `campaign_validation` reads a chosen round once on the val
+  only the value kept, `C_KEPT`/`D_KEPT` (stage C's group weight `spread` or `equal` again, `--group-weight`, 2026-11-26; stage C's margin shortfall row by row in every group, `--shortfall-credit rows`, D325); a mixed forced go-around (mask rule 105: the last `runs` draws of a group forced, the word's own probability and weight recorded, `vocabulary.masks.forced`) only in stage C; the newest round's rollouts kept, `round_<r>/rollouts_<k>.pt`; every tied term recorded by kind of group, `tied_terms`) (R65, R84, R87); `campaign_validation` reads a chosen round once on the val
   days (R87); `campaign_ceiling` reads a campaign's models on the select windows N times each (P48, R64, R77, R87);
   `campaign_training_export` writes the Training sets of stage C or D (R95); `campaign_helper` speaks a stage D
   campaign's batches on a second machine beside a ``--shared-speaking`` campaign (NFS-shared directory, claims) (R102); `campaign_status` shows a stage D
@@ -209,11 +223,12 @@ python learning/run_ts.py track_end_readout --readout <readout dir> --out <new d
   loop under a correction rule (R81); `kv_cache` (D304, R94); `fixed_windows` draws a fixed window set, the val days by
   default, a test artefact's only with `--test` (`traffic-fixed-windows-v1`, D295, R91); the KAUS chain is R89's with `instruction_signals --held-out
   KAUS` (D296, R92); the multi-aircraft optimizer reads a fixed list itself (`optimization/traffic_optimization.py
-  read`); `campaign_test` reads a chosen stage D round on a fixed list (a test list only with `--test`, once), KAUS too (`kaus_test.sh`); the read is `campaign/multi_list_read`, which `evaluation.windows.two_tier` runs too to write the window tracks (R100). `post_windows` builds stage C's windows and their census; `multi_profile` and `multi_speed`
+  read`); `campaign_test` reads a chosen stage D round on a fixed list (a test list only with `--test`, once), KAUS too (`kaus_test.sh`); the read is `campaign/multi_list_read`, which `evaluation.windows.two_tier` runs too to write the window tracks (R100); `recorded_traffic` writes C41's artefact (R104); `recorded_traffic_census` counts the losses with its kinds on the select windows, on the records and under a stage D model (R105). `judge_step_readout` reads a stage C model's select windows judged also at the 2 s rows between Δ steps (R107). `add_record_fields` adds fields to a record written before they existed — readers refuse a missing field by name, no default fills it (the user 2026-11-28) (R108). `hard_windows` writes the hard list (train windows a model lands in few runs) that `campaign_train --hard-list` draws from; `--teach-lr` teaches the landed sentences of hard windows after the pass (R110). `post_windows` builds stage C's windows and their census; `multi_profile` and `multi_speed`
   measure stage D's memory and time at the formal size (no reference entries yet).
 - **Readouts for the Evaluate view and the paper**: `generation_records` (a free-generation readout's sentences as
   evaluation records, R97); `rollout_records` (a baseline's or the optimizer's rolled readout, R98);
   `qualitative_cases` (the thesis's qualitative cases of a stage D round, as Training sets for `set_records`, R101);
+  `case_export` (the case library's cases, one stage C Training set each, exported incrementally, R106);
   `baseline_train` / `baseline_evaluate` / `baseline_profile` (R85); `optimizer_evaluate` (R90); `track_end_readout`
   (R88); `prior_wind_regrade` (R86).
 

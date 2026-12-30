@@ -38,7 +38,7 @@
 - `tracks.npz`：所有飞了的飞机的行，按上面的顺序拼接；每 2 s 一行，第 0 行是它的开始（t0，或之后加入的时刻）：
   - `positions [N,3]`：东、北、MSL 高度，机场坐标系，米；
   - `states [N,7]`：执行器坐标系（LAT、LON、ALT、SPEED、PSI、GAMMA、MASS），与位置-only 方法一样由位置推出
-    （`baseline_judge.track_states`）；`load_factor [N]`；
+    （`track_judge.track_states`）；`load_factor [N]`；
   - `offsets [A+1]`：每架飞了的飞机的起止行。
 - `windows.jsonl`、`readout.json`：与 `campaign_test` 写的相同（每窗口的结果行；按机场、span、kind 的汇总，`test`
   是飞了的飞机里的比例）。

@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from traffic_scene.grid import parse_utc
+
 
 def iso_utc(time_s: float) -> str:
     """Whole seconds, ``2026-09-10T19:19:32Z``: landing times (part of `flight_key`) and when a file was written."""
@@ -22,5 +24,6 @@ def now_iso_utc() -> str:
 
 
 def parse_iso_utc_s(text: str) -> float:
-    """Epoch seconds of either stamp above (``…Z``), millisecond precision kept."""
-    return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    """Epoch seconds of either stamp above (``…Z``), millisecond precision kept; a text with no zone is refused
+    (`traffic_scene.grid.parse_utc`, the one UTC reader)."""
+    return parse_utc(text).timestamp()

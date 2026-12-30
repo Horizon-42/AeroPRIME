@@ -226,6 +226,11 @@ def _tightest_gap_s(samples: list[list[float]], index: int) -> float:
     return tightest
 
 
+class NoAltitudeView(ValueError):
+    """Every sample of a track is an outlier: the view has no altitude to repair from (a ``not_landing`` track can be
+    one; a reader of the recorded kinds counts it by name, `recorded_kinds`)."""
+
+
 def _nearest_retained(
     rejected: set[int], index: int, count: int, *, step: int
 ) -> int | None:
@@ -247,7 +252,7 @@ def _replacement(
         return round(alt_left + (alt_right - alt_left) * fraction, 1), INTERPOLATED
     edge = left if left is not None else right
     if edge is None:
-        raise ValueError(
+        raise NoAltitudeView(
             f"sample {index} has no retained neighbour to repair from; every sample in "
             "the track is an altitude outlier"
         )

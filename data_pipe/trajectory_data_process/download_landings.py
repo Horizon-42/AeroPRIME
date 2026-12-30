@@ -25,13 +25,11 @@ if __package__ in (None, ""):  # pragma: no cover - direct script execution
 
     import_roots.install()
 
-# The defaults are the single-airport CLI's own: a copy here once drifted to an older
+# The defaults are `data_roots`' (the single-airport CLI reads the same): a copy here once drifted to an older
 # CIFP cycle (260319 vs 260806) and stamped every event of a harvest with it.
-from data_roots import PUBLISHED_AIRPORTS_ROOT, STATIC_AIRPORTS_ROOT
+from data_roots import CIFP_FILE, PUBLISHED_AIRPORTS_ROOT, RUNWAY_THRESHOLDS_CONFIG, STATIC_AIRPORTS_ROOT
 from trajectory_data_process.arrival_segment import ENTRY_RADIUS_KM
 from trajectory_data_process.harvest.__main__ import (
-    DEFAULT_CIFP,
-    DEFAULT_CONFIG,
     DEFAULT_OUTPUT,
     main as harvest_main,
 )
@@ -51,8 +49,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--chunk-hours", type=float, default=6.0)
     parser.add_argument("--radius-km", type=float, default=30.0)
     parser.add_argument("--entry-radius-km", type=float, default=ENTRY_RADIUS_KM)
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
-    parser.add_argument("--cifp", type=Path, default=DEFAULT_CIFP)
+    parser.add_argument("--config", type=Path, default=RUNWAY_THRESHOLDS_CONFIG)
+    parser.add_argument("--cifp", type=Path, default=CIFP_FILE)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--static-airports", type=Path, default=STATIC_AIRPORTS_ROOT)
     parser.add_argument("--published-airports", type=Path, default=PUBLISHED_AIRPORTS_ROOT)

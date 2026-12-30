@@ -37,7 +37,7 @@ from labeller.faults import Fault
 from traffic_windows.recorded import AircraftAt, Recorded
 from traffic_windows.kind_names import REAL
 from traffic_windows.scene import Window
-from traffic_windows.judge import commanded_loss, joined, traffic
+from traffic_windows.judge import commanded_loss, joined, scene_position_at, traffic
 from vocabulary.masks.procedure import Final
 
 #: The steps before a loss in which a faulty point counts (the event's step and the 2 Δ before it).
@@ -105,8 +105,9 @@ def _first_loss(window: Window, own: Recorded, times: np.ndarray, faults: Mappin
         if not len(others) or np.hypot(*(others.at[:, :2] - mine.at[0, :2]).T).min() > FARTHEST_MINIMUM_M:
             continue
         aircraft = joined(mine, others)
-        loss = commanded_loss(traffic(aircraft, scene.geometry, separation, finals, step_s), aircraft.last_step,
-                              separation)
+        loss = commanded_loss(traffic(aircraft, scene.geometry, separation, finals, step_s, time_s=time_s,
+                                      position_at=scene_position_at(scene, (own,))), aircraft.last_step,
+                              separation, scene.judge)
         if loss is None:
             continue
         before = times[max(t - STEPS_BEFORE_EVENT, 0): t + 1]

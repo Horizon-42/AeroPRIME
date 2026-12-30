@@ -36,8 +36,8 @@ direct-collocation transcription will actually inherit.
 
 Run
 ---
-    python -m fixed_enu_frame_error                      # CYYC defaults
-    python -m fixed_enu_frame_error --reference-lat 49.19 \\
+    ./py -m optimization.studies.fixed_enu_frame_error                      # CYYC defaults
+    ./py -m optimization.studies.fixed_enu_frame_error --reference-lat 49.19 \\
         --reference-lon -123.18 --reference-alt 4 --max-range-km 5
 
 Outputs a per-radius summary table to stdout; pass ``--csv path`` to

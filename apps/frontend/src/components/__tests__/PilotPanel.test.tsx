@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PilotCommand, PilotResetState } from "../../pilot/pilotClient";
 import PilotPanel from "../PilotPanel";
@@ -20,27 +20,49 @@ const mocks = vi.hoisted(() => ({
   setSelectedRunway: vi.fn(),
   setProceduresOpen: vi.fn(),
   setApproachViewOpen: vi.fn(),
-  toggleLayer: vi.fn(),
-  layers: { procedures: false } as Record<string, boolean>,
   setPilotTransport: vi.fn(),
+  fetchWindDays: vi.fn(),
+  viewer: { current: null as unknown },
+  // The page's wind switch (`AppContext.windOn`): a value with its listeners, so a change renders the panel again.
+  windSwitch: (() => {
+    const listeners = new Set<() => void>();
+    const store = {
+      on: false,
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+      set(on: boolean) {
+        store.on = on;
+        for (const listener of listeners) listener();
+      },
+    };
+    return store;
+  })(),
 }));
 
-vi.mock("../../context/AppContext", () => ({
-  useApp: () => ({
+vi.mock("../../wind/windData", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../wind/windData")>()),
+  fetchWindDays: mocks.fetchWindDays,
+}));
+
+vi.mock("../../context/AppContext", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return { useApp: () => ({
     activeAirportCode: "KRDU",
     airport: mocks.airport,
-    viewer: null,
+    viewer: mocks.viewer.current,
     selectedRunway: null,
     setSelectedRunway: mocks.setSelectedRunway,
     proceduresOpen: false,
     setProceduresOpen: mocks.setProceduresOpen,
     isApproachViewOpen: false,
     setApproachViewOpen: mocks.setApproachViewOpen,
-    layers: mocks.layers,
-    toggleLayer: mocks.toggleLayer,
     setPilotTransport: mocks.setPilotTransport,
-  }),
-}));
+    windOn: useSyncExternalStore(mocks.windSwitch.subscribe, () => mocks.windSwitch.on),
+    setWindOn: mocks.windSwitch.set,
+  }) };
+});
 
 vi.mock("../../hooks/usePilotAircraft", () => ({
   usePilotAircraft: mocks.usePilotAircraft,
@@ -81,6 +103,9 @@ describe("PilotPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.fetchFlyCatalog.mockResolvedValue(FLY_CATALOG);
+    mocks.fetchWindDays.mockResolvedValue([1_779_062_400, 1_779_148_800]);   // 18 and 19 May 2026
+    mocks.viewer.current = null;
+    mocks.windSwitch.on = false;   // still air, unless a test turns the page's wind switch on
     mocks.fetchRunwayThresholdTargets.mockResolvedValue([
       {
         id: "RW05L",
@@ -165,8 +190,250 @@ describe("PilotPanel", () => {
       expect(mocks.resetPilotSimulation).toHaveBeenCalledWith(
         expect.objectContaining({ aircraftType: "B38M", massKg: 69309 }),
         { thrustFraction: 0.45, bankDeg: 45, loadFactor: 2 },
+        { kind: "none" },
       );
     });
+  });
+
+  it("flies in the wind the Wind card sets: none while the switch is off, a set wind, or the recorded wind of a day and time", async () => {
+    render(<PilotPanel />);
+    expect(await screen.findByText("B38M")).toBeTruthy();
+    const wind = within(screen.getByLabelText("Wind"));
+    const reset = () => fireEvent.click(within(screen.getByLabelText("Live flight")).getByRole("button", { name: "Reset" }));
+
+    fireEvent.click(wind.getByRole("button", { name: "Set" }));
+    const speed = wind.getByLabelText("Speed (m/s)") as HTMLInputElement;
+    fireEvent.change(speed, { target: { value: "15" } });
+    fireEvent.blur(speed);
+    reset();
+    await waitFor(() => expect(lastCall(mocks.resetPilotSimulation)[2])
+      .toEqual({ kind: "uniform", fromDeg: 270, speedMps: 15 }));
+
+    await waitFor(() => expect((wind.getByRole("button", { name: "Recorded" }) as HTMLButtonElement).disabled)
+      .toBe(false));
+    fireEvent.click(wind.getByRole("button", { name: "Recorded" }));
+    expect((wind.getByLabelText("Day") as HTMLSelectElement).value).toBe("1779062400");
+    fireEvent.change(wind.getByLabelText("Day"), { target: { value: "1779148800" } });
+    fireEvent.change(wind.getByLabelText("Start (UTC)"), { target: { value: "14:30" } });
+    reset();
+    await waitFor(() => expect(lastCall(mocks.resetPilotSimulation)[2])
+      .toEqual({ kind: "field", airport: "KRDU", startUtcS: 1_779_148_800 + 14.5 * 3600 }));
+
+    expect(wind.queryByRole("checkbox")).toBeNull();   // the wind is drawn by the page's one wind switch
+  });
+
+  it("a wind picked during a flight waits for Reset: Resume flies on in the flight's own wind, and the 3D layer shows it", async () => {
+    render(<PilotPanel />);
+    expect(await screen.findByText("B38M")).toBeTruthy();
+    const live = within(screen.getByLabelText("Live flight"));
+    fireEvent.click(live.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(mocks.resetPilotSimulation).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.stepPilotSimulation).toHaveBeenCalled());
+    fireEvent.click(live.getByRole("button", { name: "Pause" }));
+    const wind = within(screen.getByLabelText("Wind"));
+    fireEvent.click(wind.getByRole("button", { name: "Set" }));
+    expect(wind.getByText("The flight keeps its wind until Reset.")).toBeTruthy();
+    const shown = (await import("../../wind/windStores")).useFlyShownWind;
+    const { result } = await import("@testing-library/react").then(({ renderHook }) => renderHook(() => shown()));
+    expect(result.current).toEqual({ kind: "none" });
+    mocks.stepPilotSimulation.mockClear();
+    fireEvent.click(live.getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(mocks.stepPilotSimulation).toHaveBeenCalled());
+    expect(mocks.resetPilotSimulation).toHaveBeenCalledTimes(1);
+  });
+
+  it("is one variable with the page's wind switch: No wind is the switch off, Set or Recorded the switch on", async () => {
+    render(<PilotPanel />);
+    expect(await screen.findByText("B38M")).toBeTruthy();
+    const wind = within(screen.getByLabelText("Wind"));
+    const pressed = (name: string) => wind.getByRole("button", { name }).getAttribute("aria-pressed");
+    expect(pressed("No wind")).toBe("true");
+
+    fireEvent.click(wind.getByRole("button", { name: "Set" }));
+    expect(mocks.windSwitch.on).toBe(true);
+    fireEvent.click(wind.getByRole("button", { name: "No wind" }));
+    expect(mocks.windSwitch.on).toBe(false);
+    expect(pressed("No wind")).toBe("true");
+
+    act(() => mocks.windSwitch.set(true));         // the switch turned on: the wind chosen last, its values kept
+    expect(pressed("Set")).toBe("true");
+    expect((wind.getByLabelText("Speed (m/s)") as HTMLInputElement).value).toBe("10");
+    act(() => mocks.windSwitch.set(false));
+    expect(pressed("No wind")).toBe("true");
+    fireEvent.click(within(screen.getByLabelText("Live flight")).getByRole("button", { name: "Reset" }));
+    await waitFor(() => expect(lastCall(mocks.resetPilotSimulation)[2]).toEqual({ kind: "none" }));
+  });
+
+  it("with the switch on and no wind chosen yet, flies the recorded wind at noon UTC of the first day", async () => {
+    mocks.windSwitch.on = true;
+    render(<PilotPanel />);
+    expect(await screen.findByText("B38M")).toBeTruthy();
+    const wind = within(screen.getByLabelText("Wind"));
+    await waitFor(() => expect(wind.getByRole("button", { name: "Recorded" }).getAttribute("aria-pressed")).toBe("true"));
+    expect((wind.getByLabelText("Day") as HTMLSelectElement).value).toBe("1779062400");
+    fireEvent.click(within(screen.getByLabelText("Live flight")).getByRole("button", { name: "Reset" }));
+    await waitFor(() => expect(lastCall(mocks.resetPilotSimulation)[2])
+      .toEqual({ kind: "field", airport: "KRDU", startUtcS: 1_779_062_400 + 12 * 3600 }));
+  });
+
+  it("the switch turned off during a flight waits for Reset, as the card's No wind does", async () => {
+    mocks.windSwitch.on = true;
+    render(<PilotPanel />);
+    expect(await screen.findByText("B38M")).toBeTruthy();
+    const wind = within(screen.getByLabelText("Wind"));
+    fireEvent.click(wind.getByRole("button", { name: "Set" }));
+    const live = within(screen.getByLabelText("Live flight"));
+    fireEvent.click(live.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(mocks.stepPilotSimulation).toHaveBeenCalled());
+    expect(lastCall(mocks.resetPilotSimulation)[2]).toEqual({ kind: "uniform", fromDeg: 270, speedMps: 10 });
+    fireEvent.click(live.getByRole("button", { name: "Pause" }));
+    act(() => mocks.windSwitch.set(false));
+    expect(wind.getByText("The flight keeps its wind until Reset.")).toBeTruthy();
+    fireEvent.click(live.getByRole("button", { name: "Reset" }));
+    await waitFor(() => expect(lastCall(mocks.resetPilotSimulation)[2]).toEqual({ kind: "none" }));
+  });
+
+  it("after Reset the wind is an input as after End: the card or the switch changes what is drawn and what Start flies", async () => {
+    document.body.innerHTML = '<div class="cesium-overlay-container"></div>';
+    const { useFlyShownWind } = await import("../../wind/windStores");
+    const shown = renderHook(() => useFlyShownWind()).result;
+    render(<PilotPanel />);
+    expect(await screen.findByText("B38M")).toBeTruthy();
+    const live = within(screen.getByLabelText("Live flight"));
+    const wind = within(screen.getByLabelText("Wind"));
+    const set = { kind: "uniform", fromDeg: 270, speedMps: 10 };
+    const asEnded = () => {
+      expect(wind.queryByText("The flight keeps its wind until Reset.")).toBeNull();
+      expect(document.querySelector(".pilot-status")?.textContent).toBe("Standby");
+      expect(lastCall(mocks.usePilotAircraft)[0]).toMatchObject({ enabled: false });
+      expect((live.getByRole("button", { name: "End" }) as HTMLButtonElement).disabled).toBe(true);
+    };
+
+    fireEvent.click(live.getByRole("button", { name: "Reset" }));      // in still air
+    await waitFor(() => expect(lastCall(mocks.usePilotAircraft)[0]).toMatchObject({ enabled: true }));
+    fireEvent.click(wind.getByRole("button", { name: "Set" }));        // the card
+    expect(shown.current).toMatchObject({ kind: "uniform", wind: { fromDeg: 270, speedMps: 10 } });
+    asEnded();
+    expect(lastCall(mocks.usePilotInitialPlacement)[0]).toMatchObject({ previewVisible: true });
+    fireEvent.click(live.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(mocks.stepPilotSimulation).toHaveBeenCalled());
+    expect(lastCall(mocks.resetPilotSimulation)[2]).toEqual(set);
+
+    fireEvent.click(live.getByRole("button", { name: "Reset" }));
+    await waitFor(() => expect(document.querySelector(".pilot-status")?.textContent).toBe("Paused"));
+    act(() => mocks.windSwitch.set(false));                             // the page's switch
+    expect(shown.current).toEqual({ kind: "none" });
+    asEnded();
+    act(() => mocks.windSwitch.set(true));                              // back to the wind of the Reset: its flight stands
+    expect(document.querySelector(".pilot-status")?.textContent).toBe("Paused");
+    act(() => mocks.windSwitch.set(false));
+    fireEvent.click(live.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(lastCall(mocks.resetPilotSimulation)[2]).toEqual({ kind: "none" }));
+  });
+
+  it("lists the last three flights above the comparison, each drawn unless unchecked; a reset that never flew is none", async () => {
+    const entities = { add: vi.fn((entity: { id: string }) => entity), remove: vi.fn() };
+    mocks.viewer.current = { isDestroyed: () => false, entities, scene: { requestRender: vi.fn() } };
+    const view = render(<PilotPanel />);
+    expect(await screen.findByText("B38M")).toBeTruthy();
+    const live = within(screen.getByLabelText("Live flight"));
+    const history = () => within(screen.getByLabelText("Flight history"));
+    const listed = () => history().queryAllByRole("checkbox").map((box) => box.closest("label")?.textContent?.slice(0, 2));
+    const drawn = () => {
+      const ids = new Set<string>();
+      const calls = [
+        ...entities.add.mock.calls.map(([e], i) => ({ at: entities.add.mock.invocationCallOrder[i], id: e.id, add: true })),
+        ...entities.remove.mock.calls.map(([e], i) => ({ at: entities.remove.mock.invocationCallOrder[i], id: e.id, add: false })),
+      ].sort((a, b) => a.at - b.at);
+      for (const call of calls) { if (call.add) ids.add(call.id); else ids.delete(call.id); }
+      return [...ids].sort();
+    };
+    const fly = async () => {
+      mocks.stepPilotSimulation.mockClear();
+      fireEvent.click(live.getByRole("button", { name: "Start" }));
+      await waitFor(() => expect(mocks.stepPilotSimulation).toHaveBeenCalled());
+      await act(async () => undefined);
+    };
+    expect(listed()).toEqual([]);
+
+    await fly();
+    expect(listed()).toEqual([]);                                       // on screen: not the history's yet
+    fireEvent.click(live.getByRole("button", { name: "Reset" }));
+    await waitFor(() => expect(listed()).toEqual(["#1"]));
+    fireEvent.click(live.getByRole("button", { name: "Reset" }));       // never flew
+    await waitFor(() => expect(mocks.resetPilotSimulation).toHaveBeenCalledTimes(3));
+    await act(async () => undefined);
+    expect(listed()).toEqual(["#1"]);
+    for (let i = 0; i < 3; i += 1) {
+      await fly();
+      fireEvent.click(live.getByRole("button", { name: "End" }));
+    }
+    expect(listed()).toEqual(["#4", "#3", "#2"]);
+    expect(drawn()).toEqual(["pilot-history-2", "pilot-history-3", "pilot-history-4"]);
+
+    fireEvent.click(history().getByRole("checkbox", { name: /#3/ }));
+    expect(drawn()).toEqual(["pilot-history-2", "pilot-history-4"]);
+    view.rerender(<PilotPanel hidden />);                               // another task: none drawn, the list kept
+    expect(drawn()).toEqual([]);
+    view.rerender(<PilotPanel />);
+    expect(drawn()).toEqual(["pilot-history-2", "pilot-history-4"]);
+    expect(screen.getByLabelText("Flight history").compareDocumentPosition(screen.getByLabelText("Dynamics comparison"))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("with the recorded wind chosen starts nothing while its days are not known; Retry asks again, Set flies at once", async () => {
+    mocks.windSwitch.on = true;
+    let days!: (value: number[]) => void;
+    mocks.fetchWindDays.mockReturnValueOnce(new Promise((resolve) => { days = resolve; }));
+    const first = render(<PilotPanel />);
+    expect(await screen.findByText("B38M")).toBeTruthy();
+    const wind = () => within(screen.getByLabelText("Wind"));
+    const button = (name: string) => within(screen.getByLabelText("Live flight")).getByRole("button", { name }) as HTMLButtonElement;
+    expect([button("Start").disabled, button("Reset").disabled]).toEqual([true, true]);
+    expect(wind().getByText("The recorded days are loading.")).toBeTruthy();
+    await act(async () => days([1_779_062_400]));
+    expect([button("Start").disabled, button("Reset").disabled]).toEqual([false, false]);
+    first.unmount();
+
+    mocks.fetchWindDays.mockRejectedValueOnce(new Error("no answer"));
+    render(<PilotPanel />);
+    expect(await screen.findByText("B38M")).toBeTruthy();
+    expect((await wind().findByRole("alert")).textContent).toContain("Recorded wind not available: no answer");
+    expect(button("Start").disabled).toBe(true);
+    fireEvent.click(wind().getByRole("button", { name: "Set" }));
+    expect(button("Start").disabled).toBe(false);
+    fireEvent.click(wind().getByRole("button", { name: "Recorded" }));
+    expect(button("Start").disabled).toBe(true);
+    fireEvent.click(wind().getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(button("Start").disabled).toBe(false));
+    expect((wind().getByLabelText("Day") as HTMLSelectElement).value).toBe("1779062400");
+  });
+
+  it("a Start still asked for when the task is left does not fly on out of sight", async () => {
+    const view = render(<PilotPanel />);
+    expect(await screen.findByText("B38M")).toBeTruthy();
+    const answer = mocks.resetPilotSimulation.getMockImplementation()!;
+    let reset!: () => void;
+    mocks.resetPilotSimulation.mockImplementationOnce((...args: unknown[]) =>
+      new Promise((resolve) => { reset = () => resolve(answer(...args)); }));
+    fireEvent.click(within(screen.getByLabelText("Live flight")).getByRole("button", { name: "Start" }));
+    view.rerender(<PilotPanel hidden />);
+    await act(async () => reset());
+    await act(async () => { await new Promise((done) => setTimeout(done, 200)); });
+    const steps = mocks.stepPilotSimulation.mock.calls.length;
+    expect(steps).toBeLessThanOrEqual(1);
+    view.rerender(<PilotPanel />);
+    expect(document.querySelector(".pilot-status")?.textContent).toBe("Paused");
+  });
+
+  it("offers no recorded wind at an airport without it, and the switch on then flies the set wind", async () => {
+    mocks.fetchWindDays.mockResolvedValue([]);
+    render(<PilotPanel />);
+    const wind = within(await screen.findByLabelText("Wind"));
+    expect(await wind.findByText("No recorded wind for KRDU.")).toBeTruthy();
+    expect((wind.getByRole("button", { name: "Recorded" }) as HTMLButtonElement).disabled).toBe(true);
+    act(() => mocks.windSwitch.set(true));
+    expect(wind.getByRole("button", { name: "Set" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("a type from the card becomes the start's type and mass", async () => {

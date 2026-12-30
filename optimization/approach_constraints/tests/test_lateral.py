@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from approach_constraints import lateral
-from approach_constraints.segments import LpvFinalSpec
+from optimization.approach_constraints import lateral
+from optimization.approach_constraints.segments import LpvFinalSpec
 
 A = np.array([0.0, 0.0])
 B = np.array([10.0, 0.0])
@@ -17,6 +17,7 @@ def _lpv():
         course_width_m=106.7,
         tdze_m=120.0,
         tch_m=15.24,
+        radius_m=6_380_000.0,
         gpa_deg=3.0,
     )
 

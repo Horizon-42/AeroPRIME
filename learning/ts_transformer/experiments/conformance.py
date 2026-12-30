@@ -5,7 +5,7 @@ sequences and refusals. With ``--executor``, the executor then flies every refer
 way it flies (`autopilot.conformance`), and the new tracks are compared with the reference within the bounds; the
 executor's check needs a conforming labeller (its flights are read again), so it runs only after the labeller's passes.
 When the artefact has closed-loop sentences, the closed-loop reading then reads its reference again
-(`labeller.closed_loop.check`). With ``--edges`` (a census's ``conformance/edges.npz``), the edge features are computed
+(`ts_transformer.autopilot.closed_loop.check`). With ``--edges`` (a census's ``conformance/edges_v3.npz``), the edge features are computed
 again for their reference steps (`post.conformance`). A test artefact is checked by its source's references
 (`labeller.artefact.reference_artefact`, as the readers did). Nothing is written (the references are written with the
 artefact, the spec, the closed-loop sentences and the census).
@@ -16,7 +16,7 @@ the code is checked, not in every run). Run it after a change of the labeller, t
 edge features, and once before a batch of readouts.
 
     python learning/run_ts.py conformance --instructions outputs/learning/POOLED/instruction_language/<artefact> \\
-        [--executor outputs/learning/POOLED/executor/<spec>] [--edges <census>/conformance/edges.npz]
+        [--executor outputs/learning/POOLED/executor/<spec>] [--edges <census>/conformance/edges_v3.npz]
 
 Design: vocabulary.md §7.2 (D73); outline.md (D21). Was `instruction_conformance` and `executor_conformance` (merged
 2026-11-16, the script audit).
@@ -27,13 +27,13 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from labeller import closed_loop
+from ts_transformer.autopilot import closed_loop
 from labeller import conformance as labeller_conformance
 from labeller.artefact import CLOSED_LOOP_DIRECTORY, reference_artefact
 from ts_transformer.autopilot import conformance as executor_conformance
 from ts_transformer.autopilot import replay
 from ts_transformer.post.conformance import require_conforming_edges
-from ts_transformer.repo_layout import REPO_ROOT
+from data_roots import repo_path
 
 
 def _labeller(instructions: Path) -> bool:
@@ -88,15 +88,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--executor", type=Path,
                         help="an executor spec directory that flies the artefact: check it too, and the closed loop "
                              "when the artefact has closed-loop sentences")
-    parser.add_argument("--edges", type=Path, help="a census's edge-feature reference (conformance/edges.npz): check it")
+    parser.add_argument("--edges", type=Path, help="a census's edge-feature reference (conformance/edges_v3.npz): check it")
     args = parser.parse_args(argv)
-    given = args.instructions if args.instructions.is_absolute() else REPO_ROOT / args.instructions
+    given = repo_path(args.instructions)
     instructions = reference_artefact(given)                 # a test artefact is checked by its source's references
     if instructions != given:
         print(f"{given.name} is a test artefact: checked by the references of {instructions.name}")
     passed = _labeller(instructions)
     if args.executor is not None:
-        executor = args.executor if args.executor.is_absolute() else REPO_ROOT / args.executor
+        executor = repo_path(args.executor)
         if passed:
             passed = _executor(executor, instructions)
         else:
@@ -107,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print("closed loop not checked: its check flies with the labeller and the executor")
     if args.edges is not None:
-        passed = _edges(args.edges if args.edges.is_absolute() else REPO_ROOT / args.edges) and passed
+        passed = _edges(repo_path(args.edges)) and passed
     return 0 if passed else 1
 
 

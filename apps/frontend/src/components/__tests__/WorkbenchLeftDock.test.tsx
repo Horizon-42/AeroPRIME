@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-const { appState, setMode, trainingMounts } = vi.hoisted(() => ({
+const { appState, setMode, trainingMounts, pilotMounts } = vi.hoisted(() => ({
   // setSolvePlayable: the Solve panel (mounted for the optimize task) tells the bottom bar whether it can play
   appState: { mode: "evaluation" as string, activeAirportCode: "KRDU", setSolvePlayable: () => {} },
   setMode: vi.fn(),
   trainingMounts: { count: 0 },
+  pilotMounts: { count: 0 },
 }));
 
 vi.mock("../../context/AppContext", () => ({
@@ -18,9 +19,17 @@ vi.mock("../FlightTable", () => ({
   default: ({ flightIds }: { flightIds: string[] }) => <div>FLIGHTS:{flightIds.length}</div>,
 }));
 vi.mock("../EvaluationSummary", () => ({ default: () => <div>EVAL_SUMMARY</div> }));
-vi.mock("../PilotPanel", () => ({
-  default: ({ hidden }: { hidden: boolean }) => <div>PILOT:{hidden ? "hidden" : "shown"}</div>,
-}));
+vi.mock("../PilotPanel", async () => {
+  const { useEffect } = await import("react");
+  return {
+    default: ({ hidden }: { hidden: boolean }) => {
+      useEffect(() => {
+        pilotMounts.count += 1;
+      }, []);
+      return <div>PILOT:{hidden ? "hidden" : "shown"}</div>;
+    },
+  };
+});
 vi.mock("../TrainingPanel", async () => {
   const { useEffect } = await import("react");
   return {
@@ -44,6 +53,7 @@ describe("WorkbenchLeftDock", () => {
     appState.mode = "evaluation";
     appState.activeAirportCode = "KRDU";
     trainingMounts.count = 0;
+    pilotMounts.count = 0;
     vi.clearAllMocks();
   });
 
@@ -115,13 +125,22 @@ describe("WorkbenchLeftDock", () => {
     expect(trainingMounts.count).toBe(3);
   });
 
-  it("shows the PilotPanel in Fly and keeps it, hidden, in Solve", () => {
-    appState.mode = "fly";
+  it("mounts the PilotPanel on its first visit and keeps it, hidden, in every other task", () => {
     const { rerender } = renderDock();
+    const show = (mode: string) => {
+      appState.mode = mode;
+      rerender(<WorkbenchLeftDock flightIds={[]} flightSummaries={{}} />);
+    };
+    show("optimize");
+    expect(screen.queryByText(/PILOT:/)).toBeNull();
+    show("fly");
     expect(screen.getByText("PILOT:shown")).toBeTruthy();
-
-    appState.mode = "optimize";
-    rerender(<WorkbenchLeftDock flightIds={[]} flightSummaries={{}} />);
-    expect(screen.getByText("PILOT:hidden")).toBeTruthy();
+    for (const mode of ["optimize", "evaluation", "training"]) {
+      show(mode);
+      expect(screen.getByText("PILOT:hidden")).toBeTruthy();
+    }
+    show("fly");
+    expect(screen.getByText("PILOT:shown")).toBeTruthy();
+    expect(pilotMounts.count).toBe(1);
   });
 });

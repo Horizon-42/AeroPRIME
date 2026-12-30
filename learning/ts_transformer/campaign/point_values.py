@@ -24,7 +24,7 @@ import torch
 
 from ts_transformer.campaign.window_loop import WindowLoop
 from ts_transformer.campaign.window_result import WindowResult
-from vocabulary.words import COLUMNS
+from ts_transformer.prior.speaker import NUMBERS_PER_ROW
 from ts_transformer.multi import credit
 from ts_transformer.post.branches import STATE_BOUND_M, Sentence
 
@@ -63,10 +63,12 @@ def same_prefix(a: np.ndarray, b: np.ndarray, rows: int, bound_m: float) -> bool
 
 
 def _draws(loop: WindowLoop, numbers: Sequence[np.random.Generator]) -> np.ndarray:
-    """The next row's random numbers of every row of ``loop``: five from each row's own source where it is drawn (the
-    same numbers as when it is drawn alone). A row that left the loop takes none: nothing reads its source after."""
+    """The next row's random numbers of every row of ``loop``: `NUMBERS_PER_ROW` from each row's own source where it
+    is drawn (the same numbers as when it is drawn alone). A row that left the loop takes none: nothing reads its
+    source after."""
     said_now = loop.speaking.said_now() & loop.speaking.held
-    return np.stack([n.random(len(COLUMNS)) if said else np.zeros(len(COLUMNS)) for n, said in zip(numbers, said_now)])
+    return np.stack([n.random(NUMBERS_PER_ROW) if said else np.zeros(NUMBERS_PER_ROW)
+                     for n, said in zip(numbers, said_now)])
 
 
 def _latest(points: Mapping[int, Sequence[int]]) -> dict[int, int]:

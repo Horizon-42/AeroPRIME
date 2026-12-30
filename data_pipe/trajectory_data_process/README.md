@@ -234,7 +234,7 @@ harvest/store.py        complete measured buckets + tracks manifest
 harvest/merge.py        transactional manifest merge + source provenance, no download
 harvest/reclassify.py   no-download reassignment/refitting from stored HAE samples
 harvest/arrivals.py     model-ready crop/filter + arrivals manifest
-harvest/observed.py     datum conversion + evaluation records from the stored event
+observed_evaluation/observed.py     datum conversion + evaluation records from the stored event
 harvest/czml.py         one canonical observed CZML + runway selector metadata
 download_landings.py    airport-list expansion only; no acquisition logic
 arrival_segment.py      final terminal-entry crop and local-circuit rule
@@ -246,13 +246,8 @@ training store, or per-runway landing-file pipeline. Those implementations were 
 
 ## Downstream inputs
 
-Scenario/optimization:
-
-```bash
-conda run -n aeroviz ./py -m flight_scenarios \
-  --input trajectory_data_process/outputs/harvest/KRDU/arrivals/manifest.json \
-  --target-from-threshold
-```
+Scenario/optimization: the optimizer builds its scenarios from the shared windows itself
+(`flight_scenarios.build.scenario_from_rows`); the scenario-set CLI was deleted 2026-11-20.
 
 TS training:
 

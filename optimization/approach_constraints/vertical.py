@@ -12,7 +12,7 @@ Final-segment profile (side view); the glidepath is a straight line aimed at TCH
 
     alt
      │  PFAF ●╲
-     │         ╲╲   glidepath  h_GP(d) = TDZE + TCH + d·tan(GPA)   (a straight line in space)
+     │         ╲╲   glidepath  h_GP(d) = TDZE + TCH + d·tan(GPA) + d²/(2R)   (a straight line in space)
      │           ╲╲ ── + above_m ┐  window the altitude h must stay inside
      │             ╲╲ ── − below_m┘  (below_m kept tight — being LOW is the dangerous side)
      │               ╲● ← TCH above the threshold
@@ -74,25 +74,21 @@ from __future__ import annotations
 
 import math
 
+from final_approach.glidepath import glidepath_height_m
+
 from . import mathx
 
 
 def glidepath_altitude(d, lpv):
-    """⑧ — altitude (m MSL) of the LPV glidepath at horizontal distance ``d`` back from the LTP.
+    """⑧ — altitude (m MSL) of the LPV glidepath at horizontal distance ``d`` back from the LTP: TDZE plus the one
+    glidepath formula (`final_approach.glidepath.glidepath_height_m`, a straight line in space from TCH above the LTP
+    at the GPA, d²/(2R) above the flat line; + and × only, so ``d`` may be a casadi expression)::
 
-    A straight line in space leaving the threshold at ``TCH`` above the LTP, climbing at the GPA
-    (design-doc §3.1b)::
+        h_GP(d) = TDZE + TCH + d · tan(GPA) + d² / (2 R)
 
-        h_GP(d) = TDZE + TCH + d · tan(GPA)
-
-    ``lpv`` carries ``tdze_m``, ``tch_m``, ``gpa_deg``. The GPA is a **constant**, so
-    ``tan(GPA)`` is a constant Python float — multiplying the variable ``d`` by it works for both
-    backends (no ``mathx`` needed here). ``d`` is 0 at the threshold, + toward the PFAF.
-
-    Worked check: TDZE=120, TCH=15.24, GPA=3°, d=1000 → ≈ 187.65 m.
-    Hint: ``return lpv.tdze_m + lpv.tch_m + d * math.tan(math.radians(lpv.gpa_deg))``.
+    ``lpv`` carries ``tdze_m``, ``tch_m``, ``gpa_deg``, ``radius_m``. ``d`` is 0 at the threshold, + toward the PFAF.
     """
-    return lpv.tdze_m + lpv.tch_m + d * math.tan(math.radians(lpv.gpa_deg))
+    return lpv.tdze_m + glidepath_height_m(d, lpv.tch_m, lpv.gpa_deg, lpv.radius_m)
 
 
 def glidepath_window_violation(h, d, lpv, below_m=None, above_m=None):

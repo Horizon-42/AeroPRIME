@@ -284,8 +284,8 @@ def roster_context_keys(path: str | Path) -> list[tuple[str, str]] | None:
     """``(airport, runway)`` pairs from a batch roster, or ``None`` when there is none.
 
     The two batch writers name the airport differently -- the modeling batches per row
-    (``evaluation_export.summary_row``: ``arr_airport``), the harvest's observed batch
-    once at the top (``harvest.observed``: ``summary["airport"]``); both name the
+    (``record_files.summary_row``: ``arr_airport``), the harvest's observed batch
+    once at the top (``observed_evaluation.observed``: ``summary["airport"]``); both name the
     runway per row. Either way the contexts a batch needs are resolved from the roster
     alone, which is what lets the records themselves be streamed instead of
     materialized just to collect their airport codes. ``None`` means the input is not

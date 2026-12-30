@@ -26,6 +26,10 @@ from ts_transformer.tests.test_round_loop import _context, _settings
 from ts_transformer.tests.test_window_loop import setup  # noqa: F401
 
 
+#: the executor and the portability flag of each context opened (the fixture's `open_context`)
+OPENED_WITH: list = []
+
+
 @pytest.fixture
 def campaign(setup, tmp_path, monkeypatch):  # noqa: F811
     """A campaign of one round (its speaking replaced, as the validation readout's test; its selection readout run) and
@@ -46,10 +50,13 @@ def campaign(setup, tmp_path, monkeypatch):  # noqa: F811
         open_campaign(out, inputs, {"head": "x", "dirty": False}, {})
         run_campaign(out, settings, context)
     assert done_rounds(out) == 1
-    opened = []
+    opened, opened_with = [], OPENED_WITH
+    opened_with.clear()
     monkeypatch.setattr(ceiling, "git_state", lambda: {"head": "x", "dirty": False})
     monkeypatch.setattr(ceiling, "open_closed_loop", lambda *a: (None, {}, None))
-    monkeypatch.setattr(ceiling, "open_context", lambda *a, **k: (opened.append((k["splits"], k["formal"])), context)[1])
+    monkeypatch.setattr(ceiling, "open_context", lambda *a, **k: (opened.append((k["splits"], k["formal"])),
+                                                                   opened_with.append((a[0].executor, k["another_executor"])),
+                                                                   context)[2])
     return out, opened
 
 
@@ -115,6 +122,23 @@ def test_a_draw_0_that_is_not_the_round_s_readout_stops_the_read(campaign, tmp_p
     assert not (tmp_path / "ceiling" / "model_0.json").exists()
 
 
+def test_a_stage_c_campaign_is_read_on_its_speak_device_and_another_device_is_refused(campaign, tmp_path, capsys):
+    """12-15: stage C's readout is read on the speak device its rounds recorded (``round.json`` ``speak_device``; the
+    fixture's campaign spoke on the CPU): ``--device cuda`` is refused by name before anything is read, and so is a
+    campaign whose rounds recorded more than one device."""
+    out, opened = campaign
+    with pytest.raises(SystemExit):
+        campaign_ceiling.main(["--campaign", str(out), "--out", str(tmp_path / "ceiling"), "--device", "cuda",
+                               "--models", "0", "--draws", "1"])
+    assert "read its selection on its speak device cpu" in capsys.readouterr().err
+    assert opened == [] and not (tmp_path / "ceiling").exists()
+    assert ceiling.speak_device_refused("cpu", out, 1) is None
+    held = json.loads((out / "round_0" / "round.json").read_text())
+    (out / "round_1").mkdir()
+    (out / "round_1" / "round.json").write_text(json.dumps({**held, "speak_device": "cuda"}))
+    assert "not one" in ceiling.speak_device_refused("cpu", out, 2)
+
+
 def test_d287_a_temperature_reaches_every_read_s_speaker_and_draw_0_is_then_not_checked(campaign, tmp_path,
                                                                                          monkeypatch):
     """D287: ``--temperature`` is the speaker's of every draw's window loop (`round_settings.batch_loop` reads the
@@ -143,6 +167,33 @@ def test_d287_a_temperature_reaches_every_read_s_speaker_and_draw_0_is_then_not_
     with pytest.raises(SystemExit):
         campaign_ceiling.main(_argv(out, tmp_path / "zero", "--models", "0", "--draws", "2", "--temperature", "0"))
     assert not (tmp_path / "zero").exists() and len(opened) == 1
+
+
+def test_a_portability_read_flies_another_executor_and_draw_0_is_then_not_checked(campaign, tmp_path):
+    """``--executor`` (the user 2026-11-19): the windows opened with that spec as another executor than the campaign's
+    (`Start` asks no flown-by), draw 0 not checked against the round (a round.json that differs does not stop it), both
+    specs recorded; the campaign's own spec given is a portability read too (its arm under this checkout's code); with
+    no ``--executor`` the read is the campaign's, draw 0 checked."""
+    out, _ = campaign
+    held = json.loads((out / "round_0" / "round.json").read_text())
+    code = next(iter(held["selection_readout"]))
+    held["selection_readout"][code]["reward_sum"] += 1.0
+    (out / "round_0" / "round.json").write_text(json.dumps(held))
+    other = tmp_path / "other_executor"
+    assert campaign_ceiling.main(_argv(out, tmp_path / "ceiling", "--models", "0", "--draws", "1",
+                                       "--executor", str(other))) == 0
+    assert OPENED_WITH[-1] == (other, True)
+    config = json.loads((tmp_path / "ceiling" / "config.json").read_text())
+    assert (config["executor"], config["campaign_executor"], config["another_executor"]) == (
+        str(other), str(tmp_path / "executor"), True)
+    assert json.loads((tmp_path / "ceiling" / "model_0.json").read_text())["draw0_checked"] is False
+    assert campaign_ceiling.main(_argv(out, tmp_path / "same", "--models", "0", "--draws", "1",
+                                       "--executor", str(tmp_path / "executor"))) == 0
+    assert OPENED_WITH[-1] == (tmp_path / "executor", True)
+    assert json.loads((tmp_path / "same" / "model_0.json").read_text())["draw0_checked"] is False
+    with pytest.raises(SystemExit, match="draw 0 is not the round's selection readout"):
+        campaign_ceiling.main(_argv(out, tmp_path / "own", "--models", "0", "--draws", "1"))
+    assert OPENED_WITH[-1] == (tmp_path / "executor", False)
 
 
 def test_the_options_are_refused_by_name_before_anything_is_read(campaign, tmp_path):

@@ -1,4 +1,5 @@
 import casadi as ca
+from .common import GRAVITY_MPS2
 from .casadi_exprs import isa_density_expr, aerodynamic_coefficients_expr
 from .casadi_coordinates_converter import (
     ecef_to_enu_rotation_matrix_expr,
@@ -51,7 +52,7 @@ def make_dynamics_model():
     )
     Cd, stalled =   aero_coeffs['Cd'], aero_coeffs['stalled']
 
-    g = 9.81  # gravity (m/s^2)
+    g = GRAVITY_MPS2
     # Compute actually load factor
     n = ca.if_else(stalled, 0.5*rho*V**2*Cl_max*S/(m*g), n_cmd)
 
@@ -70,6 +71,7 @@ def make_dynamics_model():
     # Return the dae system
     xdot = ca.vertcat(dxdt, dydt, dhdt, dVdt, dpsidt, dgamadt, dmdt)
     # pack meta parameters 
+    # the aero row in `aircraft.aero_params.AERO_ROW_FIELDS`' order (a symbolic mirror)
     aero_params = ca.vertcat(S, Cl_max, Cd0, k, stall_threshold, k_stall)
 
     p = ca.vertcat(control_vec, aero_params)
@@ -195,6 +197,7 @@ def make_geo_step_from_enu_integrator():
     k = ca.SX.sym('k')  # induced drag factor
     stall_threshold = ca.SX.sym('stall_threshold')  # stall threshold as a fraction of Cl_max
     k_stall = ca.SX.sym('k_stall')  # stall drag coefficient factor
+    # the aero row in `aircraft.aero_params.AERO_ROW_FIELDS`' order (a symbolic mirror)
     aero_params = ca.vertcat(S, Cl_max, Cd0, k, stall_threshold, k_stall)
 
 
@@ -341,6 +344,7 @@ def make_geodetic_dynamics_model(transport: str = "approx"):
     k = ca.SX.sym('k')
     stall_threshold = ca.SX.sym('stall_threshold')
     k_stall = ca.SX.sym('k_stall')
+    # the aero row in `aircraft.aero_params.AERO_ROW_FIELDS`' order (a symbolic mirror)
     aero_params = ca.vertcat(S, Cl_max, Cd0, k, stall_threshold, k_stall)
 
     # Atmosphere + aero use the same simplified models as the ENU RHS.  The
@@ -353,7 +357,7 @@ def make_geodetic_dynamics_model(transport: str = "approx"):
     )
     Cd, stalled = aero_coeffs['Cd'], aero_coeffs['stalled']
 
-    g = 9.81
+    g = GRAVITY_MPS2
     n = ca.if_else(stalled, 0.5 * rho * V**2 * Cl_max * S / (m * g), n_cmd)
     D = 0.5 * rho * V**2 * Cd * S
 
@@ -466,6 +470,7 @@ def make_geodetic_step_integrator(transport: str = "approx"):
     k = ca.SX.sym('k')
     stall_threshold = ca.SX.sym('stall_threshold')
     k_stall = ca.SX.sym('k_stall')
+    # the aero row in `aircraft.aero_params.AERO_ROW_FIELDS`' order (a symbolic mirror)
     aero_params = ca.vertcat(S, Cl_max, Cd0, k, stall_threshold, k_stall)
 
     deg2rad = ca.pi / 180.0

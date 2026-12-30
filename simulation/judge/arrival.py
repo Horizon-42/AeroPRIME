@@ -42,7 +42,7 @@ from judge.thresholds import AssessmentContext
 # the clock); ψ is the one that wraps.
 _TIMED_STATE_KEYS = ("t", *STATE_KEYS)
 _ANGULAR_STATE_KEYS = ("psi",)
-# The control column the speed gate reads (evaluation.record_writer.CONTROL_DECIMALS names the
+# The control column the speed gate reads (judge.record_writer.CONTROL_DECIMALS names the
 # same three: thrust_fraction, bank_rad, load_factor).
 LOAD_FACTOR_KEY = "load_factor"
 # The observed baseline's load factor is inverted from its own ADS-B kinematics over

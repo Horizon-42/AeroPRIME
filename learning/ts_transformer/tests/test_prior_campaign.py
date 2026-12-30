@@ -12,6 +12,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from ts_transformer.campaign.record_fields import MissingFields
+
 from ts_transformer.campaign import prior_plan as campaign_module
 from ts_transformer.campaign import prior_choice as select_module
 from ts_transformer.experiments import prior_select
@@ -96,11 +98,18 @@ def test_a_fold_is_read_only_complete_and_as_the_fold_of_its_arm(tmp_path):
         write_fold(run, "KAAA", 1.0, "E", **kwargs)
         with pytest.raises(ValueError, match="not a fold of E_full_s1337"):
             select_module.arm_score(tmp_path / name, "E", "full", 1337, ["KAAA"])
-    # a fold recorded before the schedule existed reads as `constant` (the old behaviour); a cosine fold is another arm
+    # a fold recorded before the schedule existed is refused by name until the field is added (`add_record_fields`,
+    # its value before: constant); a cosine fold is another arm
+    from ts_transformer.experiments import add_record_fields
+
     write_fold(tmp_path / "old" / "C_full_s1337" / "KAAA", "KAAA", 1.0)
-    config = json.loads((tmp_path / "old" / "C_full_s1337" / "KAAA" / "config.json").read_text())
+    old = tmp_path / "old" / "C_full_s1337" / "KAAA" / "config.json"
+    config = json.loads(old.read_text())
     del config["train_config"]["schedule"]
-    (tmp_path / "old" / "C_full_s1337" / "KAAA" / "config.json").write_text(json.dumps(config))
+    old.write_text(json.dumps(config))
+    with pytest.raises(MissingFields, match="the training values written before schedule existed"):
+        select_module.arm_score(tmp_path / "old", "C", "full", 1337, ["KAAA"])
+    assert add_record_fields.add_fields(old, ["schedule"]) == {"schedule": "constant"}
     assert select_module.arm_score(tmp_path / "old", "C", "full", 1337, ["KAAA"])["score"] == 1.0
     write_fold(tmp_path / "cosine" / "C_full_s1337" / "KAAA", "KAAA", 1.0, schedule="cosine")
     with pytest.raises(ValueError, match="not a fold of C_full_s1337"):
@@ -325,7 +334,7 @@ def test_the_behaviour_check_gives_one_answer_and_sees_a_change_of_the_training_
     assert len(answer["train_loss"]) == 2 and len(answer["words"]) == prior_behaviour.SAID
     with monkeypatch.context() as patch:
         nll = train_module.step_nll
-        patch.setattr(train_module, "step_nll", lambda logits, rows: nll(logits, rows) * 1.0001)
+        patch.setattr(train_module, "step_nll", lambda logits, rows, asked=None: nll(logits, rows, asked) * 1.0001)
         changed = prior_behaviour.behaviour(words, finals(), days)
         assert changed["train_loss"] != answer["train_loss"]
     with monkeypatch.context() as patch:
@@ -335,8 +344,10 @@ def test_the_behaviour_check_gives_one_answer_and_sees_a_change_of_the_training_
 
 
 def test_the_behaviour_check_covers_the_procedure_masks(monkeypatch):
-    """B14, D108: `prior_behaviour` speaks its fixed inputs under the procedure masks: masks whose OCS floor is 100 m up
-    give another answer (the speaker's words or the speaking loop's)."""
+    """B14, D108: `prior_behaviour` speaks its fixed inputs under the procedure masks: masks whose FAF altitude is 600 m
+    up give another answer (the speaker's words and the speaking loop's): the floor it gives bounds the altitude targets
+    of the fixed flights (900 m above E; the speaking loop's are never over the OCS, 2026-12-06: a 1500 m higher OCS
+    changed none of their heights)."""
     from ts_transformer.experiments import prior_behaviour
     from vocabulary.words import Words
     from vocabulary.masks import procedure
@@ -347,14 +358,14 @@ def test_the_behaviour_check_covers_the_procedure_masks(monkeypatch):
     answer = prior_behaviour.behaviour(words, finals(), days)
     values = procedure.final_values
 
-    def raised(finals, width):                                  # the threshold, and so the OCS floor, 100 m up
+    def raised(finals, width):                                  # the FAF altitude 600 m up
         out = values(finals, width)
-        out[..., procedure.cpp.FINAL_FIELDS.index("threshold_m")] += 100.0
+        out[..., procedure.cpp.FINAL_FIELDS.index("faf_m")] += 600.0
         return out
 
     monkeypatch.setattr(procedure, "final_values", raised)
     changed = prior_behaviour.behaviour(words, finals(), days)
-    assert (changed["words"], changed["speaking_loop"]) != (answer["words"], answer["speaking_loop"])
+    assert changed["words"] != answer["words"] and changed["speaking_loop"] != answer["speaking_loop"]
     assert changed["train_loss"] == answer["train_loss"]
 
 
@@ -638,12 +649,14 @@ def test_the_size_runner_refuses_a_configuration_twice_and_one_it_does_not_know(
 
 class HoldoutStandIn(StandIn):
     """The runners of a holdout campaign (`prior_holdout`): a range test writes its choice (a learning rate of each
-    configuration), a run the files `prior_holdout.score` reads, of the values its argv gives. First-seed scores: C best,
-    A within twice the seed scale (the largest difference of a configuration's two seeds: A's, 0.01), E just outside."""
+    configuration), a run the files `prior_holdout.score` reads, of the values its argv gives. First-seed scores: C
+    best (1.390); each configuration within twice ITS OWN seed scale (its two seeds' difference) of it or not: A (scale
+    0.01) and B (0.02) within, E (0.001) and D (0.01) outside — E, better than B at its first seed, by its own small
+    scale."""
 
     RATE = {"A": 2e-3, "B": 1e-3, "C": 8e-4, "D": 5e-4, "E": 6e-4}
     LOSS = {("C", 1337): 1.390, ("A", 1337): 1.405, ("E", 1337): 1.411, ("B", 1337): 1.42, ("D", 1337): 1.45,
-            ("C", 2024): 1.395, ("A", 2024): 1.395}
+            ("C", 2024): 1.395, ("A", 2024): 1.395, ("E", 2024): 1.412, ("B", 2024): 1.40, ("D", 2024): 1.44}
 
     def run(self, step, log):
         self.ran.append(step.name)
@@ -679,8 +692,7 @@ class HoldoutStandIn(StandIn):
         return 0
 
 
-def test_a_holdout_campaign_tests_each_range_then_runs_each_size_at_its_rate_and_the_best_two_again(tmp_path,
-                                                                                                    monkeypatch):
+def test_a_holdout_campaign_tests_each_range_then_runs_each_size_at_its_rate_at_both_seeds(tmp_path, monkeypatch):
     from ts_transformer.experiments import prior_holdout as holdout
 
     monkeypatch.setattr(campaign_module, "load_candidates", lambda instructions: dict.fromkeys(AIRPORTS))
@@ -691,7 +703,7 @@ def test_a_holdout_campaign_tests_each_range_then_runs_each_size_at_its_rate_and
         return campaign_module.open_campaign(campaign, tmp_path / "artefact", tmp_path / "executor", 4.0, git,
                                              conformance=passing, behaviour=same, schema=holdout.HOLDOUT_SCHEMA,
                                              own_inputs={"configurations": list("ABCDE"),
-                                                         "holdout": holdout.settings(False)})
+                                                         "holdout": holdout.settings(False, "full")})
 
     killed = HoldoutStandIn(fail_at="D/s1337")
     with pytest.raises(SystemExit, match="D/s1337 failed"):
@@ -703,10 +715,11 @@ def test_a_holdout_campaign_tests_each_range_then_runs_each_size_at_its_rate_and
     rec = opened()
     campaign_module.run_campaign(campaign, rec, "cpu", runner, lambda line: None, lambda: git,
                                  steps_of=holdout.plan)
-    assert runner.ran == ["D/s1337", "E/s1337", "C/s2024", "A/s2024"]   # the best two by their first-seed score
+    assert runner.ran == ["D/s1337", "E/s1337", *(f"{c}/s2024" for c in "ABCDE")]   # every configuration at both seeds
     for step in holdout.plan(campaign, rec, "cpu"):
         argv = list(step.argv)
         assert "--held-out" not in argv and argv[argv.index("--selection") + 1] == "landed"
+        assert argv[argv.index("--variant") + 1] == "full"
         if step.name.endswith("lr_range"):
             assert argv[argv.index("--lr-range-steps") + 1] == "300" and "--schedule" not in argv
         else:
@@ -715,9 +728,10 @@ def test_a_holdout_campaign_tests_each_range_then_runs_each_size_at_its_rate_and
             assert argv[argv.index("--schedule") + 1] == "cosine"
             assert argv[argv.index("--max-epochs") + 1] == argv[argv.index("--patience") + 1] == "120"
     chosen = holdout.choice(campaign, rec)
-    assert chosen["seed_scale"] == pytest.approx(0.01) and chosen["best_score"] == pytest.approx(1.390)
-    assert chosen["within"] == ["A", "C"] and chosen["chosen"] == "A"     # E at 1.411: just outside 1.390 + 0.02
-    assert set(chosen["runs"]["A"]) == {"1337", "2024"} and set(chosen["runs"]["B"]) == {"1337"}
+    assert chosen["seed_scales"] == pytest.approx({"A": 0.01, "B": 0.02, "C": 0.005, "D": 0.01, "E": 0.001})
+    assert chosen["best_score"] == pytest.approx(1.390)
+    assert chosen["within"] == ["A", "B", "C"] and chosen["chosen"] == "A"   # the fewest parameters of those within
+    assert all(set(chosen["runs"][c]) == {"1337", "2024"} for c in "ABCDE")
     assert chosen["runs"]["C"]["1337"] == {"score": 1.390, "best_epoch": 2, "epochs": 3, "seconds": 30.0,
                                            "parameters": PARAMETERS["C"]}
     assert chosen["lr_range"]["E"] == {"chosen_learning_rate": 6e-4, "minimum_at_last_step": False}
@@ -768,3 +782,36 @@ def test_a_campaign_runs_its_checks_once_a_process_and_its_steps_none(tmp_path, 
                    for s in campaign_module.plan(campaign, rec, "cpu"))
     campaign_module.open_campaign(*opened, behaviour=behaviour, conformance=conformance)
     assert ran == checks + checks                                      # a resume: once again
+
+
+def test_a_holdout_campaign_runs_every_step_on_its_recorded_variant(tmp_path, monkeypatch):
+    """``--variant wind`` (an air-referenced artefact, W5): every step of the plan reads it, and a run of another
+    variant is not the campaign's."""
+    from ts_transformer.experiments import prior_holdout as holdout
+
+    monkeypatch.setattr(campaign_module, "load_candidates", lambda instructions: dict.fromkeys(AIRPORTS))
+    campaign, git = tmp_path / "campaign", {"head": "a" * 40, "dirty": False}
+    record = campaign_module.open_campaign(campaign, tmp_path / "artefact", tmp_path / "executor", 4.0, git,
+                                           conformance=passing, behaviour=same, schema=holdout.HOLDOUT_SCHEMA,
+                                           own_inputs={"configurations": list("AC"),
+                                                       "holdout": holdout.settings(False, "wind")})
+    campaign_module.run_campaign(campaign, record, "cpu", HoldoutStandIn(), lambda line: None, lambda: git,
+                                 steps_of=holdout.plan)
+    for step in holdout.plan(campaign, record, "cpu"):
+        argv = list(step.argv)
+        assert argv[argv.index("--variant") + 1] == "wind"
+    assert holdout.choice(campaign, record)["chosen"] in ("A", "C")
+    config = json.loads((campaign / "A" / "s1337" / "config.json").read_text())
+    config["model_config"]["variant"] = "full"
+    (campaign / "A" / "s1337" / "config.json").write_text(json.dumps(config))
+    with pytest.raises(ValueError, match="not the run A at seed 1337"):
+        holdout.choice(campaign, record)
+
+
+def test_the_instruction_spec_runner_measures_a_words_frame_and_a_kept_spec_keeps_its_own(tmp_path):
+    from ts_transformer.experiments import instruction_spec as runner
+
+    with pytest.raises(SystemExit):
+        runner.main(["--dir", str(tmp_path), "--spec-from", str(tmp_path / "old"), "--words-frame", "air"])
+    with pytest.raises(SystemExit):
+        runner.main(["--dir", str(tmp_path), "--words-frame", "water"])

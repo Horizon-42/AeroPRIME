@@ -64,7 +64,7 @@ and cross-track are taken in the direction of the true path), and `final_time_er
 
 ## 2. Landing rate
 
-Source: the judge, `docs/learning/ts_transformer/two_tier/design/vocabulary.md` §5.8 (`simulation/judge/landing.py`).
+Source: the judge, `docs/learning/ts_transformer/two_tier/design/vocabulary.md` §5.8 (`simulation/landing_judge.py`).
 
 The judge gives **one outcome** to each flight (the first event that occurs). The landing rate is the share of flights whose
 outcome is `landed`:

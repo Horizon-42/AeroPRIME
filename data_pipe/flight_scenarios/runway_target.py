@@ -19,13 +19,13 @@ from pathlib import Path
 from typing import Any
 
 from aerodynamic_model.common import GeodeticState
+from data_roots import CIFP_FILE, RUNWAY_THRESHOLDS_CONFIG
 from aircraft.aircraft_sets import Aircraft
 from geokit import compass_bearing_to_math_enu_rad
+from trajectory_data_process.harvest.airports import load_airport
+from trajectory_data_process.harvest.arrivals import runway_target
 
-_THRESHOLDS_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "trajectory_data_process" / "config" / "runway_thresholds.json"
-)
+_THRESHOLDS_PATH = RUNWAY_THRESHOLDS_CONFIG
 
 
 @lru_cache(maxsize=None)
@@ -36,12 +36,7 @@ def _load_airports(path: Path = _THRESHOLDS_PATH) -> dict[str, Any]:
 @lru_cache(maxsize=None)
 def _harvest_runways(code: str) -> tuple[Any, ...]:
     """``code``'s runways as the harvest builds them (the default configuration and CIFP)."""
-    # Imported here: the harvest imports flight_scenarios (flight identity), so a
-    # module-level import would make the two packages import each other.
-    from evaluation.cli import DEFAULT_CIFP
-    from trajectory_data_process.harvest.airports import load_airport
-
-    return load_airport(code, config_file=_THRESHOLDS_PATH, cifp_file=DEFAULT_CIFP).runways
+    return load_airport(code, config_file=_THRESHOLDS_PATH, cifp_file=CIFP_FILE).runways
 
 
 def find_threshold(airport: str | None, runway: str | None) -> Any | None:
@@ -59,9 +54,6 @@ def published_runway_target(airport: str, runway: str) -> dict[str, Any]:
     (`trajectory_data_process.harvest.arrivals.runway_target` of the harvest's `Runway`, `find_threshold`), the dict the
     arrival manifest writes for every flight landing on it. For a flight the modeling plane holds without its manifest
     row (the shared window layer's record). Refused by name for a runway end the harvest does not build."""
-    # Imported here: the harvest imports flight_scenarios (see `_harvest_runways`).
-    from trajectory_data_process.harvest.arrivals import runway_target
-
     found = find_threshold(airport, runway)
     if found is None:
         raise KeyError(f"{airport} has no runway end {runway!r} in the harvest's runway data")

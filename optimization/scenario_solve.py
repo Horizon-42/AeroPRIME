@@ -30,9 +30,6 @@ if str(_REPO_ROOT) not in sys.path:
 import import_roots  # noqa: E402
 
 import_roots.install()
-_OPT_DIR = Path(__file__).resolve().parent
-if str(_OPT_DIR) not in sys.path:
-    sys.path.insert(0, str(_OPT_DIR))
 
 from flight_scenarios import FlightScenario  # noqa: E402
 from flight_scenarios.procedure_final import (  # noqa: E402
@@ -42,22 +39,22 @@ from flight_scenarios.procedure_final import (  # noqa: E402
 from aircraft.aero_params import stall_speed_ms  # noqa: E402
 from aircraft.openap_performance import openap_airframe  # noqa: E402
 from aerodynamic_model.common import GeodeticState  # noqa: E402
-from collocation import CollocationOptimizer, CollocationSolution  # noqa: E402
-from collocation.components import DEFAULT_MAX_ITERATIONS as _DEFAULT_MAX_ITERATIONS  # noqa: E402
+from optimization.collocation import CollocationOptimizer, CollocationSolution  # noqa: E402
+from optimization.collocation.components import DEFAULT_MAX_ITERATIONS as _DEFAULT_MAX_ITERATIONS  # noqa: E402
 # Single source for the control-mesh defaults (mirrored by the CLI + the pipeline) and for
 # the target-anchored frame tolerance the constrained path validates its procedure against.
-from collocation.optimizer import (  # noqa: E402
+from optimization.collocation.optimizer import (  # noqa: E402
     FRAME_ANCHOR_TOLERANCE_M,
     DEFAULT_N_SEGMENTS,
     DEFAULT_N_SEG_PER_PHASE,
     no_extra_rows,
 )
 from geokit import haversine_m  # noqa: E402
-from procedure.iaf import iaf_paths, path_length_m  # noqa: E402
-from procedure.segments import build_constraint_segments  # noqa: E402
-from evaluation.record_writer import evaluation_record  # noqa: E402
-from optimization_run_config import DEFAULT_MAX_DURATION_S, DEFAULT_ROLLOUT_DT_S, FITTING_SCHEMES  # noqa: E402
-from scenario_replay import (  # noqa: E402
+from optimization.procedure.iaf import iaf_paths, path_length_m  # noqa: E402
+from optimization.procedure.segments import build_constraint_segments  # noqa: E402
+from judge.record_writer import evaluation_record  # noqa: E402
+from optimization.optimization_run_config import DEFAULT_MAX_DURATION_S, DEFAULT_ROLLOUT_DT_S, FITTING_SCHEMES  # noqa: E402
+from optimization.scenario_replay import (  # noqa: E402
     ScenarioOptimization,
     StateSample,
     node_states_to_samples,

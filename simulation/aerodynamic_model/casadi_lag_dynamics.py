@@ -98,8 +98,7 @@ def lag_step():
 
 def parameters(airframe) -> list[float]:
     """The parameter vector ``p`` of an airframe (``aircraft.openap_performance.Airframe``)."""
-    a = airframe.aero
-    return [a.S, a.Cl_max, a.Cd0, a.k, a.stall_threshold, a.k_stall, airframe.max_thrust_n]
+    return [*airframe.aero.row(), airframe.max_thrust_n]
 
 
 class LagState(NamedTuple):

@@ -11,8 +11,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(dirname -- "$SCRIPT_DIR")
 ICAO=$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')
 
-python "$REPO_ROOT/apps/frontend/python/preprocess_procedures.py" \
-  --cifp-root "$REPO_ROOT/data/CIFP/CIFP_260319" \
+"$REPO_ROOT/py" -m airport_data.preprocess_procedures \
   --airport "$ICAO" \
   --include-all-rnav \
   --include-transitions \

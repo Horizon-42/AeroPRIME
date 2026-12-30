@@ -22,7 +22,7 @@ from typing import Any
 
 from aeroviz_backend import paths  # noqa: F401  (the repository's root on sys.path)
 from aeroviz_backend.http_errors import Refused
-from optimization_run_config import FITTING_SCHEMES
+from optimization.optimization_run_config import FITTING_SCHEMES
 
 
 def _whole(settings: dict[str, Any], key: str) -> int:

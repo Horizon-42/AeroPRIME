@@ -7,8 +7,8 @@ from aircraft.build_aircraft_identity_database import (
     DEFAULT_CROSSWALK,
     build_faa_payload,
     load_documented_crosswalk,
-    sha256_file,
 )
+from io_utils import file_sha256
 from aircraft.icao_type_designators import ICAO_CATALOG_SCHEMA, IcaoTypeDesignatorCatalog
 from aircraft.identity import (
     DOCUMENTED_METHOD,
@@ -441,7 +441,7 @@ def test_shipped_identity_was_built_from_the_shipped_crosswalk_and_catalog():
     catalog = IcaoTypeDesignatorCatalog.from_json(ICAO_CATALOG_PATH)
     load_documented_crosswalk(DEFAULT_CROSSWALK, catalog)
     registry = get_default_identity_resolver().faa_registry
-    assert registry["crosswalk_policy"]["documented_crosswalk"]["sha256"] == sha256_file(DEFAULT_CROSSWALK)
+    assert registry["crosswalk_policy"]["documented_crosswalk"]["sha256"] == file_sha256(DEFAULT_CROSSWALK)
     assert registry["source"]["icao_raw_sha256"] == catalog.source["raw_sha256"]
 
 

@@ -25,7 +25,8 @@ def _flown(command: list[float], start_actuators: list[float]) -> tuple[np.ndarr
     """Fly one held command through the executor's plant and return ``(times, geodetic states)`` on a 2 s grid."""
     state, actuators, rows = list(INITIAL_STATE), list(start_actuators), [list(INITIAL_STATE)]
     for _ in range(int(HORIZON_S / QUERY_DT_S)):
-        state, actuators = cpp.detail.plant_step(list(AERO), list(FRAME), MAX_THRUST_N, TIME_CONSTANTS_S, state,
+        state, actuators = cpp.detail.plant_step(list(AERO), list(FRAME), MAX_THRUST_N, TIME_CONSTANTS_S,
+                                                 TIME_CONSTANTS_S[0], state,
                                                  actuators, command, QUERY_DT_S)
         state, actuators = list(state), list(actuators)
         rows.append(state)

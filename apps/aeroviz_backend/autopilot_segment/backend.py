@@ -42,6 +42,7 @@ from ts_transformer.autopilot import replay
 from executor.params import ExecutorParams
 from ts_transformer.campaign import training_flights
 from labeller import training_files
+from landing_judge import FlownWind
 from labeller.artefact import SPLITS, ClosedLoopSentence, load_signals
 from vocabulary.signals import FlightSignals
 from vocabulary.words import COLUMNS, Words
@@ -50,7 +51,9 @@ from data_roots import PUBLISHED_AIRPORTS_ROOT
 from ts_transformer.repo_layout import this_checkout
 
 from aeroviz_backend.autopilot_segment.errors import NotListed, RequestRefused, Superseded
-from aeroviz_backend.autopilot_segment.fly import FlownSegment, apart_from_exported, fly_segment
+from aeroviz_backend.autopilot_segment.fly import (
+    FlownSegment, apart_from_exported, compared_with_export, fly_segment, wind_switched,
+)
 from aeroviz_backend.autopilot_segment.payload import SCHEMA, segment_payload
 from aeroviz_backend.autopilot_segment.prior import PriorSegments
 from aeroviz_backend.autopilot_segment.request import (
@@ -61,6 +64,7 @@ from aeroviz_backend.autopilot_segment.request import (
     require_split,
     required_field,
     whole,
+    wind_on,
 )
 from aeroviz_backend.autopilot_segment.window import WindowSegments
 
@@ -255,6 +259,7 @@ class AutopilotSegmentBackend:
         interval = required_field(payload, "rowIntervalS")
         column_name = required_field(payload, "column")
         row = whole(required_field(payload, "row"), "row")
+        switch = wind_on(payload)
         if column_name not in COLUMNS:
             raise RequestRefused(f"column {column_name!r} is none of {COLUMNS}")
         if isinstance(interval, bool) or not isinstance(interval, (int, float)):
@@ -273,18 +278,22 @@ class AutopilotSegmentBackend:
             flown_set = self.set_flown(sample, item["split"], float(interval), instructions, params, words)
             j = flown_set.position[item["datasetId"]]
             sentence = flown_set.sentences[j]
+            batch, compared = flown_set.batch, compared_with_export(flown_set.batch, switch)
 
             def answer(result: FlownSegment) -> tuple[dict[str, Any], dict[str, Any]]:
-                apart = apart_from_exported(result, item["closedLoop"][f"{float(interval):g}"]["replay"], flown_set.batch,
-                                            j, words.spec.step_s)
+                apart = apart_from_exported(result, item["closedLoop"][f"{float(interval):g}"]["replay"], batch,
+                                            j, words.spec.step_s, compared=compared)
                 return ({"airport": airport, "setId": set_id, "flightKey": flight_key, "datasetId": item["datasetId"],
                          "rowIntervalS": float(interval)},
-                        segment_payload(result, flown_set.batch.geometries[j], float(item["haeMinusMslM"]),
-                                        np.asarray(flown_set.aero[j]), apart))
+                        segment_payload(result, batch.geometries[j], float(item["haeMinusMslM"]),
+                                        np.asarray(flown_set.aero[j]), apart,
+                                        FlownWind.of(wind_switched(batch, switch).flight_winds(), j),
+                                        wind_on=switch, compared=compared))
 
             return Flight(SCHEMA, instructions, executor, record, params,
-                          lambda superseded: fly_segment(flown_set.batch, flown_set.inputs, j, sentence,
-                                                         COLUMNS.index(column_name), row, params, words, superseded),
+                          lambda superseded: fly_segment(batch, flown_set.inputs, j, sentence,
+                                                         COLUMNS.index(column_name), row, params, words, superseded,
+                                                         wind_on=switch),
                           answer)
 
         return self.serve(client, seq, find)

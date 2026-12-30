@@ -1,2 +1,2 @@
-# Generated scenario datasets (./py -m flight_scenarios --output-dir flight_scenarios/outputs)
+# Generated scenario datasets (the scenario-set CLI, deleted 2026-11-20)
 outputs/

@@ -28,7 +28,8 @@ from ts_transformer.campaign.prior_choice import (
     CAMPAIGN_SCHEMA, CHOICE, CONFIGURATIONS, SECOND_SEED, SELECTION, VARIANT, arm_name,
 )
 from labeller.artefact import load_candidates
-from io_utils import GO, utc_now, write_json_atomic
+from io_utils import utc_now, write_json_atomic
+from ts_transformer.campaign.gate import GO
 from ts_transformer.prior.checkpoint import settle_written_claim
 from ts_transformer.prior.speaker import MOST_GO_AROUNDS
 from ts_transformer.prior.training_files import CLAIM_READER

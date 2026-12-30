@@ -1,7 +1,9 @@
-"""An aircraft against a runway, and established on its final: the geometric definition (the two-tier design's D92,
-post_training §3) of the optimizer's judge (`optimization/traffic/runways.py`); the two-tier scene reads its angle limit
-and `relative_to_threshold`, and computes the final's region in C++ (`prior/procedure.Final.inside`, code review §5.5),
-the same region as `inside_final` (`ts_transformer/tests/test_prior_speaker.py`, the region test).
+"""An aircraft against a runway, and the geometry of established on its final (the two-tier design's D92, D279,
+post_training §3): the angle limit, the final's region and the course outside it. The one composition of "established"
+is `vocabulary.established.established_at` (every judge reads it: the window layer's, `traffic_windows.judge`, and
+through it the optimizer's, `optimization/traffic/check.py`); it computes the final's region in C++
+(`vocabulary.masks.procedure.Final.inside`), the same region as `inside_final`
+(`ts_transformer/tests/test_prior_speaker.py`, the region test).
 
 An aircraft is on the final of its runway when it is inside the final — before the threshold and at most the FAF's
 distance before it, along the course, and within the LPV cone's full-scale half-width there (8260.58D; the cone of the
@@ -9,8 +11,7 @@ runway's length, `final_approach.fas_geometry.fas_course_geometry`). It is estab
 `ESTABLISHED_MAX_ANGLE_DEG` of the course and it is either inside the final or on the course outside it
 (`on_course_outside`): beyond the FAF, at most `ESTABLISHED_OUTER_M` before the threshold, and within
 `OUTSIDE_SCALE` of the cone's full-scale half-width there (the two-tier design's D279; the procedure masks keep the
-final's region alone). What is not geometry stays with the caller: no go-around,
-a known track, which runway is in force. Positions are east/north metres in one local frame, tracks compass degrees.
+final's region alone). Positions are east/north metres in one local frame, tracks compass degrees.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import math
 
 import numpy as np
 
-from geokit import NM_M
+from geokit import NM_M, wrap180_deg
 
 from final_approach.fas_geometry import FasCourseGeometry, course_halfwidth_m
 
@@ -36,7 +37,7 @@ ESTABLISHED_OUTER_M = 10.0 * NM_M
 #: the user's decision, 2026-11-07, D279).
 OUTSIDE_SCALE = 0.5
 
-# The approach after a go-around (the procedure masks' rule 8, `vocabulary.masks.procedure.GoAroundRules`; the user,
+# The approach after a go-around (the procedure masks' rule 8, `vocabulary.masks.contracts.Rule.REAPPROACH`; the user,
 # 2026-11-16). The texts: `docs/literature/go_around/README.md`.
 #: P/CG APPROACH GATE (FAA Order JO 7110.65BB, Change 3): "The gate will be established along the final approach course
 #: 1 mile from the final approach fix on the side away from the airport ..."
@@ -62,7 +63,7 @@ def relative_to_threshold(e_m, n_m, track_deg, threshold_e_m: float, threshold_n
     de = np.asarray(e_m) - threshold_e_m
     dn = np.asarray(n_m) - threshold_n_m
     return (-(de * along_e + dn * along_n), de * along_n - dn * along_e,
-            (np.asarray(track_deg) - course_deg + 180.0) % 360.0 - 180.0)
+            wrap180_deg(np.asarray(track_deg) - course_deg))
 
 
 def inside_final(before_m, right_m, faf_m: float, cone: FasCourseGeometry) -> np.ndarray:
@@ -78,11 +79,3 @@ def on_course_outside(before_m, right_m, faf_m: float, cone: FasCourseGeometry) 
     before = np.asarray(before_m)
     return ((before > faf_m) & (before <= ESTABLISHED_OUTER_M)
             & (np.abs(right_m) <= OUTSIDE_SCALE * course_halfwidth_m(before, cone)))
-
-
-def established(before_m, right_m, track_minus_course_deg, faf_m: float, cone: FasCourseGeometry) -> np.ndarray:
-    """Inside the final (`inside_final`) or on the course outside it (`on_course_outside`), and the track within
-    `ESTABLISHED_MAX_ANGLE_DEG` of the course (the difference in degrees, any wrap)."""
-    angle = (np.asarray(track_minus_course_deg) + 180.0) % 360.0 - 180.0
-    return ((inside_final(before_m, right_m, faf_m, cone) | on_course_outside(before_m, right_m, faf_m, cone))
-            & (np.abs(angle) <= ESTABLISHED_MAX_ANGLE_DEG))

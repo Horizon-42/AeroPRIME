@@ -149,7 +149,7 @@ def test_a_worker_that_stopped_is_failed_and_opens_again(service):
 def test_the_routes_answer_with_the_services_codes(service):
     app = AeroVizBackendApp(simulation_backend=object(),
                             dynamics_comparison_backend=object(), observed_trajectory_backend=object(),
-                            traffic_arrivals=object(), solve=service)
+                            solve=service)
     assert app.handle_get("/solve/scenes?line=a&airport=KRDU&span=600")[0] == 503
     assert app.handle_post("/solve/open", {"line": "a"})[0] == 200
     _wait(service, "a", "ready")
@@ -158,7 +158,7 @@ def test_the_routes_answer_with_the_services_codes(service):
     status, body = app.handle_get("/solve/scene?line=a&anchor=KRDU:X_1_a_2&span=300")
     assert status == 200 and body["echo"] == {"op": "scene", "anchor": "KRDU:X_1_a_2", "spanS": 300.0}
     run = {"line": "a", "mode": "single", "anchor": "K", "spanS": 300, "model": "base", "controlled": None,
-           "edits": {}, "seed": 1}
+           "edits": {}, "seed": 1, "windOn": True}
     status, body, _ = app.handle_post("/solve/run", run)
     assert status == 200 and body["echo"] == {"op": "solve", **{k: v for k, v in run.items() if k != "line"}}
     assert app.handle_post("/solve/run", {k: v for k, v in run.items() if k != "seed"})[0] == 400   # every field
@@ -232,15 +232,16 @@ def test_the_worker_refuses_a_request_by_name_before_it_reaches_the_engine():
             raise AssertionError(f"the engine was reached ({name})")
 
     good = {"op": "solve", "anchor": "K", "spanS": 600, "mode": "single", "model": "base", "controlled": None,
-            "edits": {}, "seed": 0}
+            "edits": {}, "seed": 0, "windOn": True}
     for wrong, match in (({"seed": True}, "'seed' is a bool"), ({"spanS": "600"}, "'spanS' is a str"),
-                         ({"edits": []}, "'edits' is a list"), ({"op": "fly"}, "no operation")):
+                         ({"edits": []}, "'edits' is a list"), ({"op": "fly"}, "no operation"),
+                         ({"windOn": 1}, "'windOn' is a int")):
         with pytest.raises(SolveRefused, match=match):
             answer_of(Untouched(), {**good, **wrong}, {})
     with pytest.raises(SolveRefused, match="no field 'model'"):
         answer_of(Untouched(), {k: v for k, v in good.items() if k != "model"}, {})
     # the optimizer's scene takes the same fields but the model and the seed
-    scene = {k: v for k, v in good.items() if k not in ("model", "seed")} | {"op": "optimizerScene"}
+    scene = {k: v for k, v in good.items() if k not in ("model", "seed", "windOn")} | {"op": "optimizerScene"}
     with pytest.raises(SolveRefused, match="'edits' is a list"):
         answer_of(Untouched(), {**scene, "edits": []}, {})
     with pytest.raises(SolveRefused, match="no field 'controlled'"):
@@ -253,31 +254,36 @@ def test_the_worker_refuses_a_request_by_name_before_it_reaches_the_engine():
                         "entryShiftS": 8, "runway": "23R"})["entryShiftS"] == 8.0
 
 
-def test_a_line_whose_two_campaigns_fly_under_other_procedure_rules_is_refused(tmp_path, monkeypatch):
-    """`engine.Line`: the stage C and the stage D campaign of a line read the same inputs; when their `procedure_rules`
-    (the procedure masks' rules) differ the line is refused by name, before anything is opened."""
+def test_a_line_whose_two_campaigns_fly_under_other_masks_is_refused(tmp_path, monkeypatch):
+    """`engine.Line`: the stage C and the stage D campaign of a line read the same inputs; when their mask contracts
+    differ in any rule but the separation mask (stage C flies alone) the line is refused by name, before anything is
+    opened; the stage D campaign's contract reaches the context."""
     from types import SimpleNamespace
 
     from aeroviz_backend.solve import engine
+    from vocabulary.masks.contracts import APPROACH_V6, APPROACH_V6_NO_SEPARATION, APPROACH_V7, contract
 
-    for name in ("c", "d"):
-        (tmp_path / name).mkdir()
-        rules = "full" if name == "d" else "final"
-        (tmp_path / name / "campaign.json").write_text(json.dumps({"inputs": {}, "procedure_rules": rules}))
+    def write(name, masks):
+        (tmp_path / name).mkdir(exist_ok=True)
+        (tmp_path / name / "campaign.json").write_text(json.dumps({"inputs": {}, "masks": masks.name}))
+
+    write("c", APPROACH_V6_NO_SEPARATION)
+    write("d", APPROACH_V7)
     inputs = dict.fromkeys(("prior", "instructions", "executor", "windows", "procedure_root"), "x")
     monkeypatch.setattr(engine, "this_checkout", Path)
     monkeypatch.setattr(engine.round_loop, "inputs_here", lambda given: inputs)
-    settings = lambda r: SimpleNamespace(procedure_rules=r["procedure_rules"], speed_mask="crossing")   # noqa: E731
+    settings = lambda r: SimpleNamespace(masks=contract(r["masks"]), mask_contract=r["masks"],  # noqa: E731
+                                         executor_variation=None, recorded_losses="by_rules")
     monkeypatch.setattr(engine.round_loop, "settings_of", settings)
     monkeypatch.setattr(engine.multi_settings, "multi_settings_of", settings)
     opened = []
     monkeypatch.setattr(engine, "open_context", lambda *a, **k: opened.append(k) or (_ for _ in ()).throw(StopIteration))
     entry = {"id": "l", "label": "l", "singleControl": {"campaign": str(tmp_path / "c")},
              "multiControl": {"campaign": str(tmp_path / "d")}}
-    with pytest.raises(ValueError, match="other procedure rules"):
+    with pytest.raises(ValueError, match="other masks"):
         engine.Line(entry)
     assert not opened
-    (tmp_path / "c" / "campaign.json").write_text(json.dumps({"inputs": {}, "procedure_rules": "full"}))
-    with pytest.raises(StopIteration):                                  # the same rules: on to the context, "full"
+    write("d", APPROACH_V6)
+    with pytest.raises(StopIteration):                                  # only the separation mask differs: opened
         engine.Line(entry)
-    assert opened[0]["procedure_rules"] == "full"
+    assert opened[0]["masks"] == APPROACH_V6

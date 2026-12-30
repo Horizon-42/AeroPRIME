@@ -66,25 +66,21 @@ def corridor(right_of_course_m, track_minus_course_deg, before_threshold_m, half
 
 
 # ---- vertical
-def vertical_tube(distance_m, start_altitude_m: float, target_m: float | None, angle_bounds_deg: tuple[float, float],
-                  tolerance_m: float) -> tuple[np.ndarray, np.ndarray]:
-    """``(lower, upper)`` altitude along the path from the issue point.
-
-    ``angle_bounds_deg`` is the class's ``(lowest, steepest)`` path angle (descending positive,
-    a climb negative); ``target_m`` is the plane the move stops at, ``None`` for "no
-    level-off". A move is bounded by the lines at the two angles, and by the target once reached —
-    the class's direction says from which side (a target on the other side, within the
-    tolerance, holds the tube at the target).
-    """
+def vertical_tube(distance_m, start_altitude_m: float, target_m: float, due_distance_m: float,
+                  tolerance_m: float, *, angle_deg: float | None) -> tuple[np.ndarray, np.ndarray]:
+    """``(lower, upper)`` altitude along the path from the row a target is said at (``distance_m`` from it), each
+    widened by ``tolerance_m``. An angle class (``angle_deg`` the angle said, descending positive): up to the due point
+    (``due_distance_m`` on) between the start altitude and the target (the height its angle reaches there), after it the
+    line through the target at the angle said (`checks.tube_bounds`; the angle held after its step, `executor.vertical`
+    THE ANGLE LAW). A level class (``angle_deg`` None): between the start altitude and the target all along — the
+    executor captures the target with no due point and holds it (`laws.hpp` THE CAPTURE)."""
     s = np.asarray(distance_m, dtype=np.float64)
-    shallow, steep = angle_bounds_deg
-    high = start_altitude_m - s * math.tan(math.radians(shallow))
-    low = start_altitude_m - s * math.tan(math.radians(steep))
-    if target_m is not None:
-        if steep > 0.0:      # a descent class: the lines come down onto the target
-            low, high = np.maximum(low, target_m), np.maximum(high, target_m)
-        else:                # the climb class: the lines go up onto it
-            low, high = np.minimum(low, target_m), np.minimum(high, target_m)
+    if angle_deg is None:
+        return (np.full(s.shape, min(start_altitude_m, target_m) - tolerance_m),
+                np.full(s.shape, max(start_altitude_m, target_m) + tolerance_m))
+    on = target_m - math.tan(math.radians(angle_deg)) * (s - due_distance_m)
+    low = np.where(s <= due_distance_m, min(start_altitude_m, target_m), on)
+    high = np.where(s <= due_distance_m, max(start_altitude_m, target_m), on)
     return low - tolerance_m, high + tolerance_m
 
 

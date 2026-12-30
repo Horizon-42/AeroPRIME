@@ -40,23 +40,24 @@ from typing import Any, Callable
 
 import torch
 
-from labeller.closed_loop import open_closed_loop
+from ts_transformer.autopilot.closed_loop import open_closed_loop
 from ts_transformer.campaign.multi_process import (
     MEASURE_MARGIN, MULTI_PROFILE_SCHEMA, add_process_arguments, process_of, process_refused, rows_of, with_margin,
 )
 from ts_transformer.campaign.multi_round import (
     add_arguments, settings_from, stage_d, start_from,
 )
-from ts_transformer.campaign.multi_settings import span_key
+from traffic_windows.multi import span_key
 from ts_transformer.campaign.round_loop import Stage
 from ts_transformer.campaign.round_speak import SPEAK, measured_kind
-from ts_transformer.campaign.round_settings import Context, open_context
+from ts_transformer.campaign.round_settings import CampaignPaths, Context, open_context
 from ts_transformer.campaign.memory_measure import memory
 from ts_transformer.campaign.speaker_workers import (
     Speakers, available_memory, measured_batches, speak_device_refused, workers_fit,
 )
 from io_utils import utc_now, write_json_atomic
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from ts_transformer.repo_layout import git_state
+from data_roots import repo_path
 
 
 def profile(context: Context, settings: Any, out: Path, speakers: Speakers, stage: Stage,
@@ -105,8 +106,6 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--reversal-weight is not profiled (D260): a campaign with it uses the profile made with 0")
     if args.waste_weight:
         parser.error("--waste-weight is not profiled (D277): a campaign with it uses the profile made with 0")
-    if args.late_weight:
-        parser.error("--late-weight is not profiled (D280): a campaign with it uses the profile made with 0")
     if args.shortfall_weight or args.shortfall_margin:
         parser.error("--shortfall-weight and --shortfall-margin are not profiled (D301): a campaign with them uses the "
                      "profile made with 0")
@@ -125,15 +124,16 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as refused:
         parser.error(str(refused))
     prior_dir, instructions, executor, census, procedure_root, out = (
-        p if p.is_absolute() else REPO_ROOT / p for p in (args.prior, args.instructions, args.executor, args.windows,
+        repo_path(p) for p in (args.prior, args.instructions, args.executor, args.windows,
                                                           args.procedure_root, args.out))
     if out.exists():
         parser.error(f"{out} exists: a profile writes a new directory")
+    paths = CampaignPaths(prior_dir, instructions, executor, census, procedure_root)
     open_closed_loop(instructions, executor)
-    edges_reference = census / "conformance" / "edges.npz"
     device = torch.device(args.device)
-    context = open_context(prior_dir, instructions, executor, edges_reference, torch.device("cpu"), procedure_root,
-                           procedure_rules=settings.procedure_rules, speed_mask=settings.speed_mask, formal=False,
+    context = open_context(paths, torch.device("cpu"), masks=settings.masks, variation=settings.executor_variation,
+                           recorded_traffic=settings.recorded_traffic,
+                           recorded_losses=settings.recorded_losses, formal=False,
                            data=False)
     context = replace(context, **process_of(args))     # before the workers' fork (`Speakers`)
     stage = stage_d()

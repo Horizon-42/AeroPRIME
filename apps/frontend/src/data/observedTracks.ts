@@ -43,7 +43,6 @@ export const NO_OBSERVED_VERDICTS: ObservedVerdicts = {
 export interface ObservedEvaluationSummary {
   total: number;
   verdict_counts: { pass: number; fail: number; indeterminate: number };
-  observed: { event_estimated_rate: number } | null;
   lateral_m: { mean: number } | null;
   vertical_m: { mean_abs: number } | null;
 }
@@ -138,7 +137,7 @@ export function planObservedTracks({
 /**
  * The most flight keys one trajectories request may name. MIRROR of `apps/aeroviz_backend/observed_trajectories.py`
  * `MAX_TRAJECTORIES_PER_RESPONSE` (pinned by `build_scenario_comparison_czml`'s tests): the backend refuses a
- * longer list outright, so a caller with more keys splits them.
+ * longer list outright (the comparison layer does not split its reference request yet: notes/code-health-followups.md).
  */
 export const MAX_FLIGHT_KEYS_PER_REQUEST = 1000;
 
@@ -212,7 +211,6 @@ function isObservedVerdictPayload(value: unknown): value is ObservedVerdictPaylo
 
 function isObservedEvaluationSummary(value: unknown): value is ObservedEvaluationSummary {
   if (!isRecord(value) || !isRecord(value.verdict_counts)) return false;
-  const observed = value.observed;
   const lateral = value.lateral_m;
   const vertical = value.vertical_m;
   return (
@@ -220,7 +218,6 @@ function isObservedEvaluationSummary(value: unknown): value is ObservedEvaluatio
     nonNegativeInteger(value.verdict_counts.pass) &&
     nonNegativeInteger(value.verdict_counts.fail) &&
     nonNegativeInteger(value.verdict_counts.indeterminate) &&
-    (observed === null || (isRecord(observed) && finiteNumber(observed.event_estimated_rate))) &&
     (lateral === null || (isRecord(lateral) && finiteNumber(lateral.mean))) &&
     (vertical === null || (isRecord(vertical) && finiteNumber(vertical.mean_abs)))
   );

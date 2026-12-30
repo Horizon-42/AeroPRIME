@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 
-import ts_transformer.data.data_provenance as data_provenance  # noqa: E402
-from ts_transformer.data.lateral_eligibility import (  # noqa: E402
+import flight_series.data_provenance as data_provenance  # noqa: E402
+from flight_series.lateral_eligibility import (  # noqa: E402
     EVALUATION_REPORT_SCHEMA,
     LATERAL_PASS_ROSTER_SCHEMA,
     build_lateral_pass_roster,

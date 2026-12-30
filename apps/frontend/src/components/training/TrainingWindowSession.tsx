@@ -19,12 +19,11 @@
  * role) opens nothing. A window set holds no records of the speaker: no row inspector (post-training D125). The other aircraft and the
  * loss are drawn in 3D (`useTrainingWindowLayer`; the Draw switches here).
  *
- * A click on a word of the sentence on screen flies its segment live (`useTrainingWindowAutopilot`).
+ * A click on a word of the sentence on screen flies its segment live (`useTrainingAutopilot`).
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, useTrainingCursor } from "../../context/AppContext";
-import useTrainingWindowAutopilot from "../../hooks/useTrainingWindowAutopilot";
 import useTrainingSet from "../../hooks/useTrainingSet";
 import { setTrainingWindowLayer, useTrainingWindowLayers, useTrainingWindowPick } from "../../data/trainingWindowLayers";
 import {
@@ -37,6 +36,8 @@ import {
   otherOf,
   silentFromS,
   TRAINING_WINDOW_START,
+  TRAINING_TRAFFIC_CLASSES,
+  trafficClassOf,
   trainingWindowFlightView,
   trainingWindowSelectionOf,
   type TrainingWindow,
@@ -74,7 +75,7 @@ import { DrawBox, SET_SECTION, LabelSwitches, LayerSwitches, ReadoutLine, STATIS
 import StatisticsSection from "./StatisticsSection";
 import AircraftStrip from "./AircraftStrip";
 import { detailsContext, ExperimentSection, ItemList, SetChooser } from "./SetParts";
-import { runName, setNames, windowSetName } from "../../data/trainingSetNames";
+import { newestFirst, runName, setNames, windowSetName } from "../../data/trainingSetNames";
 import { callsignOfKey } from "../../utils/flightKey";
 import { countText } from "../../utils/countText";
 
@@ -166,6 +167,14 @@ function windowTabs(window: TrainingWindow, aircraft: TrainingWindowAircraft, st
 /** What a set's windows are, as the details page's first section says it (frontend §5.7): a draw, or a window list's
  *  windows and the sentence of what chose them. */
 export function cohortText(cohort: TrainingWindowCohort): string {
+  if (cohort.form === "case") {
+    const n = cohort.numbers;
+    const numbers = n.from === "train"
+      ? `run ${n.draw} of window ${n.place} of round ${n.round}'s training draw`
+      : `draw ${n.draw} of the selection readout's window ${n.place}`;
+    return `Case ${cohort.case}: ${cohort.title}. ${cohort.why} Flown again with the numbers of ${numbers} ` +
+      `(case library ${cohort.library}).`;
+  }
   if (cohort.form === "listed") {
     return `Listed windows: ${cohort.windows} of the ${cohort.listCount} of the window list ${cohort.list} — ${cohort.chose}. ` +
       `Each flew with the numbers of seed ${cohort.seed} and its place in the list, the same in every campaign.` +
@@ -235,8 +244,8 @@ export default function TrainingWindowSession({ airport, stage, sets, details }:
 }) {
   const { mode, setTrainingSelection, setTrainingIntervalS } = useApp();
   const layers = useTrainingWindowLayers();
-  useTrainingWindowAutopilot();
-  const [setId, setSetId] = useState<string | null>(sets[0]?.id ?? null);
+  const listed = useMemo(() => newestFirst(sets), [sets]);
+  const [setId, setSetId] = useState<string | null>(listed[0]?.id ?? null);
   /** The window on screen: its set and its place there (a choice made in another set never selects in this one). */
   const [placed, setPlaced] = useState<{ setId: string; index: number } | null>(null);
   const entry = sets.find((item) => item.id === setId) ?? null;
@@ -353,8 +362,13 @@ export default function TrainingWindowSession({ airport, stage, sets, details }:
   const results = useTrainingSetResults(stage, airport, setId);
   const c = results.status === "ready" ? results.results : null;
   const absent = state.status === "invalid" ? `the set cannot be read: ${state.problem}` : "the set is loading";
-  const roles = { recorded: 0, inserted: 0, moved: 0 };
-  for (const aircraft of window?.traffic ?? []) roles[aircraft.role] += 1;
+  // the window's other aircraft by class, the recorded ones named arrivals beside departures
+  const traffic = { recorded: 0, departure: 0, inserted: 0, moved: 0 };
+  for (const aircraft of window?.traffic ?? []) traffic[trafficClassOf(aircraft)] += 1;
+  const trafficText = {
+    recorded: traffic.departure > 0 ? countText(traffic.recorded, "recorded arrival") : `${traffic.recorded} recorded`,
+    departure: countText(traffic.departure, "recorded departure"), inserted: `${traffic.inserted} inserted`, moved: `${traffic.moved} moved`,
+  };
   const sections: TrainingDetailsSection[] = [
     // the first section always has a body: the set's provenance comes from its index entry, not its sample
     entry === null ? { id: SET_SECTION, title: "The set", body: <p className="training-details-lede">The index lists no set.</p> } : {
@@ -365,8 +379,8 @@ export default function TrainingWindowSession({ airport, stage, sets, details }:
         body: <StatisticsSection table={windowStatistics(sample, c)} results={results} /> },
   ];
 
-  const names = setNames(sets, windowSetName);
-  const choices = sets.map((item) => ({ id: item.id, name: names.get(item.id)!, count: `${item.windows} windows`,
+  const names = setNames(listed, windowSetName);
+  const choices = listed.map((item) => ({ id: item.id, name: names.get(item.id)!, count: `${item.windows} windows`,
     smoke: item.source.smoke || item.source.campaignSmoke }));
   return (
     <>
@@ -392,7 +406,7 @@ export default function TrainingWindowSession({ airport, stage, sets, details }:
                 ? `${TRAINING_WINDOW_KIND_TEXT[window.kind]}${window.c === null ? "" : ` · c ${window.c}`} · ` +
                   `${window.commanded.length} commanded · at most ${mostTrafficAtOnce(window)} recorded at once`
                 : `${TRAINING_WINDOW_KIND_TEXT[window.kind]} · ` + (window.traffic.length === 0 ? "no other aircraft"
-                  : (["recorded", "inserted", "moved"] as const).filter((role) => roles[role] > 0).map((role) => `${roles[role]} ${role}`).join(", "))} />
+                  : TRAINING_TRAFFIC_CLASSES.filter((item) => traffic[item] > 0).map((item) => trafficText[item]).join(", "))} />
               <ReadoutLine name="This round" summary={chosen === LABELLED ? `the labelled sentence${sample.stage === "D" ? "s" : ""} (not flown)`
                 : sample.stage === "D" ? roundReadout(window, shownPlace) : `${roundLabel(sentence.round)}: ${ending(aircraft, sentence, end)}`} />
               {sample.stage === "D"

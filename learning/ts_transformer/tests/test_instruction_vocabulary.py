@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from aerodynamic_model.common import GeodeticState
-from ts_transformer.data.channels import channels_from_states
+from flight_series.channels import channels_from_states
 
 from vocabulary import envelope
 from labeller import measure
@@ -43,7 +43,10 @@ from vocabulary.piecewise import fit_pieces, moving_average
 from vocabulary.signals import FlightSignals
 from labeller.signals import signals_from_series
 from vocabulary.spec import SPEC_SCHEMA, VocabularySpec
-from vocabulary.words import ANGLE_LEVEL, COLUMNS, Words, compass_from_math_rad, math_rad_from_compass, wrap180
+from vocabulary.words import (
+    ALTITUDE, ANGLE_CLASSES, CLIMB, COLUMNS, DESCENT, LEVEL_FLIGHT, Words, compass_from_math_rad, math_rad_from_compass,
+    wrap180,
+)
 from scenes.day_split import SealedDay
 from ts_transformer.tests.support import (
     TEST_HAE_MINUS_MSL_M, TEST_RUNWAY_WIDTH_M, fixture_days, fly_legs, instruction_airport, instruction_flight,
@@ -80,15 +83,6 @@ def test_the_final_descent_tolerance_is_at_most_the_vertical_tolerance():
         instruction_spec(closed_loop_final_vertical_m=0.0)
 
 
-def test_the_two_class_factor_is_above_one():
-    """D199: an angle correction moves two classes only while its start error is more than the factor times the
-    tolerance; at 1 or below, every correction would start two classes away."""
-    assert instruction_spec().closed_loop_two_class_factor == 2.0
-    for factor in (1.0, 0.9):
-        with pytest.raises(ValueError, match="at or below 1"):
-            instruction_spec(closed_loop_two_class_factor=factor)
-
-
 def test_the_final_descent_lateral_tolerance_is_at_most_the_lateral_tolerance():
     """Y_final (the user, 2026-10-12), the closed loop's lateral tolerance while "no level-off" is in force, is the
     smaller one; equal to Y is the reading before it."""
@@ -118,13 +112,9 @@ def test_from_dict_refuses_a_missing_or_an_extra_key_and_another_reading_rule():
     ({"altitude_segment_steps_m": (60.0, 120.0)}, "one step per segment top"),
     ({"go_around_along_m": (3000.0, -10000.0)}, "increasing pair"),
     ({"heading_step_deg": 7.0}, "does not divide 360"),
-    ({"heading_lead_s": 3.0}, "not a whole number of steps"),
-    ({"heading_lead_s": -2.0}, "not a whole number of steps"),
-    ({"angle_lead_s": 3.0}, "not a whole number of steps"),
-    ({"angle_lead_s": -2.0}, "not a whole number of steps"),
-    ({"speed_lead_s": 5.0}, "not a whole number of steps"),
-    ({"descent_angle_edges_deg": [-0.5, 3.0, 2.6, 3.7, 10.0]}, "edges must increase"),
-    ({"descent_angle_centres_deg": [0.8, 2.1, 3.0, 11.0]}, "inside its class"),
+    ({"descent_angle_max_deg": 0.5}, "level_angle_deg at or above the steepest descent"),
+    ({"climb_angle_max_deg": 0.4}, "level_angle_deg at or above the steepest descent or climb"),
+    ({"ability_share": 0.0}, "ability_share 0.0 outside"),
 ])
 def test_the_spec_refuses_inconsistent_values(changes, message):
     with pytest.raises(ValueError, match=message):
@@ -132,11 +122,11 @@ def test_the_spec_refuses_inconsistent_values(changes, message):
 
 
 # ---- words
-def test_the_columns_are_five_and_the_class_counts_are_the_designs():
-    """§3.1: runway, heading, altitude, angle, speed; 72 headings, 40 levels + "no level-off", level + 4 descents +
-    climb, 47 speeds + "unspecified" (each column's "unchanged" apart)."""
-    assert COLUMNS == ("runway", "heading", "altitude", "angle", "speed")
-    assert Words(spec()).class_counts() == {"heading": 72, "altitude": 41, "angle": 6, "speed": 48}
+def test_the_columns_are_four_and_the_class_counts_are_the_designs():
+    """Stage B handover §2.1: runway, heading, altitude, speed (no angle column); 72 headings, 3 angle classes and
+    40 level classes, 47 speeds (each column's "unchanged" apart)."""
+    assert COLUMNS == ("runway", "heading", "altitude", "speed")
+    assert Words(spec()).class_counts() == {"heading": 72, "altitude": 43, "speed": 47}
 
 
 @pytest.mark.parametrize("course", [90.0, 122.3, 242.7, 302.3, 358.0, 2.0])
@@ -164,44 +154,54 @@ def test_relative_headings_lie_in_the_half_open_circle():
 
 def test_altitude_words_are_the_40_levels_of_three_segments():
     """D22: 60 m steps 0–1,260 m, 120 m to 2,700 m, 450 m to 5,400 m; ε is half the larger gap to a level's neighbours
-    + 10 m — half the segment's step, except at a segment's top level, which takes the next segment's half step."""
+    + 10 m — half the segment's step, except at a segment's top level, which takes the next segment's half step. The
+    lowest level's band reaches half a step below E; no band lies lower (a target never lies below the runway)."""
     words = Words(spec())
     levels = words.altitude_levels
     assert len(levels) == 40 == words.n_altitude_levels
     assert levels.tolist() == [*np.arange(0.0, 1261.0, 60.0), *np.arange(1380.0, 2701.0, 120.0),
                                *np.arange(3150.0, 5401.0, 450.0)]
-    assert [words.altitude_tolerance_m(i) for i in (0, 20, 21, 22, 32, 33, 34, 39)] == [
+    level = words.level_class
+    assert [words.altitude_tolerance_m(level(i)) for i in (0, 20, 21, 22, 32, 33, 34, 39)] == [
         40.0, 40.0, 70.0, 70.0, 70.0, 235.0, 235.0, 235.0]
-    assert words.altitude_tolerance_m(words.altitude_no_level_off) == 40.0
-    assert words.altitude_level_m(words.altitude_index(914.0)) == 900.0
-    assert words.altitude_level_m(words.altitude_index(630.0)) == 600.0          # a tie goes to the lower level
-    assert words.altitude_level_m(words.altitude_index(1319.0)) == 1260.0
-    assert words.altitude_level_m(words.altitude_index(1321.0)) == 1380.0
-    assert words.altitude_level_m(words.altitude_index(5600.0)) == 5400.0
-    assert words.altitude_level_m(words.altitude_no_level_off) is None
+    assert words.altitude_level_m(level(words.altitude_index(914.0))) == 900.0
+    assert words.altitude_level_m(level(words.altitude_index(630.0))) == 600.0   # a tie goes to the lower level
+    assert words.altitude_level_m(level(words.altitude_index(1319.0))) == 1260.0
+    assert words.altitude_level_m(level(words.altitude_index(1321.0))) == 1380.0
+    assert words.altitude_level_m(level(words.altitude_index(5600.0))) == 5400.0
+    assert words.altitude_index(-30.0) == 0 and words.lower[ALTITUDE][level(0)] == -30.0
+    assert words.band_value(ALTITUDE, level(0), 1.0) == 30.0 == words.band_value(ALTITUDE, level(1), 0.0)   # tiled
+    with pytest.raises(ValueError, match="an angle class"):
+        words.altitude_level_m(DESCENT)
     for outside in (5626.0, -31.0):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="outside"):
             words.altitude_index(outside)
 
 
-def test_angle_classes_follow_the_edges():
+def test_the_angle_classes_are_the_three_bands_of_12_04():
+    """The user, 2026-12-07 (the 12-04 bands kept): climb [−15°, −0.5°], level flight [−0.5°, 0.5°], descent
+    [0.5°, 10°] (descending positive) are the first `ANGLE_CLASSES` altitude classes; a boundary angle goes to the
+    class nearer level; an angle beyond the steepest raises; an angle class says no level."""
     words = Words(spec())
-    assert words.angle_index(-0.2) == 1           # nearly flat inside a descent keeps a descent class
-    assert words.angle_index(3.0) == 3
-    assert words.angle_index(10.0) == 4
-    assert words.angle_index(-2.0) == words.angle_climb
-    assert words.angle_bounds(3) == (2.6, 3.7)
-    assert words.angle_bounds(ANGLE_LEVEL) == (0.0, 0.0)
-    with pytest.raises(ValueError):
-        words.angle_index(12.0)
-    with pytest.raises(ValueError):
-        words.angle_index(-20.0)
+    assert ANGLE_CLASSES == 3 and (CLIMB, LEVEL_FLIGHT, DESCENT) == (0, 1, 2)
+    bands = [(words.band_value(ALTITUDE, c, 0.0), words.band_value(ALTITUDE, c, 1.0)) for c in range(ANGLE_CLASSES)]
+    assert bands == [pytest.approx((-15.0, -0.5)), pytest.approx((-0.5, 0.5)), pytest.approx((0.5, 10.0))]
+    assert [words.angle_word(a)[0] for a in (-15.0, -0.5, 0.0, 0.5, 3.0, 10.0)] == [
+        CLIMB, LEVEL_FLIGHT, LEVEL_FLIGHT, LEVEL_FLIGHT, DESCENT, DESCENT]
+    index, position = words.angle_word(3.0)
+    assert words.band_value(ALTITUDE, index, position) == pytest.approx(3.0)
+    for outside in (-15.01, 10.01):
+        with pytest.raises(ValueError, match="outside"):
+            words.angle_word(outside)
+    assert not words.is_level_class(DESCENT) and words.is_level_class(ANGLE_CLASSES)
 
 
-def test_speed_words_and_unspecified():
+def test_speed_words_are_speeds_only():
     words = Words(spec())
     assert words.speed_mps(words.speed_index(101.0)) == 100.0
-    assert words.speed_mps(words.speed_unspecified) is None
+    assert words.speed_mps(words.n_speed_levels - 1) == 250.0
+    with pytest.raises(ValueError):
+        words.speed_mps(words.n_speed_levels)              # v29: no "unspecified" class after the speeds
     with pytest.raises(ValueError):
         words.speed_index(10.0)
 
@@ -250,7 +250,7 @@ def test_the_candidates_are_the_ends_with_a_published_vertical_path_with_the_con
 def test_a_flight_landed_on_no_candidate_is_refused_and_counted_by_runway(monkeypatch):
     """D78: the signals runner's chunk keeps the flights landed on a candidate; one landed on another end is refused,
     counted by its runway, and counted in no other number (its type, its dynamics)."""
-    from ts_transformer.data import series as series_module
+    from flight_series import series as series_module
     from ts_transformer.experiments import instruction_signals
     from labeller import signals as signals_module
 
@@ -274,8 +274,8 @@ def test_a_flight_landed_on_no_candidate_is_refused_and_counted_by_runway(monkey
 def test_the_signals_keep_a_flight_with_one_lookback_and_one_row_after_it():
     """The artefact's population: a built flight is kept when it has ``seq_len`` observed rows and one supervision row
     after them (`instruction_signals.long_enough`)."""
-    from ts_transformer.data.series_settings import SeriesSettings
-    from ts_transformer.data.series import FlightSeries
+    from flight_series.series_settings import SeriesSettings
+    from flight_series.series import FlightSeries
     from ts_transformer.experiments.instruction_signals import long_enough
 
     config = SeriesSettings()
@@ -327,12 +327,15 @@ def test_each_candidate_carries_its_published_vertical_path_into_candidates_json
 
     end = dict(ident="23R", lat=35.8937988, lon=-78.7779999, course_deg=225.3)
     geometry = airport_geometry("KRDU", [_guided(**end, threshold_crossing_height_m=16.5, published_glidepath_deg=3.1)])
-    assert geometry.candidates[0].vertical_path == VerticalPath(16.5, 3.1, 60.0)
+    from flight_scenarios.procedure_final import procedure_skeleton
+
+    missed = procedure_skeleton("KRDU", "23R").missed_altitude_m          # M from the CIFP (the user, 2026-12-06)
+    assert geometry.candidates[0].vertical_path == VerticalPath(16.5, 3.1, 60.0, missed)
     write_candidates(tmp_path, {"KRDU": geometry})
     assert load_candidates(tmp_path)["KRDU"] == geometry
     record = json.loads((tmp_path / "candidates.json").read_text(encoding="utf-8"))
     assert record["airports"]["KRDU"]["candidates"][0]["vertical_path"] == {
-        "crossing_height_m": 16.5, "glidepath_deg": 3.1, "decision_height_m": 60.0}
+        "crossing_height_m": 16.5, "glidepath_deg": 3.1, "decision_height_m": 60.0, "missed_altitude_m": missed}
     (tmp_path / "old").mkdir()
     (tmp_path / "old" / "candidates.json").write_text(json.dumps({**record, "schema": "ts-instruction-candidates-v2"}),
                                                       encoding="utf-8")
@@ -417,17 +420,27 @@ def test_signals_from_a_series_are_an_unwrapped_compass_track_in_the_airport_fra
 
 
 # ---- envelopes
-def test_the_vertical_tube_stops_at_the_target():
-    low, high = envelope.vertical_tube(np.array([0.0, 1000.0, 20000.0]), 1200.0, 900.0, (2.6, 3.7), 25.0)
-    assert low[0] == pytest.approx(1175.0) and high[0] == pytest.approx(1225.0)
-    assert high[1] == pytest.approx(1200.0 - 1000.0 * math.tan(math.radians(2.6)) + 25.0)
-    assert (low[2], high[2]) == pytest.approx((875.0, 925.0))
-    low, high = envelope.vertical_tube(np.array([0.0, 10000.0]), 900.0, 1500.0, (-15.0, -0.5), 25.0)
-    assert (low[1], high[1]) == pytest.approx((900.0 + 10000.0 * math.tan(math.radians(0.5)) - 25.0, 1525.0))
-    # the class's direction clamps: a climb class whose target sits just below the start holds
-    # the tube at the target instead of opening it upward
-    low, high = envelope.vertical_tube(np.array([0.0, 10000.0]), 910.0, 900.0, (-15.0, -0.5), 25.0)
-    assert (low[1], high[1]) == pytest.approx((875.0, 925.0))
+def test_the_vertical_tube_holds_the_band_until_the_due_point_then_the_angle_said():
+    """Stage B handover §2.2: up to the due point (one step on) the tube lies between the start height and the target;
+    after it, the line through the target at the angle said (the angle held after its step; the user 2026-12-07: not
+    the start-to-target slope, which under the ramp is the step's mean angle); a level class (no due point: the
+    executor captures the target) between the start height and the target all along; each widened by the
+    tolerance."""
+    angle = math.degrees(math.atan(50.0 / 1000.0))             # 50 m a step of 1000 m
+    distance = np.array([0.0, 500.0, 1000.0, 1500.0])
+    low, high = envelope.vertical_tube(distance, 1200.0, 1150.0, 1000.0, 25.0, angle_deg=angle)
+    assert low[:3] == pytest.approx([1125.0] * 3) and high[:3] == pytest.approx([1225.0] * 3)
+    assert (low[3], high[3]) == pytest.approx((1125.0 - 25.0, 1125.0 + 25.0))      # 50 m a step: 25 m in 500 m
+    low, high = envelope.vertical_tube(distance, 900.0, 950.0, 1000.0, 10.0, angle_deg=-angle)        # a climb
+    assert (low[0], high[0]) == pytest.approx((890.0, 960.0))
+    assert (low[3], high[3]) == pytest.approx((965.0, 985.0))
+    low, high = envelope.vertical_tube(np.array([0.0]), 900.0, 880.0, 0.0, 10.0, angle_deg=3.0)   # said at the last row: no step on
+    assert (low[0], high[0]) == pytest.approx((870.0, 910.0))
+    low, high = envelope.vertical_tube(distance, 1200.0, 1150.0, 1000.0, 25.0, angle_deg=None)    # a level class
+    assert low.tolist() == pytest.approx([1125.0] * 4) and high.tolist() == pytest.approx([1225.0] * 4)
+    # a target the ramp leaves above the straight line: after it, the angle said, not the start-to-target slope
+    low, high = envelope.vertical_tube(distance, 1200.0, 1170.0, 1000.0, 25.0, angle_deg=angle)
+    assert (low[3], high[3]) == pytest.approx((1145.0 - 25.0, 1145.0 + 25.0))
 
 
 def test_the_corridor_widens_with_distance():
@@ -480,14 +493,6 @@ def test_moving_average_keeps_length_and_pads_with_the_ends():
 
 
 # ---- measurements
-def test_descent_classes_recover_separated_clusters():
-    rng = np.random.default_rng(0)
-    angles = np.concatenate([rng.normal(c, 0.05, 400) for c in (0.8, 2.0, 3.0, 4.5)])
-    fit = measure.fit_descent_classes(angles, np.full(len(angles), 5000.0), 4)
-    assert fit["centres_deg"] == pytest.approx([0.8, 2.0, 3.0, 4.5], abs=0.05)
-    assert fit["edges_deg"][0] == measure.DESCENT_FLOOR_DEG and fit["edges_deg"][-1] == measure.DESCENT_CEILING_DEG
-
-
 def test_the_corridor_contains_every_bins_p99():
     rng = np.random.default_rng(1)
     distance = rng.uniform(0.0, 29000.0, 200000)
@@ -537,25 +542,6 @@ def test_the_level_offs_are_measured_above_the_airport_elevation(geometry):
     assert len(heights[0]) >= 1 and heights[0][0] == pytest.approx(887.0 - 60.0, abs=2.0)
 
 
-def test_every_fitted_angle_comes_with_rounder_candidates_and_the_fit_each_leaves():
-    """D15: the fitted descent centres / inner edges and the climb centre, each rounded to 0.5°, 0.25° and 0.1°, with the
-    end-of-piece height error each leaves; the fitted row is `fit_descent_classes`'s own error."""
-    rng = np.random.default_rng(0)
-    angle = np.concatenate((rng.normal(3.0, 0.2, 300), rng.normal(1.0, 0.2, 300), rng.normal(-1.5, 0.3, 40)))
-    length = rng.uniform(500.0, 3000.0, len(angle))
-    fit = measure.fit_descent_classes(angle, length, 4)
-    climb, climb_length, _ = measure.climb_pieces(angle, length, np.zeros(len(angle)), 15.0)
-    rows = measure.rounding_candidates(angle, length, fit["centres_deg"], fit["edges_deg"], climb, climb_length, 1.47)
-    assert set(rows) == {"fitted", "0.5", "0.25", "0.1"}
-    assert rows["fitted"]["descent_end_height_error_m"] == pytest.approx(fit["end_height_error_m"])
-    assert rows["0.5"]["climb_centre_deg"] == 1.5 and rows["0.1"]["climb_centre_deg"] == 1.5
-    assert all(c * 4 == round(c * 4) for c in rows["0.25"]["descent_centres_deg"])
-    assert rows["0.5"]["descent_edges_deg"][0] == measure.DESCENT_FLOOR_DEG
-    climbs = measure.climb_distribution(climb, climb_length)
-    assert climbs["pieces"] == 40 and 1.0 < climbs["length_weighted_deg"]["p50"] < 2.0
-    assert rows["fitted"]["climb_end_height_error_m"] == pytest.approx(measure.climb_end_error(climb, climb_length, 1.47))
-
-
 GLIDE = 70.0 * np.tan(np.radians(3.0))
 #: Level eastbound at 840 m, a climb at 3 m/s (G false) to 900 m, then the labeller tests' go-around: a 3° descent on the
 #: final of 09, a climb straight ahead at 8 m/s (G true, read as two pieces), a level-off (G ends there), a downwind with
@@ -566,17 +552,16 @@ def climb_then_go_around(climb=(15, 3.0)):
             (20, 0, 70, 0), (104, 0, 70, -GLIDE)]
 
 
-#: Without a go-around: a climb at 40 m/s (past the climb class) and a downwind, a base and a final.
+#: Without a go-around: a climb at 40 m/s (past the steepest climb) and a downwind, a base and a final.
 STEEP_CLIMB = [(30, 0, 70, 0), (6, 0, 70, 40.0), (60, 0, 70, 0), (30, -6, 70, 0), (100, 0, 70, 0), (30, -6, 70, 0),
                (20, 0, 70, 0), (104, 0, 70, -GLIDE)]
 
 
-def test_the_climb_nominal_is_fitted_on_the_climbs_with_g_false_inside_the_climb_class():
+def test_the_climb_readout_lists_the_climbs_with_g_false_up_to_the_steepest_climb():
     """A33 (D54, D28, D19): each move piece says whether G is true at its first row, as the labeller reads the flight
-    (from the go-around row to the runway word that ends it); the climb nominal is the length-weighted median of the
-    climbs with G false and at most the climb class's largest angle — a go-around's climb (flown at the go-around angle),
-    a climb in a flight whose vertical reading is refused (G not known) and a climb past the class are left out and
-    counted."""
+    (from the go-around row to the runway word that ends it); the climb readout lists the climbs with G false and at
+    most the steepest climb — a go-around's climb, a climb in a flight whose vertical reading is refused (G not known)
+    and a climb past the steepest climb are left out and counted."""
     airport = instruction_airport()
     provisional = measure.provisional_spec()
 
@@ -594,19 +579,18 @@ def test_the_climb_nominal_is_fitted_on_the_climbs_with_g_false_inside_the_climb
     assert go_around == [0.0, 1.0, 1.0, 0.0]          # the first climb, the go-around's, the downwind's after G ends
     assert climb.tolist() == [angles[0], angles[3]] and all(2.0 < c < 2.6 for c in climb)     # 3 m/s at 70 m/s
     assert counts == {"climb_pieces": 4, "kept": 2,
-                      "left_out": {"G true": 2, "vertical reading refused": 0, "above the climb class": 0}}
-    # a go-around in a flight whose vertical reading the labeller refuses (a climb past the class): G is not known
+                      "left_out": {"G true": 2, "vertical reading refused": 0, "above the steepest climb": 0}}
+    # a climb past the steepest in a flight with a go-around: its angle words cannot say it, the labeller refuses the
+    # flight by name (`labeller.vertical`, THE ANGLES); the readout leaves its climbs out, G unread
     flight, go_around, angles, (climb, _, counts) = measured(climb_then_go_around((6, 40.0)), 840.0)
-    with pytest.raises(Refused, match="path angle out of range"):
+    with pytest.raises(Refused, match="altitude angle out of range"):
         read_flight(flight, airport, instruction_spec())
-    assert np.isnan(go_around).all() and len(go_around) == 5 and len(climb) == 0
-    assert counts["left_out"] == {"G true": 0, "vertical reading refused": 5, "above the climb class": 0}
-    # without a go-around G is false whatever the labeller says of the reading; the climb past the class is left out
+    assert np.isnan(go_around).all() and (angles[3:] > 15.0).all() and len(climb) == 0     # G unread: all left out
+    assert counts["left_out"] == {"G true": 0, "vertical reading refused": 5, "above the steepest climb": 0}
+    # without a go-around G is false whatever the labeller says of the reading; the climb past the steepest is left out
     flight, go_around, angles, (climb, _, counts) = measured(STEEP_CLIMB, 700.0)
     assert go_around == [0.0, 0.0] and (angles > 15.0).all() and len(climb) == 0
-    assert counts["left_out"] == {"G true": 0, "vertical reading refused": 0, "above the climb class": 2}
-    with pytest.raises(ValueError, match="no climb piece"):
-        measure.climb_centre(climb, np.zeros(0))
+    assert counts["left_out"] == {"G true": 0, "vertical reading refused": 0, "above the steepest climb": 2}
 
     angle = -np.array([1.0, 2.0, 3.0, 4.0, 16.0, 5.0, 6.0, 0.2])     # 0.2° climbs less than the descent floor: a descent
     lengths = np.array([1000.0, 1000.0, 3000.0, 1000.0, 1000.0, 1000.0, 1000.0, 1000.0])
@@ -614,8 +598,9 @@ def test_the_climb_nominal_is_fitted_on_the_climbs_with_g_false_inside_the_climb
     climb, length, counts = measure.climb_pieces(angle, lengths, go_around, 15.0)
     assert climb.tolist() == [1.0, 2.0, 3.0, 4.0]
     assert counts == {"climb_pieces": 7, "kept": 4,
-                      "left_out": {"G true": 1, "vertical reading refused": 1, "above the climb class": 1}}
-    assert measure.climb_centre(climb, length) == 3.0           # 3° holds half the length; the plain median is 2.5°
+                      "left_out": {"G true": 1, "vertical reading refused": 1, "above the steepest climb": 1}}
+    climbs = measure.climb_distribution(climb, length)
+    assert climbs["pieces"] == 4 and climbs["length_weighted_deg"]["p50"] == 3.0   # 3° holds half the length
 
 
 def test_the_grid_fit_finds_a_known_grid_in_synthetic_level_offs():
@@ -698,7 +683,7 @@ def test_the_artefact_round_trips_and_refuses_overwrites_and_other_specs(tmp_pat
         load_sentences(tmp_path, "train", spec(heading_tolerance_deg=5.0))
     sentences = load_sentences(tmp_path, "train", one)
     assert sentences["words"].tolist() == reading.words.tolist() * 2 and sentences["signal_index"].tolist() == [1, 0]
-    assert sentences["words"].shape[1] == 5 and len(sentences["instruction_row"]) == 2 * len(reading.instructions)
+    assert sentences["words"].shape[1] == 4 and len(sentences["instruction_row"]) == 2 * len(reading.instructions)
     assert sentences["go_around_offsets"].tolist() == [0, 1, 2] and sentences["runway_again_row"].tolist() == [9, 9]
     assert "join_row" not in sentences and "labeller_code_sha256" not in sentences      # D73: no digest of code
     # a sentence file of another schema (an old artefact) is refused by its name
@@ -893,7 +878,7 @@ def test_a_landing_is_a_low_crossing_near_the_centreline():
 def test_the_parallel_limit_in_the_airport_frame_agrees_with_the_harvest_s_in_its_runway_frame():
     """One rule (`final_approach.parallel_cross_limit_m`; the spec's landing constants are the harvest's, imported by
     `labeller.measure`), two projections of the other thresholds: the airport plane and the runway's HAE frame."""
-    from evaluation.cli import DEFAULT_CIFP, DEFAULT_CONFIG
+    from data_roots import CIFP_FILE, RUNWAY_THRESHOLDS_CONFIG
     from final_approach.assign import LandingScreen
     from trajectory_data_process.harvest.airports import load_airport
     from trajectory_data_process.harvest.threshold_event import _runway_bracket_cross_limit
@@ -913,7 +898,7 @@ def test_the_parallel_limit_in_the_airport_frame_agrees_with_the_harvest_s_in_it
         return out
 
     for code in ("KMSY", "KRDU", "KSJC", "KSMF", "KSTL"):
-        runways = tuple(load_airport(code, config_file=DEFAULT_CONFIG, cifp_file=DEFAULT_CIFP).runways)
+        runways = tuple(load_airport(code, config_file=RUNWAY_THRESHOLDS_CONFIG, cifp_file=CIFP_FILE).runways)
         geometry = airport_geometry(code, runways)                                       # every end a parallel partner
         assert [c.ident for c in geometry.candidates] == sorted(r.ident.upper() for r in guided(code, runways))  # D78
         for runway in guided(code, runways):
@@ -922,64 +907,72 @@ def test_the_parallel_limit_in_the_airport_frame_agrees_with_the_harvest_s_in_it
             theirs = _runway_bracket_cross_limit(runway, runways, fallback_m=LandingScreen().threshold_radius_m)
             assert mine == pytest.approx(theirs, abs=1.0), (code, runway.ident)
     # a runway whose parallel partner is not a candidate (no published target) is still capped by it
-    runways = tuple(load_airport("KSJC", config_file=DEFAULT_CONFIG, cifp_file=DEFAULT_CIFP).runways)
+    runways = tuple(load_airport("KSJC", config_file=RUNWAY_THRESHOLDS_CONFIG, cifp_file=CIFP_FILE).runways)
     whole = airport_geometry("KSJC", runways)
     alone = replace(whole, candidates=tuple(c for c in whole.candidates if c.ident == "30L"))
     assert landing_cross_limit_m(alone, 0, one.landing_cross_limit_m, one.parallel_course_delta_deg) == pytest.approx(
         _runway_bracket_cross_limit(next(r for r in runways if r.ident == "30L"), runways, fallback_m=1000.0), abs=1.0)
 
 
-def test_the_spec_takes_the_chosen_row_of_the_rounding_candidates_and_refuses_another_name():
-    """D15, D56: `instruction_spec --candidate` writes the descent nominals and edges and the climb nominal of the row
-    the user chose; the outer edges stay; a name that is no row is refused."""
-    from labeller import measure
-
-    rng = np.random.default_rng(0)
-    angle = np.concatenate((rng.uniform(0.5, 5.0, 400), -rng.uniform(1.0, 2.0, 20)))
-    length = rng.uniform(500.0, 5000.0, len(angle))
-    climb, climb_length, _ = measure.climb_pieces(angle, length, np.zeros(len(angle)), 15.0)
-    candidates = measure.rounding_candidates(angle, length, [1.51, 2.45, 3.09, 4.45], [-0.5, 1.98, 2.77, 3.77, 10.0],
-                                             climb, climb_length, 1.47)
-    assert list(candidates) == list(measure.CANDIDATE_NAMES)
-    assert measure.candidate_values(candidates, "0.25") == {
-        "descent_angle_edges_deg": (-0.5, 2.0, 2.75, 3.75, 10.0), "descent_angle_centres_deg": (1.5, 2.5, 3.0, 4.5),
-        "climb_angle_centre_deg": 1.5}
-    assert measure.candidate_values(candidates, "fitted")["descent_angle_centres_deg"] == (1.51, 2.45, 3.09, 4.45)
-    with pytest.raises(ValueError, match="no candidate '0.2'"):
-        measure.candidate_values(candidates, "0.2")
-
-
-def test_the_spec_runner_measures_only_with_a_candidate_a_grid_the_final_tolerances_and_the_leads_and_keeps_a_spec_only_without(
+def test_the_spec_runner_measures_only_with_a_grid_the_final_tolerances_and_the_choices_and_keeps_a_spec_only_without(
         tmp_path, capsys):
-    """D15, D56, D58, D66, Y_final, executor design D7: measuring needs the user's choices of the angles, the grid,
-    Y_final, H_final and the leads; --spec-from keeps a spec and takes none — refused before any file is read; a name
-    that is no row is refused."""
+    """D56, D58, D66, Y_final: measuring needs the user's choices of the grid, Y_final, H_final, the class widths and
+    the decoy share; --spec-from keeps a spec and takes none — refused before any file is read; a name that is no row
+    is refused; a choice the spec's rules refuse is refused by them."""
     from ts_transformer.experiments import instruction_spec
 
     y_final, h_final = ["--closed-loop-final-lateral-m", "15"], ["--closed-loop-final-vertical-m", "10"]
-    finals, lead = [*y_final, *h_final], ["--angle-lead-s", "4", "--speed-lead-s", "4"]
-    for argv in ([], ["--candidate", "0.25"], ["--grid", "fitted"], ["--candidate", "0.25", "--grid", "d22"], finals,
-                 ["--candidate", "0.25", *finals], ["--candidate", "0.25", "--grid", "d22", *finals], lead,
-                 ["--candidate", "0.25", "--grid", "d22", *h_final, *lead],             # Y_final missing
-                 ["--candidate", "0.25", "--grid", "d22", *y_final, *lead],             # H_final missing
-                 ["--candidate", "0.25", "--grid", "d22", *finals, *lead, "--spec-from", str(tmp_path / "other")],
-                 [*finals, "--spec-from", str(tmp_path / "other")]):
+    finals = [*y_final, *h_final]
+    widths = ["--heading-step-deg", "2.5", "--speed-step-mps", "5", "--decoy-share", "0"]
+    for argv in ([], ["--grid", "fitted"], ["--grid", "d22", *finals], finals, widths,
+                 ["--grid", "d22", *h_final, *widths],             # Y_final missing
+                 ["--grid", "d22", *y_final, *widths],             # H_final missing
+                 ["--grid", "d22", *finals, *widths, "--spec-from", str(tmp_path / "other")],
+                 [*finals, "--spec-from", str(tmp_path / "other")],
+                 ["--decoy-share", "0.4", "--spec-from", str(tmp_path / "other")]):   # kept: the spec's own share
         with pytest.raises(SystemExit):
             instruction_spec.main(["--dir", str(tmp_path / "new"), *argv])
-        assert ("measuring needs --candidate, --grid, --closed-loop-final-lateral-m, --closed-loop-final-vertical-m, "
-                "--angle-lead-s and --speed-lead-s" in capsys.readouterr().err)
-    for lateral, value, angle_s, speed_s in (("15", "15.5", "4", "4"), ("15", "0", "4", "4"), ("15", "nan", "4", "4"),
-                                             ("30.5", "10", "4", "4"), ("0", "10", "4", "4"), ("15", "10", "3", "4"),
-                                             ("15", "10", "-2", "4"), ("15", "10", "4", "3")):   # the spec's own rules
+        assert ("measuring needs --grid, --closed-loop-final-lateral-m, --closed-loop-final-vertical-m, "
+                "--heading-step-deg, --speed-step-mps and --decoy-share" in capsys.readouterr().err)
+    with pytest.raises(SystemExit):                       # a kept spec keeps its words frame
+        instruction_spec.main(["--dir", str(tmp_path / "new"), "--spec-from", str(tmp_path / "other"),
+                               "--words-frame", "air"])
+    assert "--spec-from keeps that spec's words frame" in capsys.readouterr().err
+    for lateral, value, step, decoy in (("15", "15.5", "2.5", "0"), ("15", "0", "2.5", "0"), ("15", "nan", "2.5", "0"),
+                                        ("30.5", "10", "2.5", "0"), ("0", "10", "2.5", "0"), ("15", "10", "7", "0"),
+                                        ("15", "10", "2.5", "1.5")):          # the spec's rules
         with pytest.raises(SystemExit):
-            instruction_spec.main(["--dir", str(tmp_path / "new"), "--candidate", "0.25", "--grid", "d22",
+            instruction_spec.main(["--dir", str(tmp_path / "new"), "--grid", "d22",
                                    "--closed-loop-final-lateral-m", lateral, "--closed-loop-final-vertical-m", value,
-                                   "--angle-lead-s", angle_s, "--speed-lead-s", speed_s])
-        assert ("--closed-loop-final-lateral-m / --closed-loop-final-vertical-m / --angle-lead-s / --speed-lead-s:"
-                in capsys.readouterr().err)
-    for argv in (["--candidate", "0.2", "--grid", "d22", *finals, *lead],
-                 ["--candidate", "0.25", "--grid", "d21", *finals, *lead]):
+                                   "--heading-step-deg", step, "--speed-step-mps", "5", "--decoy-share", decoy])
+        assert "the user's choices:" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        instruction_spec.main(["--dir", str(tmp_path / "new"), "--grid", "d21", *finals, *widths])
+    assert "invalid choice" in capsys.readouterr().err
+    for gone in (["--candidate", "0.25"], ["--angle-lead-s", "0"], ["--positions", "exact"]):   # v29's choices: none now
         with pytest.raises(SystemExit):
-            instruction_spec.main(["--dir", str(tmp_path / "new"), *argv])
-        assert "invalid choice" in capsys.readouterr().err
+            instruction_spec.main(["--dir", str(tmp_path / "new"), "--grid", "d22", *finals, *widths, *gone])
+        assert "unrecognized arguments" in capsys.readouterr().err
     assert not (tmp_path / "new").exists()
+    from labeller import measure
+    assert measure.heading_step_values(2.5) == {"heading_step_deg": 2.5, "heading_tolerance_deg": 3.25}
+
+
+def test_a_spec_is_built_at_the_users_choices_and_the_values_fixed_by_choice():
+    """`measure.build_spec` takes the heading class width (and the tolerance that follows it), the speed class width,
+    the decoy share and the words frame among the user's choices; the steepest descent and climb and the labels'
+    share of the executor's ability are the design's (`measure.SUGGESTED`)."""
+    from dataclasses import replace
+
+    from labeller import measure
+    from ts_transformer.tests.support import instruction_spec
+
+    measured = {name: getattr(instruction_spec(), name) for name in measure.MeasuredValues.__dataclass_fields__}
+    choices = replace(measure.PROVISIONAL_CHOICES, heading_step_deg=2.5, decoy_share=0.4, words_frame="air")
+    spec = measure.build_spec(measure.MeasuredValues(**measured), closed_loop_final_lateral_m=15.0,
+                              closed_loop_final_vertical_m=7.5, choices=choices)
+    assert (spec.heading_step_deg, spec.heading_tolerance_deg, spec.decoy_share, spec.words_frame) == (2.5, 3.25, 0.4,
+                                                                                                    "air")
+    assert (spec.descent_angle_max_deg, spec.climb_angle_max_deg, spec.ability_share) == (10.0, 15.0, 0.7)
+    assert spec.flyable_angles_deg() == pytest.approx((-10.5, 7.0))
+    assert spec.flyable_angles_deg(1.0) == pytest.approx((-15.0, 10.0))

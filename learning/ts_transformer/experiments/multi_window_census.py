@@ -40,7 +40,7 @@ from typing import Any, Sequence
 import numpy as np
 
 from flight_scenarios.procedure_final import DEFAULT_PROCEDURE_ROOT
-from labeller.closed_loop import open_closed_loop
+from ts_transformer.autopilot.closed_loop import open_closed_loop
 from ts_transformer.campaign.multi_draw import takeover_rule
 from traffic_windows.kinds import judged_window, kind_window
 from ts_transformer.campaign.round_settings import split_data
@@ -48,19 +48,19 @@ from labeller.artefact import load_candidates, load_spec
 from io_utils import utc_now, write_json_atomic
 from ts_transformer.multi.census import takeover_summary
 from ts_transformer.campaign.flyable import flown_aligned
-from traffic_windows.multi import Anchors, left_out
+from traffic_windows.multi import SPANS_S, Anchors, left_out
 from traffic_windows.runways import airport_separation
 from traffic_windows.kind_names import WINDOW_KINDS
 from traffic_windows.scene import Window
 from labeller.procedure import airport_finals
-from data_roots import OUTPUTS
-from ts_transformer.repo_layout import REPO_ROOT, git_state
+from data_roots import OUTPUTS, repo_path
+from ts_transformer.repo_layout import git_state
 
 CENSUS_SCHEMA = "multi-window-census-d232-v1"
 #: The splits a census reads (never val).
 CENSUS_SPLITS = ("train", "select")
-#: The spans T_w of the multi-aircraft campaigns (min).
-SPANS_MIN = (5.0, 10.0, 20.0)
+#: The spans T_w of stage D's windows (`traffic_windows.multi.SPANS_S`), min.
+SPANS_MIN = tuple(span_s / 60.0 for span_s in SPANS_S)
 #: The seed of a sample and of the random numbers of each window.
 SEED = 1337
 
@@ -119,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--procedure-root", type=Path, default=DEFAULT_PROCEDURE_ROOT,
                         help="the CIFP procedures of the finals (prior §7 item 6)")
     args = parser.parse_args(argv)
-    instructions, executor, out, procedure_root = (p if p.is_absolute() else REPO_ROOT / p for p in (
+    instructions, executor, out, procedure_root = (repo_path(p) for p in (
         args.instructions, args.executor, args.out, args.procedure_root))
     if out.exists():
         parser.error(f"{out} exists; a census is written to a new directory")

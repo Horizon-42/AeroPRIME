@@ -31,6 +31,7 @@ import numpy as np
 
 from ts_transformer.autopilot import replay
 from labeller import training_files
+from landing_judge import FlownWind
 from labeller.artefact import SEALED_READINGS, SPLITS
 from vocabulary.words import COLUMNS
 from ts_transformer.prior.checkpoint import written_claim
@@ -38,16 +39,18 @@ from ts_transformer.repo_layout import this_checkout
 from ts_transformer.prior import training_files as prior_files
 
 from aeroviz_backend.autopilot_segment.errors import NotListed, RequestRefused
-from aeroviz_backend.autopilot_segment.fly import FlownSegment, apart_from_exported, fly_segment
+from aeroviz_backend.autopilot_segment.fly import (
+    FlownSegment, apart_from_exported, compared_with_export, fly_segment, wind_switched,
+)
 from aeroviz_backend.autopilot_segment.payload import segment_payload
 from aeroviz_backend.autopilot_segment.request import (Flight, page_request, require_airport, require_split,
-                                                       required_field, whole)
+                                                       required_field, whole, wind_on)
 
 #: MIRROR of `apps/frontend/src/data/trainingPriorAutopilot.ts` (`TRAINING_PRIOR_AUTOPILOT_SCHEMA`); the reader refuses
 #: anything else by name. A name changes with the payload's shape, on both sides, in one change. v1 (B6, 2026-10-05):
 #: stage A's segment answer with the sentence it flew (a sample of the prior's, or the closed-loop sentence).
 #: v2 (the user, 2026-10-12: a crossing's ``evaluation`` (the evaluation's verdict on an approach crossing,
-#: `judge.landing_verdict`) beside its ``decision`` (the decision-altitude check, a record); the outcomes ``landed`` /
+#: `landing_judge.landing_verdict`) beside its ``decision`` (the decision-altitude check, a record); the outcomes ``landed`` /
 #: ``landing_failed``.
 SCHEMA = "aeroviz-autopilot-prior-segment-v2"
 #: The request's ``sentence`` that names the flight's closed-loop sentence. MIRROR of `trainingPriorAutopilot.ts`
@@ -172,6 +175,7 @@ class PriorSegments:
         which = required_field(payload, "sentence")
         column_name = required_field(payload, "column")
         row = whole(required_field(payload, "row"), "row")
+        switch = wind_on(payload)
         if column_name not in COLUMNS:
             raise RequestRefused(f"column {column_name!r} is none of {COLUMNS}")
         if which != CLOSED_LOOP:
@@ -204,20 +208,23 @@ class PriorSegments:
             flown_set = service.set_flown(sample, item["split"], interval, instructions, params, words)
             j = flown_set.position[item["datasetId"]]
             batch, inputs, sentence = flown_set.batch, flown_set.inputs, flown_set.sentences[j]
+            compared = compared_with_export(batch, switch)
             if said is not None:
                 batch, sentence = on_words(batch, j, sentence, np.array(said["words"], dtype=np.int16), words)
 
             def answer(result: FlownSegment) -> tuple[dict[str, Any], dict[str, Any]]:
                 exported = item["closedLoop"][f"{interval:g}"]["replay"] if said is None else said
-                apart = apart_from_exported(result, exported, batch, j, words.spec.step_s)
+                apart = apart_from_exported(result, exported, batch, j, words.spec.step_s, compared=compared)
                 return ({"airport": airport, "setId": set_id, "flightKey": flight_key, "sentence": which,
                          "datasetId": item["datasetId"], "rowIntervalS": interval},
                         segment_payload(result, batch.geometries[j], float(item["haeMinusMslM"]),
-                                        np.asarray(flown_set.aero[j]), apart))
+                                        np.asarray(flown_set.aero[j]), apart,
+                                        FlownWind.of(wind_switched(batch, switch).flight_winds(), j),
+                                        wind_on=switch, compared=compared))
 
             return Flight(SCHEMA, instructions, executor, record, params,
                           lambda superseded: fly_segment(batch, inputs, j, sentence, COLUMNS.index(column_name), row,
-                                                         params, words, superseded),
+                                                         params, words, superseded, wind_on=switch),
                           answer)
 
         return self.backend.serve(client, seq, find)

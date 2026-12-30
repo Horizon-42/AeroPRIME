@@ -35,18 +35,17 @@ from labeller.training_files import TrainingFiles
 #: it within the executor's bound. Each round's losses of separation are the window's, each with its two aircraft, the
 #: ones responsible for it and whether it costs W. The vocabulary block holds ``angleLeadS`` and ``speedLeadS``; a tube
 #: and a speed span hold their ``firstRow``. A crossing holds its ``evaluation`` (the evaluation's verdict on an
-#: approach crossing, `judge.landing_verdict`; outcomes ``landed`` / ``landing_failed``) beside its ``decision`` (the
+#: approach crossing, `landing_judge.landing_verdict`; outcomes ``landed`` / ``landing_failed``) beside its ``decision`` (the
 #: decision-altitude check, a record). Each round's instruction sequence holds its ``wordProbability``, a field only the
-#: view draws: absent in a set exported before it, it reads as "not recorded". A set's cohort is ``drawn`` or ``listed``
+#: view draws: absent in a set exported before it, it reads as "not recorded". A set's cohort is ``drawn``, ``case`` (one
+#: case of the case library, `experiments.case_export`) or ``listed``
 #: (a window list's path, sha256, sentence and count); a ``listed`` cohort names the ``seed`` of the numbers its windows
 #: flew with and the airport's listed windows not found among the campaign's select windows (``notFound``). A listed
 #: window is found by its identity, not by its place in a selection.
 INDEX_SCHEMA = "aeroviz-training-window-index-v5"
 INDEX_FILE = "index_post_v5.json"
-SAMPLE_SCHEMA = "aeroviz-training-window-sample-v9"
-#: The sets written before the procedure file, still read (the user, 2026-11-14): v8 differs only in holding a
-#: procedure block, which no reader reads.
-EARLIER_SAMPLE_SCHEMAS = ("aeroviz-training-window-sample-v8",)
+#: v10: no earlier sample is read (v9 and v8 hold the speed word "unspecified", which instruction-v9 does not have).
+SAMPLE_SCHEMA = "aeroviz-training-window-sample-v10"
 SAMPLE_FILE = "sample.json"
 SET_KIND = "training-windows"
 
@@ -54,8 +53,7 @@ SET_KIND = "training-windows"
 MULTI_INDEX_FILE = "index_multi_v3.json"
 
 #: Stage C's Training files.
-FILES = TrainingFiles(index_schema=INDEX_SCHEMA, index_file=INDEX_FILE, sample_schema=SAMPLE_SCHEMA, set_kind=SET_KIND,
-                      earlier_sample_schemas=EARLIER_SAMPLE_SCHEMAS)
+FILES = TrainingFiles(index_schema=INDEX_SCHEMA, index_file=INDEX_FILE, sample_schema=SAMPLE_SCHEMA, set_kind=SET_KIND)
 #: Stage D's Training files: stage C's format under stage D's index.
 MULTI_FILES = TrainingFiles(index_schema=INDEX_SCHEMA, index_file=MULTI_INDEX_FILE, sample_schema=SAMPLE_SCHEMA,
-                            set_kind=SET_KIND, earlier_sample_schemas=EARLIER_SAMPLE_SCHEMAS)
+                            set_kind=SET_KIND)

@@ -10,8 +10,8 @@
  *    oblique view the airborne line is displaced from them — the trace is what they are read against.
  *  • THE FLOWN PATH (a closed-loop reading): the states the executor flew from the first predicted step
  *    when it was told the sentence at the chosen Δ, in its kind's colour beside the observed track (frontend §3 item 11:
- *    the closed loop teal, the base's sample magenta, a post-trained round yellow-green), its ground trace dashed, where
- *    it ended — named with the judge's outcome — and the DA POINT of the threshold crossing, green when the check
+ *    the closed loop teal, the base's sample magenta, a post-trained round yellow-green), its ground trace dashed, the
+ *    judge's outcome as a label where it ended, and the DA POINT of the threshold crossing, green when the check
  *    passed, red when it did not (its values in the label). Those two labels are under Draw "Failure labels".
  *  • NO POINT FOR EACH CORRECTION WORD (the user, 2026-11-08: in stage A the closed-loop reading adds most of the words — 74
  *    of 83 on a KRDU flight at Δ 2 s — and their points covered the flown path): a correction is the sentence bar's orange
@@ -36,8 +36,8 @@
  * would otherwise be re-draped on every switch.
  *
  * THE SELECTED WORD (`trainingColumn`, its word in force at the cursor) is the only thing highlighted: its own envelope
- * turns yellow (a line) or keeps its hue deepened with a yellow edge (a fill); the rows it is in force are drawn yellow
- * over the track, and its issue is marked with its name. Every other word's envelope recedes (its colours faded). Moving
+ * turns yellow (a line) or keeps its hue deepened with a yellow edge (a fill); the rows it is in force have a yellow
+ * outline along the track, and its issue is marked with its name. Every other word's envelope recedes (its colours faded). Moving
  * the cursor within one word repaints nothing. Selecting a flight frames it once; the cursor never moves the camera.
  * It reads the cursor, which moves on every hover over a chart: call it from a leaf (`TrainingScene`), never from the
  * app shell, or every hover re-renders the whole workbench.
@@ -92,7 +92,7 @@ import {
   groundLine,
   lonLatHeights,
   fixMarker,
-  marker,
+  textMarker,
   planDegrees,
   showLabels,
   TRAINING_ENTITY,
@@ -132,6 +132,15 @@ function applySwitches(viewer: Cesium.Viewer, layerIds: LayerIds, layers: Traini
   }
 }
 
+/** The outcome's label where the flown path ends; no mark (the line ends there). */
+function flownEndLabel(flown: { lon: number[]; lat: number[]; altitudeHaeM: number[] }, outcome: keyof typeof TRAINING_OUTCOME_TAG, css: string): EntityOptions {
+  const end = flown.lon.length - 1;
+  return textMarker(TRAINING_ENTITY.flownEnd, "Where the flown path ends",
+    Cesium.Cartesian3.fromDegrees(flown.lon[end], flown.lat[end], flown.altitudeHaeM[end]), css,
+    // above and to the LEFT of the end, right-aligned: the DA label sits above-right, the runway designators below
+    { text: `flown: ${TRAINING_OUTCOME_TAG[outcome]}`, offset: [-12, -30], origin: Cesium.HorizontalOrigin.RIGHT });
+}
+
 /** Every entity of the flight's scene at one reading, added once; the ids each Draw switch shows and hides. */
 function buildScene(viewer: Cesium.Viewer, selection: TrainingSelection, reading: TrainingReading): { layerIds: LayerIds; remove: () => void } {
   const { flight, candidates } = selection;
@@ -152,7 +161,7 @@ function buildScene(viewer: Cesium.Viewer, selection: TrainingSelection, reading
       `${designated ? "Threshold of the landing runway" : "Threshold of a candidate runway"} ${candidate.ident}: course ${candidate.courseDeg.toFixed(1)}°`,
       Cesium.Cartesian3.fromDegrees(candidate.lonDeg, candidate.latDeg, candidate.elevationM + candidate.haeMinusMslM),
       "threshold", designated ? TRAINING_DESIGNATED_COLOR : TRAINING_CANDIDATE_COLOR, designated ? THRESHOLD_PX : THRESHOLD_PX - 6,
-      candidate.ident, candidate.courseDeg));
+      { text: candidate.ident }, candidate.courseDeg));
   }
 
   if (envelopes !== null) {
@@ -228,29 +237,26 @@ function buildScene(viewer: Cesium.Viewer, selection: TrainingSelection, reading
       Cesium.Cartesian3.fromDegreesArrayHeights(lonLatHeights(flown)),
       steps === null ? flown.tS.map(() => hue) : steps.map((step) => (step === 1 || step === 2 ? TRAINING_DEVIATION_COLOR[step] : hue)), 3)
       .forEach((run) => add(["flown"], run));
-    const end = flown.lon.length - 1;
-    add(["flown"], marker(TRAINING_ENTITY.flownEnd, "Where the flown path ends",
-      Cesium.Cartesian3.fromDegrees(flown.lon[end], flown.lat[end], flown.altitudeHaeM[end]), hue, 9,
-      `flown: ${TRAINING_OUTCOME_TAG[replay.outcome]}`,
-      // above and to the LEFT of the end, right-aligned: the DA label sits above-right, the runway designators below
-      new Cesium.Cartesian2(-12, -30), Cesium.HorizontalOrigin.RIGHT));
+    add(["flown"], flownEndLabel(flown, replay.outcome, hue));
     const decision = replay.crossing?.decision ?? null;
     if (decision !== null) {
       add(["flown"], fixMarker(TRAINING_ENTITY.decision, `DA check of the flown trajectory: ${decisionText(decision)}`,
         Cesium.Cartesian3.fromDegrees(decision.lonDeg, decision.latDeg, decision.heightMslM + flight.haeMinusMslM), "waypoint",
         decision.passed ? TRAINING_DECISION_PASS_COLOR : TRAINING_DECISION_FAIL_COLOR, DA_CHECK_PX,
-        `DA ${decision.passed ? "✓" : "✗"} · ${Math.abs(decision.aboveGlidepathM).toFixed(0)} m ` +
-        `${decision.aboveGlidepathM >= 0 ? "above" : "below"} glidepath · ${Math.abs(decision.rightM).toFixed(0)} m ` +
-        `${decision.rightM >= 0 ? "right" : "left"} of course`, undefined,
-        // above and to the right of the point: the runway designators are labelled below theirs
-        new Cesium.Cartesian2(14, -34)));
+        {
+          text: `DA ${decision.passed ? "✓" : "✗"} · ${Math.abs(decision.aboveGlidepathM).toFixed(0)} m ` +
+            `${decision.aboveGlidepathM >= 0 ? "above" : "below"} glidepath · ${Math.abs(decision.rightM).toFixed(0)} m ` +
+            `${decision.rightM >= 0 ? "right" : "left"} of course`,
+          // above and to the right of the point: the runway designators are labelled below theirs
+          offset: [14, -34],
+        }));
     }
   }
   return { layerIds, remove: group.remove };
 }
 
 /** THE SELECTED WORD: its own envelope yellow (or its fill deepened, its edge yellow), every other word's faded, the
- *  rows it is in force yellow over the track and its issue named. Returns the undo. */
+ *  rows it is in force outlined in yellow and its issue labelled. Returns the undo. */
 function paintFocus(
   viewer: Cesium.Viewer, selection: TrainingSelection, reading: TrainingReading, column: TrainingColumn, wordRow: number,
   judgedShown: boolean,
@@ -324,8 +330,8 @@ function paintFocus(
       group.add({
         id: TRAINING_ENTITY.focusStretch, name: "Where the selected instruction is in force",
         polyline: {
+          // an outline of the track it lies on: no depth-fail material, whose dashes would be drawn over the track
           positions: Cesium.Cartesian3.fromDegreesArrayHeights(stretch), width: 7, material: colour(TRAINING_WORD_COLOR, 0.85),
-          depthFailMaterial: new Cesium.PolylineDashMaterialProperty({ color: colour(TRAINING_WORD_COLOR, 0.5) }),
         },
       });
     }
@@ -333,10 +339,7 @@ function paintFocus(
     group.add({
       id: TRAINING_ENTITY.focusIssue, name: "The selected instruction, where it was said",
       position: Cesium.Cartesian3.fromDegrees(judged.lon[point], judged.lat[point], judged.altitudeHaeM[point]),
-      point: {
-        pixelSize: 13, color: selectedEdge, outlineColor: Cesium.Color.BLACK.withAlpha(0.7), outlineWidth: 2,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-      },
+      // the label only: the stretch's outline begins here, and a filled point is an aircraft
       label: {
         text: `${trainingWordLabel(run.event.says)}${run.event.correction ? " (correction)" : ""}`,
         font: "600 13px sans-serif", fillColor: selectedEdge, outlineColor: Cesium.Color.BLACK, outlineWidth: 3,

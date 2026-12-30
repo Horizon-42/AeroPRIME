@@ -15,8 +15,14 @@ Design: ``docs/optimization/multi_aircraft_optimization/design.md``.
   * :mod:`.loop` — one aircraft in its traffic: baseline solve → replay → judge → rows → re-solve (the block's step).
 """
 
-#: The ``mode`` of a traffic run's ``summary.json`` (MIRRORED by ``apps/frontend/python/build_scenario_comparison_czml.py``).
-M1_MODE, M2_MODE = "traffic:m1", "traffic:m2"
+#: The record names of a traffic run, defined here (no casadi import) so that the comparison CZML builder
+#: (`apps/publishing`) imports them: the sidecar suffix, the M1 sidecar (`loop`), the sidecar of a scenario with no
+#: record (its baseline failed: its reason and its timed solves), the M2 sidecar (`block`: the M1 sidecar plus ``slot``
+#: and ``block_final``).
+TRAFFIC_SUFFIX = "_traffic.json"
+TRAFFIC_RECORD_SCHEMA = "optimization-traffic-v7"     # v7: the window layer's judge on the airport chart (architecture review 1.1, 2026-11-20)
+TRAFFIC_FAILED_SCHEMA = "optimization-traffic-failed-v1"
+BLOCK_RECORD_SCHEMA = "optimization-traffic-block-v7"      # v7: the window layer's judge (architecture review 1.1, 2026-11-20)
 #: The shared window layer's windows (`traffic.layer_window`) flown in slot order, one block per window (design §5.8).
 WINDOWS_SEQ_MODE = "traffic:windows-seq"
 WINDOWS_JOINT_MODE = "traffic:windows-joint"    # the sequential pass, then M3 (traffic.joint)

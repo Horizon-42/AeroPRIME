@@ -98,11 +98,11 @@ export function bandRect(x0: number, x1: number, yTop: number, yBottom: number) 
 export type Swatch =
   | { kind: "line"; colour: string; dash?: string; opacity?: number }
   | { kind: "area"; colour: string; opacity: number; dash?: string }
-  /** An aircraft no one controls, or an event on a trajectory: a dot, ringed in `ring`. */
+  /** An aircraft no one controls, or an event on a chart: a dot, ringed in `ring`. */
   | { kind: "point"; colour: string; ring: string }
   /** An aircraft drawn as the 3D model: its silhouette. */
   | { kind: "aircraft"; colour: string }
-  /** A procedure point in its chart symbol (`scene/chartSymbols.ts`), the scene's own shape. */
+  /** A point that is no aircraft in its symbol (`scene/chartSymbols.ts`), the scene's own shape. */
   | { kind: "symbol"; symbol: ChartSymbol; colour: string };
 
 /** The aircraft silhouette of a legend, nose up, in a 24 × 24 box. */

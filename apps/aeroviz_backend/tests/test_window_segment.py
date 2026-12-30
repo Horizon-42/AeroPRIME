@@ -14,9 +14,9 @@ import numpy as np
 import pytest
 
 import aeroviz_backend.autopilot_segment  # noqa: F401 — puts `ts_transformer` (under learning/) on the path
-from labeller import closed_loop
+from ts_transformer.autopilot import closed_loop
 from ts_transformer.autopilot.conformance import STATE_BOUND_M
-from judge.landing import flown_track
+from landing_judge import flown_track
 from labeller import training_files
 from vocabulary.words import COLUMNS, UNCHANGED
 from ts_transformer.post import training_files as post_files
@@ -27,7 +27,7 @@ from ts_transformer.tests.test_window_training_export import FIXTURE_SET, stage_
 from aeroviz_backend.autopilot_segment import window as window_segments
 from aeroviz_backend.autopilot_segment.backend import AutopilotSegmentBackend, SetFlown
 from aeroviz_backend.autopilot_segment.errors import NotListed, RequestRefused, Superseded
-from aeroviz_backend.autopilot_segment.fly import apart_from_exported, last_state
+from aeroviz_backend.autopilot_segment.fly import apart_from_exported, fly_segment, last_state
 from aeroviz_backend.autopilot_segment.payload import SEGMENT_END
 from aeroviz_backend.autopilot_segment.prior import on_words
 from aeroviz_backend.http_server import AeroVizBackendApp
@@ -85,7 +85,7 @@ def request(world, window=0, **changes):
     aircraft = aircraft_of(world, window)
     said = aircraft["rounds"][0]
     event = said["events"][0] if said["events"] else {"column": 0, "row": 0}
-    return {"clientId": "page", "seq": 1, "stage": "C", "airport": world["sample"]["airport"], "setId": FIXTURE_SET,
+    return {"clientId": "page", "seq": 1, "windOn": True, "stage": "C", "airport": world["sample"]["airport"], "setId": FIXTURE_SET,
             "window": window, "aircraft": aircraft["datasetId"], "round": "start", "column": COLUMNS[event["column"]],
             "row": event["row"], **changes}
 
@@ -114,8 +114,8 @@ def test_every_word_of_every_window_flown_live_is_the_exported_flight(world):
         told, sentence = on_words(batch, 0, flown.sentences[0], grid, words)
         for row, column in zip(*np.nonzero(grid != UNCHANGED)):
             lost = said["outcome"] == window_segments.LOST_SEPARATION
-            result = window_segments.fly_window_segment(told, inputs, 0, sentence, int(column), int(row), params, words,
-                                                        lambda: False, said["track"]["lastCycle"] if lost else None)
+            result = fly_segment(told, inputs, 0, sentence, int(column), int(row), params, words, lambda: False,
+                                 wind_on=True, end_cycle=said["track"]["lastCycle"] if lost else None)
             if lost:                                   # ended at the window's end, its loss: never past it, unjudged
                 assert result.verdict is None and last_state(result) <= said["track"]["lastCycle"]
             end = int(result.flown.done_cycle[0]) + 2
@@ -393,3 +393,15 @@ def test_a_taken_over_answer_is_put_on_the_closed_loop_sentence_s_clock():
     assert shifted["segment"] == {"row": 5, "startCycle": 20, "stopCycle": 32, "endCycle": 32}
     assert shifted["track"] == {"cycle": [20, 21, 22], "tS": [20.0, 21.0, 22.0]}
     assert shifted["crossing"] == {"atCycle": 21.5, "decision": {"cycle": 21}}
+
+
+def test_a_window_set_s_variation_is_its_campaign_s_and_a_set_before_the_setting_has_none():
+    """`window.set_variation`: the executor variation a window set's campaign flew under (its ``model.settings``);
+    a set exported before the setting holds no key and flew at the spec's values (None)."""
+    from executor.variation import VariationSetting
+    from aeroviz_backend.autopilot_segment.window import set_variation
+
+    assert set_variation({"model": {"settings": {"seed": 1}}}) is None
+    assert set_variation({"model": {"settings": {"executor_variation": None}}}) is None
+    assert set_variation({"model": {"settings": {"executor_variation": {"seed": 3, "floor": 0.7}}}}) \
+        == VariationSetting(3, 0.7)

@@ -127,20 +127,11 @@ const OBSERVED_REPORT: EvaluationReport = {
   measured: 8,
   solved: 10,
   solve_rate: 1,
-  observed: {
-    denominator: "arrival_candidates_excluding_not_landing",
-    event_denominator: 10,
-    event_estimated: 8,
-    event_unavailable: 2,
-    event_estimated_rate: 0.8,
-    excluded_not_landing: 3,
-  },
 };
 
 const OBSERVED_SUMMARY: ObservedEvaluationSummary = {
   total: OBSERVED_REPORT.total,
   verdict_counts: OBSERVED_REPORT.verdict_counts,
-  observed: OBSERVED_REPORT.observed ?? null,
   lateral_m: OBSERVED_REPORT.lateral_m,
   vertical_m: OBSERVED_REPORT.vertical_m,
 };
@@ -186,15 +177,9 @@ describe("EvaluationSummary", () => {
     ...(status === "otherRunway" ? { landedRunway: "17R", observedRunwayVerdict: "fail" as const } : {}),
   });
 
-  /** The general terms the card's info button lists, in order. */
-  function glossaryTerms(): string[] {
-    fireEvent.click(screen.getByRole("button", { name: "What the measures mean" }));
-    const list = document.querySelector("dl.training-notes-list") as HTMLElement;
-    return [...list.querySelectorAll("dt")].map((term) => term.textContent ?? "");
-  }
 
   it("shows the recorded flights' landing check: the rates in the head, the threshold folded below", async () => {
-    render(<EvaluationSummary observedEvaluation={OBSERVED_SUMMARY} />);
+    render(<EvaluationSummary observedEvaluation={OBSERVED_SUMMARY} shownFlightIds={[]} />);
 
     expect(screen.getByRole("region", { name: "Evaluation" })).toBeTruthy();
     expect(within(metric("Pass rate (3 checks)")).getByText("60.0% · 6/10")).toBeTruthy();
@@ -203,7 +188,8 @@ describe("EvaluationSummary", () => {
     expect(within(metric("Indeterminate")).getByText("20.0% · 2/10")).toBeTruthy();
     const threshold = screen.getByText("At the threshold").closest("details") as HTMLDetailsElement;
     expect(threshold.open).toBe(false);
-    expect(within(threshold).getByText("80.0%")).toBeTruthy();
+    // one total, the flights evaluated: no rate over another population (the user, 2026-11-23)
+    expect(within(threshold).queryByText(/Threshold crossing found/)).toBeNull();
     expect(within(metric("Lateral deviation (mean)")).getByText("12 m")).toBeTruthy();
     expect(within(metric("Vertical deviation (mean)")).getByText("5 m")).toBeTruthy();
     expect(fetchJsonMock).not.toHaveBeenCalled();
@@ -213,7 +199,7 @@ describe("EvaluationSummary", () => {
     appState.trajectoryComparison = true;
     appState.trajectoryComparisonCategory = EXPERIMENT.dir;
     fetchJsonMock.mockResolvedValue({ ...INDEX, prediction: { flights: 10 } } satisfies ComparisonIndex);
-    render(<EvaluationSummary />);
+    render(<EvaluationSummary shownFlightIds={[]} />);
 
     await screen.findByText("10");
     expect(screen.queryByText(/notes/i)).toBeNull();
@@ -221,7 +207,7 @@ describe("EvaluationSummary", () => {
     expect(screen.queryByText(/Experiment Evaluation/)).toBeNull();
   });
 
-  it("explains only the measures it shows, in general terms, behind its info button", async () => {
+  it("has no info button: the explanations are in Details (the user, 2026-11-23)", async () => {
     appState.trajectoryComparison = true;
     appState.trajectoryComparisonCategory = PREDICTED.dir;
     fetchJsonMock.mockResolvedValue({
@@ -229,20 +215,18 @@ describe("EvaluationSummary", () => {
       prediction: { flights: 10, adeM: { mean: 1755.6, p95: 4656.2 }, fdeM: { mean: 2082.4, p95: 6002.1 } },
       evaluation: { total: 10, measured: 8, successful: 6, successRate: 0.6 },
     } satisfies ComparisonIndex);
-    render(<EvaluationSummary />);
+    render(<EvaluationSummary shownFlightIds={[]} />);
     await screen.findByText("1756 / 4656 m");
 
-    expect(screen.queryByText(/Average displacement error/)).toBeNull();        // closed until asked
-    expect(glossaryTerms()).toEqual(["Trajectories", "Pass rate (observed runway)", "Landing check", "ADE", "FDE", "p95",
-      "Threshold crossing found"]);
-    expect(screen.getByText(/Average displacement error/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "What the measures mean" })).toBeNull();
+    expect(document.querySelector(".evaluation-summary .training-notes-toggle")).toBeNull();
     expect(screen.queryByText("Solve rate")).toBeNull();
   });
 
   it("returns to the ground truth when comparison is off", async () => {
     appState.trajectoryComparison = false;
     appState.trajectoryComparisonCategory = FITTED.dir;
-    render(<EvaluationSummary observedEvaluation={OBSERVED_SUMMARY} />);
+    render(<EvaluationSummary observedEvaluation={OBSERVED_SUMMARY} shownFlightIds={[]} />);
 
     expect(await screen.findByText("Pass rate (3 checks)")).toBeTruthy();
     expect(fetchJsonMock).not.toHaveBeenCalled();
@@ -252,7 +236,7 @@ describe("EvaluationSummary", () => {
     appState.trajectoryComparison = true;
     appState.trajectoryComparisonCategory = FITTED.dir;
     fetchJsonMock.mockResolvedValue(INDEX);
-    render(<EvaluationSummary />);
+    render(<EvaluationSummary shownFlightIds={[]} />);
 
     expect(await within(await screen.findByText("Solve rate").then((label) =>
       label.closest(".evaluation-summary-row") as HTMLElement)).findByText("80.0%")).toBeTruthy();
@@ -282,7 +266,7 @@ describe("EvaluationSummary", () => {
         lateralM: { mean: 12.4, p95: 30 }, verticalM: { mean_abs: 4.6, p95_abs: 7 }, finalTimeS: { mean: 305 },
       },
     } satisfies ComparisonIndex);
-    render(<EvaluationSummary />);
+    render(<EvaluationSummary shownFlightIds={[]} />);
 
     expect(await within(await screen.findByText("Trajectories").then((label) =>
       label.closest(".evaluation-summary-row") as HTMLElement)).findByText("10")).toBeTruthy();
@@ -312,7 +296,7 @@ describe("EvaluationSummary", () => {
       groups: [testGroup("A", "otherRunway"), testGroup("B", "otherRunway"), testGroup("C", "solved")],
       evaluation: { solved: 3, successful: 1, successRate: 1 / 3 },
     } satisfies ComparisonIndex);
-    render(<EvaluationSummary />);
+    render(<EvaluationSummary shownFlightIds={[]} />);
 
     expect(await within(await screen.findByText("Passed on another runway").then((label) =>
       label.closest(".evaluation-summary-row") as HTMLElement)).findByText("2")).toBeTruthy();
@@ -335,7 +319,7 @@ describe("EvaluationSummary", () => {
       groups: [testGroup("A", "solved"), testGroup("B", "solved"), testGroup("C", "offTarget")],
       prediction: { flights: 3, adeM: { mean: 6455, p95: 11215 }, fdeM: { mean: 590, p95: 3893 } },
     } satisfies ComparisonIndex);
-    render(<EvaluationSummary />);
+    render(<EvaluationSummary shownFlightIds={[]} />);
 
     expect(await within(await screen.findByText("Solve rate").then((label) =>
       label.closest(".evaluation-summary-row") as HTMLElement)).findByText("75.0% · 3/4")).toBeTruthy();
@@ -343,7 +327,6 @@ describe("EvaluationSummary", () => {
     expect(within(metric("Landing rate (any runway)")).getByText("50.0% · 2/4")).toBeTruthy();
     // its tracks are the solve rate's count: no row of their own
     expect(screen.queryByText("Trajectories")).toBeNull();
-    expect(glossaryTerms()).toContain("Solve rate");
   });
 
   it("counts a landing on another runway in the landing rate, as the thesis does; no solve rate for a model", async () => {
@@ -362,7 +345,7 @@ describe("EvaluationSummary", () => {
       ...INDEX,
       groups: [testGroup("A", "solved"), testGroup("B", "otherRunway"), testGroup("C", "offTarget")],
     } satisfies ComparisonIndex);
-    render(<EvaluationSummary />);
+    render(<EvaluationSummary shownFlightIds={[]} />);
 
     expect(await within(await screen.findByText("Landing rate (any runway)").then((label) =>
       label.closest(".evaluation-summary-row") as HTMLElement)).findByText("66.7% · 2/3")).toBeTruthy();
@@ -373,7 +356,7 @@ describe("EvaluationSummary", () => {
 
   it("opens observed Details from its fixed report with a subject-aware title", async () => {
     fetchJsonMock.mockResolvedValue(OBSERVED_REPORT);
-    render(<EvaluationSummary observedEvaluation={OBSERVED_SUMMARY} />);
+    render(<EvaluationSummary observedEvaluation={OBSERVED_SUMMARY} shownFlightIds={[]} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Details" }));
     expect(
@@ -390,7 +373,7 @@ describe("EvaluationSummary", () => {
     fetchJsonMock.mockImplementation((url: string) =>
       url.endsWith("comparison_index.json") ? Promise.resolve(INDEX) : Promise.resolve(REPORT),
     );
-    render(<EvaluationSummary />);
+    render(<EvaluationSummary shownFlightIds={[]} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Details" }));
     expect(fetchJsonMock).toHaveBeenCalledWith(

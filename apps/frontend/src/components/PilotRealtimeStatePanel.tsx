@@ -9,6 +9,8 @@ import type {
 } from "../pilot/dynamicsComparisonClient";
 import { shownHeadingDeg } from "../utils/aircraftOrientation";
 import { formatCoord } from "./PilotInitialStateOverlay";
+import type { PilotWindReadout } from "../pilot/pilotClient";
+import { formatFromDeg } from "../wind/windText";
 
 interface PilotRealtimeStatePanelProps {
   snapshot: PilotSnapshot | null;
@@ -78,7 +80,7 @@ export default function PilotRealtimeStatePanel({
           />
         ) : null}
         <RealtimeReadout
-          label="Speed"
+          label="Airspeed"
           value={`${snapshot.state.speedMps.toFixed(1)} m/s`}
           extra={compareExtra("speed", 1, true)}
         />
@@ -92,6 +94,7 @@ export default function PilotRealtimeStatePanel({
           value={`${snapshot.state.flightPathDeg.toFixed(2)}°`}
           extra={compareExtra("fpa", 2, true)}
         />
+        {snapshot.wind ? <WindReadouts wind={snapshot.wind} /> : null}
         <RealtimeReadout
           label="Command"
           value={`thrust ${percent(command.thrustFraction)} | bank ${command.bankDeg.toFixed(1)}° | n ${command.loadFactor.toFixed(2)}`}
@@ -119,6 +122,28 @@ export default function PilotRealtimeStatePanel({
       </dl>
     </aside>,
     portalTarget,
+  );
+}
+
+/** The wind where the aircraft is (a live flight; a comparison playback flies none and shows none): what it is, what
+ * it does to the aircraft on its heading, and the aircraft's motion over the ground. */
+export function WindReadouts({ wind }: { wind: PilotWindReadout }) {
+  if (wind.kind === "none") return <RealtimeReadout label="Wind" value="none" />;
+  const cross = Math.abs(wind.crosswindMps) < 0.05
+    ? "0.0 m/s"
+    : `${Math.abs(wind.crosswindMps).toFixed(1)} m/s from ${wind.crosswindMps > 0 ? "left" : "right"}`;
+  const head = wind.headwindMps >= 0
+    ? `head ${wind.headwindMps.toFixed(1)}`
+    : `tail ${(-wind.headwindMps).toFixed(1)}`;
+  return (
+    <>
+      <RealtimeReadout label="Wind" value={`from ${formatFromDeg(wind.fromDeg)} · ${wind.speedMps.toFixed(1)} m/s`} />
+      <RealtimeReadout label="Head / Cross" value={`${head} m/s · cross ${cross}`} wide />
+      <RealtimeReadout
+        label="Ground"
+        value={`${wind.groundSpeedMps.toFixed(1)} m/s · track ${formatFromDeg(wind.trackDeg)}`}
+      />
+    </>
   );
 }
 

@@ -15,8 +15,10 @@ import {
   fetchRnavInitialFixCandidates,
   type RnavInitialFixCandidate,
 } from "../data/rnavInitialFixCandidates";
-import { usePilotAircraft, type PilotAircraftPose } from "../hooks/usePilotAircraft";
-import { LiveClock } from "../utils/liveClock";
+import { usePilotAircraft } from "../hooks/usePilotAircraft";
+import { useLiveFlight } from "../pilot/useLiveFlight";
+import PilotFlightHistory from "./PilotFlightHistory";
+import TrackVisibilityList, { toggledKeys } from "./TrackVisibilityList";
 import { useDynamicsComparisonPlayback } from "../hooks/useDynamicsComparisonPlayback";
 import DynamicsComparisonCharts from "./DynamicsComparisonCharts";
 import { isCesiumViewerUsable } from "../utils/isCesiumViewerUsable";
@@ -28,14 +30,14 @@ import PilotInitialStateOverlay, {
 } from "./PilotInitialStateOverlay";
 import PilotRealtimeStatePanel from "./PilotRealtimeStatePanel";
 import PilotAircraftCard, { thousands } from "./PilotAircraftCard";
+import PilotWindCard from "./PilotWindCard";
+import { useFlyWind, usePublishFlyWind } from "../wind/useFlyWind";
 import {
   usePilotInitialPlacement,
   type PilotInitialPlacementPosition,
 } from "../hooks/usePilotInitialPlacement";
 import {
   fetchFlyCatalog,
-  resetPilotSimulation,
-  stepPilotSimulation,
   type FlyCatalog,
   type PilotAircraftConfig,
   type PilotAircraftType,
@@ -67,8 +69,6 @@ const DEFAULT_THRUST_FRACTION = 0.3;
 const DEFAULT_CONTROLS: PilotCommand = makeDefaultControls();
 const EMPTY_AIRCRAFT: PilotAircraftConfig[] = [];
 const DEFAULT_INTEGRATOR_DT_S = 0.2;
-/** How often the page looks whether a step is due (`LiveClock.stepS`, ms). */
-const STEP_POLL_MS = 40;
 const MAX_TRAIL_POINTS = 360;
 const DEFAULT_COMPARISON_DURATION_S = 240;
 const DEFAULT_COMPARISON_DT_S = 0.1;
@@ -77,14 +77,9 @@ const EMPTY_SAMPLES: TrajectorySample[] = [];
 /** The pilot's commands step by these (buttons; the keys step a smaller amount). */
 const COMMAND_STEP: Record<keyof PilotCommand, number> = { thrustFraction: 0.02, bankDeg: 5, loadFactor: 0.05 };
 const KEY_STEP: Record<keyof PilotCommand, number> = { thrustFraction: 0.01, bankDeg: 3, loadFactor: 0.05 };
-
 interface PlacementBackup {
   initialState: PilotResetState;
   isInitialPreviewVisible: boolean;
-  isEnabled: boolean;
-  isFlying: boolean;
-  liveSnapshot: PilotSnapshot | null;
-  trail: PilotAircraftPose[];
 }
 
 interface PilotPanelProps {
@@ -103,8 +98,6 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     viewer,
     setPilotTransport,
   } = useApp();
-  const [isEnabled, setIsEnabled] = useState(false);
-  const [isFlying, setIsFlying] = useState(false);
   const [isInitialEditorOpen, setIsInitialEditorOpen] = useState(false);
   const [isPlacingInitialPosition, setIsPlacingInitialPosition] = useState(false);
   const [isInitialPreviewVisible, setIsInitialPreviewVisible] = useState(false);
@@ -121,12 +114,13 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
   const aircraftConfigs = catalog?.aircraft ?? EMPTY_AIRCRAFT;
   const limits: PilotLimits | null = catalog?.limits ?? null;
   const [controls, setControls] = useState<PilotCommand>(DEFAULT_CONTROLS);
+  // The wind the next flight starts in (the Wind card); null while it is not known: nothing starts.
+  const wind = useFlyWind(activeAirportCode);
+  const windSetting = wind.setting;
   const [integratorDtS, setIntegratorDtS] = useState(DEFAULT_INTEGRATOR_DT_S);
-  // The live flight's state (the backend sim's), and apart from it the state the comparison's CZML playback samples at
-  // the clock time — one is never read as the other.
-  const [liveSnapshot, setLiveSnapshot] = useState<PilotSnapshot | null>(null);
+  // The state the comparison's CZML playback samples at the clock time, apart from the live flight's (the backend sim's):
+  // one is never read as the other.
   const [playbackSnapshot, setPlaybackSnapshot] = useState<PilotSnapshot | null>(null);
-  const [trail, setTrail] = useState<PilotAircraftPose[]>([]);
   const [runwayTargets, setRunwayTargets] = useState<RunwayThresholdTarget[]>([]);
   // The runway whose published RNAV fixes are offered as starts (and that guides a placement on the map).
   const [startRunwayId, setStartRunwayId] = useState("");
@@ -144,8 +138,13 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
   // The comparison's playback is LOADED (its CZML on the clock) exactly while the panel is shown AND it has a result
   // (the playback hook loads it paused; Play animates).
   const isComparisonPlaybackActive = !hidden && comparisonResult != null;
+  const live = useLiveFlight({
+    controls, integratorDtS, wind: windSetting, onStep: (stepError) => setError(stepError === null ? null : toErrorMessage(stepError)),
+  });
+  const isFlying = live.phase === "flying";
+  const trail = useMemo(() => live.poses.slice(-MAX_TRAIL_POINTS), [live.poses]);
   // The state of the run on screen: the live flight, or the loaded playback's sample.
-  const snapshot = isComparisonPlaybackActive ? playbackSnapshot : liveSnapshot;
+  const snapshot = isComparisonPlaybackActive ? playbackSnapshot : live.snapshot;
   // A/C/D deviations vs the reference B at the current clock time, overlaid on
   // the Live-State readout during a comparison playback.
   const [comparisonDeltas, setComparisonDeltas] =
@@ -158,18 +157,6 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     useState<DynamicsComparisonAverage | null>(null);
   const [chartMode, setChartMode] = useState<"run" | "average">("run");
 
-  const controlsRef = useRef(controls);
-  const integratorDtRef = useRef(integratorDtS);
-  const stepInFlightRef = useRef(false);
-  // the instant the live flight is drawn at, and the newest answer the step loop reads
-  const [liveClock] = useState(() => new LiveClock());
-  const liveSnapshotRef = useRef(liveSnapshot);
-  liveSnapshotRef.current = liveSnapshot;
-  // a pause holds the drawn instant where it is (the answers ahead of it stay, drawn on the resume)
-  useEffect(() => {
-    if (isFlying) liveClock.release(performance.now());
-    else liveClock.hold(performance.now());
-  }, [isFlying, liveClock]);
   const placementBackupRef = useRef<PlacementBackup | null>(null);
 
   const [initialState, setInitialState] = useState<PilotResetState>(() =>
@@ -206,20 +193,12 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     setIsComparisonPlaying(false);
   }, []);
 
-  const clearSnapshotForInitialEdit = useCallback(() => {
+  // An edited start ends the live flight that was flown from another.
+  const { end: endLive, clear: clearLive, hold: holdLive } = live;
+  const endForInitialEdit = useCallback(() => {
     clearComparisonPlayback();
-    if (!liveSnapshot && !isEnabled && !isFlying) return;
-
-    setIsFlying(false);
-    setIsEnabled(false);
-    setLiveSnapshot(null);
-    setTrail([]);
-  }, [
-    clearComparisonPlayback,
-    isEnabled,
-    isFlying,
-    liveSnapshot,
-  ]);
+    endLive();
+  }, [clearComparisonPlayback, endLive]);
 
   const updateInitialPosition = useCallback(
     (position: PilotInitialPlacementPosition) => {
@@ -235,9 +214,9 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
           ? defaultInitialSpeedMps(selectedAircraft)
           : current.speedMps,
       }));
-      clearSnapshotForInitialEdit();
+      endForInitialEdit();
     },
-    [clearSnapshotForInitialEdit, selectedAircraft],
+    [endForInitialEdit, selectedAircraft],
   );
 
   const finishInitialPlacement = useCallback(() => {
@@ -251,10 +230,6 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     if (backup) {
       setInitialState(backup.initialState);
       setIsInitialPreviewVisible(backup.isInitialPreviewVisible);
-      setIsEnabled(backup.isEnabled);
-      setIsFlying(backup.isFlying);
-      setLiveSnapshot(backup.liveSnapshot);
-      setTrail(backup.trail);
     }
 
     placementBackupRef.current = null;
@@ -268,10 +243,10 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     setError(null);
     setIsInitialEditorOpen(true);
     setIsInitialPreviewVisible(true);
-    clearSnapshotForInitialEdit();
+    endForInitialEdit();
   }, [
     aircraftConfigs.length,
-    clearSnapshotForInitialEdit,
+    endForInitialEdit,
     isBusy,
     isFlying,
     isComparisonPlaying,
@@ -297,13 +272,7 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     placementBackupRef.current = {
       initialState,
       isInitialPreviewVisible,
-      isEnabled,
-      isFlying,
-      liveSnapshot,
-      trail,
     };
-    setIsFlying(false);
-    setIsEnabled(false);
     setError(null);
     setIsInitialEditorOpen(true);
     setIsInitialPreviewVisible(true);
@@ -313,12 +282,9 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     initialState,
     isInitialPreviewVisible,
     isBusy,
-    isEnabled,
     isFlying,
     isComparisonPlaying,
     isPlacingInitialPosition,
-    liveSnapshot,
-    trail,
     aircraftConfigs.length,
   ]);
 
@@ -335,9 +301,8 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     // samples its state only while it plays, so without its own guard the START aircraft
     // would sit at the origin while the per-system models fly away).
     previewVisible: !hidden && (isPlacingInitialPosition ||
-      ((isInitialEditorOpen || isInitialPreviewVisible) &&
-        !isEnabled &&
-        !liveSnapshot &&
+      ((isInitialEditorOpen || isInitialPreviewVisible || live.phase === "leftAtStart") &&
+        !live.isLive &&
         !playbackSnapshot &&
         !isComparisonPlaybackActive)),
     initialState,
@@ -350,9 +315,9 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
   // The hand-built aircraft + trail are only for the live flight. The comparison draws its aircraft and colored
   // trajectories from a CZML instead.
   usePilotAircraft({
-    enabled: isEnabled && !hidden,
+    enabled: live.isLive && !hidden,
     trail,
-    clock: liveClock,
+    clock: live.clock,
     follow: isFollowing,
   });
 
@@ -397,16 +362,13 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     setIsInitialEditorOpen(false);
     setIsPlacingInitialPosition(false);
     setIsInitialPreviewVisible(false);
-    setIsFlying(false);
-    setIsEnabled(false);
-    setLiveSnapshot(null);
-    setTrail([]);
+    clearLive();                         // the history belongs to its airport
     setComparisonDurationS(DEFAULT_COMPARISON_DURATION_S);
     setComparisonDtS(DEFAULT_COMPARISON_DT_S);
     setAveragedComparison(null);
     setComparisonHistoryCount(0);
     clearComparisonPlayback();
-  }, [airport, catalog, clearComparisonPlayback]);
+  }, [airport, catalog, clearComparisonPlayback, clearLive]);
 
   useEffect(() => {
     let cancelled = false;
@@ -502,66 +464,7 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
   }, [hidden]);
 
   useEffect(() => {
-    controlsRef.current = controls;
-  }, [controls]);
-
-  useEffect(() => {
-    integratorDtRef.current = integratorDtS;
-  }, [integratorDtS]);
-
-  const appendTrailPoint = useCallback((nextSnapshot: PilotSnapshot) => {
-    const nextPose = snapshotToPose(nextSnapshot);
-    if (!nextPose) return;
-    setTrail((current) => [...current.slice(-(MAX_TRAIL_POINTS - 1)), nextPose]);
-  }, []);
-
-  useEffect(() => {
-    if (!isEnabled || !isFlying) return;
-
-    let cancelled = false;
-    // a step is asked whenever the newest answer is too little ahead of the drawn instant (`utils/liveClock.ts`): the
-    // flight is flown at real time, one request at a time
-    const tick = () => {
-      const newest = liveSnapshotRef.current;
-      if (stepInFlightRef.current || newest === null) return;
-      const sentMs = performance.now();
-      const dtS = liveClock.stepS(sentMs, newest.elapsedS);
-      if (dtS === null) return;
-      stepInFlightRef.current = true;
-
-      void stepPilotSimulation(
-        controlsRef.current,
-        dtS,
-        integratorDtRef.current,
-      )
-        .then((nextSnapshot) => {
-          if (cancelled) return;
-          liveClock.answered((performance.now() - sentMs) / 1000);
-          liveSnapshotRef.current = nextSnapshot;
-          setLiveSnapshot(nextSnapshot);
-          appendTrailPoint(nextSnapshot);
-          setError(null);
-        })
-        .catch((stepError: unknown) => {
-          if (cancelled) return;
-          setIsFlying(false);
-          setError(toErrorMessage(stepError));
-        })
-        .finally(() => {
-          stepInFlightRef.current = false;
-        });
-    };
-
-    tick();
-    const interval = window.setInterval(tick, STEP_POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-    };
-  }, [appendTrailPoint, isEnabled, isFlying, liveClock]);
-
-  useEffect(() => {
-    if (!isEnabled || hidden) return;
+    if (!live.isLive || hidden) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEditableTarget(event.target)) return;
@@ -604,7 +507,14 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [hidden, isEnabled, limits]);
+  }, [hidden, live.isLive, limits]);
+
+  // The wind layer draws the wind the live flight is in (the one of its last reset), else the card's setting; a recorded
+  // wind at the live flight's time (its start before it flies).
+  usePublishFlyWind(live.wind ?? windSetting, live.snapshot?.utcS ?? null);
+
+  /** A new live flight from the panel's inputs. Offered only with a known wind (`canBegin`). */
+  const beginFlight = () => live.begin(initialState, controls, windSetting!);
 
   async function startPilot() {
     placementBackupRef.current = null;
@@ -614,18 +524,10 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     setIsBusy(true);
     setError(null);
     try {
-      // Resume only a live session the backend holds (`isEnabled`); otherwise start afresh.
-      if (!isEnabled) {
-        const nextSnapshot = await resetPilotSimulation(initialState, controls);
-        setLiveSnapshot(nextSnapshot);
-        const nextPose = snapshotToPose(nextSnapshot);
-        setTrail(nextPose ? [nextPose] : []);
-        liveClock.restart();
-      }
-      setIsEnabled(true);
-      setIsFlying(true);
+      // Resume only a live session the backend holds (`isLive`); otherwise start afresh.
+      if (!live.isLive) await beginFlight();
+      live.fly();
     } catch (startError: unknown) {
-      setIsFlying(false);
       setError(toErrorMessage(startError));
     } finally {
       setIsBusy(false);
@@ -637,16 +539,11 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     setIsInitialEditorOpen(false);
     setIsPlacingInitialPosition(false);
     clearComparisonPlayback();
+    live.hold();                         // before the request: no step flies the flight reset
     setIsBusy(true);
     setError(null);
     try {
-      const nextSnapshot = await resetPilotSimulation(initialState, controls);
-      setLiveSnapshot(nextSnapshot);
-      const nextPose = snapshotToPose(nextSnapshot);
-      setTrail(nextPose ? [nextPose] : []);
-      liveClock.restart();
-      setIsEnabled(true);
-      setIsFlying(false);
+      await beginFlight();
     } catch (resetError: unknown) {
       setError(toErrorMessage(resetError));
     } finally {
@@ -658,10 +555,7 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     placementBackupRef.current = null;
     setIsInitialEditorOpen(false);
     setIsPlacingInitialPosition(false);
-    setIsFlying(false);
-    setIsEnabled(false);
-    setLiveSnapshot(null);
-    setTrail([]);
+    live.end();
     setError(null);
   }
 
@@ -697,7 +591,7 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     // Field edits keep the RNAV IF selection (as updateInitialPosition).
     setInitialState((current) => ({ ...current, [key]: clamp(value, min, max) }));
     setIsInitialPreviewVisible(true);
-    clearSnapshotForInitialEdit();
+    endForInitialEdit();
   }
 
   function updateAircraftType(aircraftType: PilotAircraftType) {
@@ -713,7 +607,7 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
       speedMps: defaultInitialSpeedMps(aircraft),
     }));
     setIsInitialPreviewVisible(true);
-    clearSnapshotForInitialEdit();
+    endForInitialEdit();
   }
 
   function updateIntegratorDt(value: number) {
@@ -731,9 +625,13 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     setIsComparisonPlaying(false);
     setIsChartsOpen(false);
     setIsInitialEditorOpen(false);
-    if (hidden) setIsFlying(false);
     setError(null);
   }, [hidden]);
+
+  // hidden, the flight never flies on (a Start still asked for when the task was left is held too)
+  useEffect(() => {
+    if (hidden) holdLive();
+  }, [hidden, isFlying, holdLive]);
 
   function updateStartRunway(runwayThresholdId: string) {
     setStartRunwayId(runwayThresholdId);
@@ -755,7 +653,7 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
         makeInitialStateFromRnavFix(candidate, selectedAircraft, current, speedMps)
       );
       setIsInitialPreviewVisible(true);
-      clearSnapshotForInitialEdit();
+      endForInitialEdit();
       setError(null);
     } catch (initialError: unknown) {
       setError(toErrorMessage(initialError));
@@ -873,11 +771,7 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
   }
 
   function toggleComparisonSystem(key: string) {
-    setHiddenComparisonKeys((current) =>
-      current.includes(key)
-        ? current.filter((existing) => existing !== key)
-        : [...current, key],
-    );
+    setHiddenComparisonKeys((current) => toggledKeys(current, key));
   }
 
 
@@ -893,8 +787,8 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
             ? "Paused"
             : "Standby";
   const hasAircraftConfigs = aircraftConfigs.length > 0;
-  // "Resume" only for a live flight stopped on its way; a flight at its start (a Reset) is started (the user, 2026-11-04).
-  const isPausedOnTheWay = isEnabled && !isFlying && liveSnapshot !== null && liveSnapshot.elapsedS > 0;
+  // a new flight needs its inputs: the aircraft and the wind
+  const canBegin = hasAircraftConfigs && windSetting !== null;
   const initialControlsDisabled = isFlying || isComparisonPlaying || isBusy || !hasAircraftConfigs;
   const comparisonControlsDisabled = isBusy || isComparisonPlaying || !hasAircraftConfigs;
   // The controls are frozen while a backend request runs (Compute, Start, Reset): the
@@ -914,9 +808,9 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
   pilotTransportImplRef.current = { startPilot, resetPilot, isFlying };
   const bottomTogglePilotPlay = useCallback(() => {
     const impl = pilotTransportImplRef.current;
-    if (impl.isFlying) setIsFlying(false);
+    if (impl.isFlying) holdLive();
     else void impl.startPilot();
-  }, []);
+  }, [holdLive]);
   const bottomResetPilot = useCallback(() => {
     void pilotTransportImplRef.current.resetPilot();
   }, []);
@@ -924,8 +818,8 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     if (hidden || isComparisonPlaybackActive) return undefined;
     setPilotTransport({
       running: isFlying,
-      playPauseDisabled: isBusy || isPlacingInitialPosition || (!isFlying && !hasAircraftConfigs),
-      resetDisabled: isBusy || isPlacingInitialPosition || !hasAircraftConfigs,
+      playPauseDisabled: isBusy || isPlacingInitialPosition || (!live.isOnTheWay && !canBegin),
+      resetDisabled: isBusy || isPlacingInitialPosition || !canBegin,
       togglePlay: bottomTogglePilotPlay,
       reset: bottomResetPilot,
     });
@@ -936,7 +830,8 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
     isFlying,
     isBusy,
     isPlacingInitialPosition,
-    hasAircraftConfigs,
+    live.isOnTheWay,
+    canBegin,
     bottomTogglePilotPlay,
     bottomResetPilot,
     setPilotTransport,
@@ -1019,6 +914,13 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
         selected={selectedAircraft}
         disabled={initialControlsDisabled}
         onChange={updateAircraftType}
+      />
+
+      <PilotWindCard
+        wind={wind}
+        airport={activeAirportCode}
+        disabled={initialControlsDisabled}
+        awaitsReset={live.awaitsReset}
       />
 
       <PilotInitialStateOverlay
@@ -1121,25 +1023,26 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
               <button
                 className="pilot-primary-button"
                 onClick={startPilot}
-                disabled={isBusy || isFlying || isPlacingInitialPosition || !hasAircraftConfigs}
+                disabled={isBusy || isFlying || isPlacingInitialPosition || (!live.isOnTheWay && !canBegin)}
               >
-                {isPausedOnTheWay ? "Resume" : "Start"}
+                {/* a flight at its start (a Reset) is started, not resumed (the user, 2026-11-04) */}
+                {live.phase === "paused" ? "Resume" : "Start"}
               </button>
               <button
-                onClick={() => setIsFlying(false)}
+                onClick={live.hold}
                 disabled={!isFlying || isBusy || isPlacingInitialPosition}
               >
                 Pause
               </button>
               <button
                 onClick={resetPilot}
-                disabled={isBusy || isPlacingInitialPosition || !hasAircraftConfigs}
+                disabled={isBusy || isPlacingInitialPosition || !canBegin}
               >
                 Reset
               </button>
               <button
                 onClick={stopPilot}
-                disabled={!isEnabled || isPlacingInitialPosition}
+                disabled={!live.isLive || isPlacingInitialPosition}
               >
                 End
               </button>
@@ -1158,6 +1061,8 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
               </label>
             </div>
           </section>
+
+          <PilotFlightHistory key={activeAirportCode} flights={live.history} drawn={!hidden} />
 
           <section className="pilot-control-zone" aria-label="Dynamics comparison">
             <h4 className="pilot-panel-section-title">Compare dynamics</h4>
@@ -1254,28 +1159,14 @@ export default function PilotPanel({ hidden = false }: PilotPanelProps) {
 
             {comparisonResult ? (
               <>
-                <ul className="dyncmp-panel-legend" aria-label="Trajectory visibility">
-                  {comparisonResult.systems.map((system) => {
-                    const isHidden = hiddenComparisonKeys.includes(system.key);
-                    const [r, g, b, a] = system.colorRgba;
-                    return (
-                      <li key={system.key}>
-                        <label className={`dyncmp-legend-item${isHidden ? " is-hidden" : ""}`}>
-                          <input
-                            type="checkbox"
-                            checked={!isHidden}
-                            onChange={() => toggleComparisonSystem(system.key)}
-                          />
-                          <span
-                            className="dyncmp-legend-swatch"
-                            style={{ background: `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(3)})` }}
-                          />
-                          <span className="dyncmp-legend-label">{system.label}</span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <TrackVisibilityList
+                  label="Trajectory visibility"
+                  tracks={comparisonResult.systems.map(({ key, label, colorRgba: [r, g, b, a] }) => ({
+                    key, label, css: `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(3)})`,
+                  }))}
+                  hiddenKeys={hiddenComparisonKeys}
+                  onChange={setHiddenComparisonKeys}
+                />
                 <dl className="pilot-plan-readouts">
                   <div>
                     <dt>Duration</dt>
@@ -1489,19 +1380,8 @@ function trajectorySampleToSnapshot(
       dragCoefficient: sample.dragCoefficient,
       actualLoadFactor: sample.actualLoadFactor,
     },
-  };
-}
-
-function snapshotToPose(snapshot: PilotSnapshot | null): PilotAircraftPose | null {
-  if (!snapshot) return null;
-  return {
-    elapsedS: snapshot.elapsedS,
-    lon: snapshot.state.lon,
-    lat: snapshot.state.lat,
-    altM: snapshot.state.altM,
-    headingDeg: snapshot.state.headingDeg,
-    flightPathDeg: snapshot.state.flightPathDeg,
-    bankDeg: snapshot.actuators.bankDeg,
+    utcS: null,
+    wind: null,
   };
 }
 

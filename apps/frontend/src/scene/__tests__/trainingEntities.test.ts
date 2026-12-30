@@ -28,13 +28,15 @@ import {
   trainingTubeWall,
 } from "../trainingEntities";
 import { sentenceColumnRuns, trainingReadingOf } from "../../data/trainingSample";
-import { chartSymbolImage } from "../chartSymbols";
-import { drawProcedureLimits, PROCEDURE_POINT_COLOR } from "../trainingProcedure";
+import { chartSymbolImage, LOSS_HOLE } from "../chartSymbols";
+import { drawProcedureLimits, floorStrips, PROCEDURE_FLOOR_ALPHA, PROCEDURE_POINT_COLOR } from "../trainingProcedure";
 import { stageASample } from "../../data/__tests__/stageA";
 import { stageBSample } from "../../data/__tests__/stageB";
 import { stageCSample, stageCSampleFromRound } from "../../data/__tests__/stageC";
+import { stageDSample, stageDSelection } from "../../data/__tests__/stageD";
+import { drawLosses } from "../../hooks/useTrainingWindowLayer";
 import { trainingPriorFlightView, trainingPriorSelectionOf } from "../../data/trainingPriorSample";
-import { trainingWindowFlightView } from "../../data/trainingWindowSample";
+import { trainingWindowFlightView, trainingWindowOriginOf } from "../../data/trainingWindowSample";
 import { bearingRad, haversineDistanceM, toDegrees } from "../../utils/procedureGeoMath";
 import { flownSentenceColour, flownSentenceKind, roundKind } from "../../data/trainingSentenceKind";
 import {
@@ -47,6 +49,9 @@ import {
 const sample = stageASample();
 const [flight] = sample.flights;
 const stepS = sample.vocabulary.stepS;
+
+/** A Cesium property's value. */
+const value = <T,>(property: unknown) => (property as Cesium.Property).getValue(Cesium.JulianDate.now()) as T;
 
 describe("the coordinates", () => {
   it("lays longitude, latitude and ellipsoid height out as Cesium's flat arrays", () => {
@@ -221,10 +226,9 @@ describe("a label switch", () => {
 
 describe("a procedure point in its chart symbol (AV61)", () => {
   const at = Cesium.Cartesian3.fromDegrees(-78.79, 35.88, 120);
-  const value = <T,>(property: unknown) => (property as Cesium.Property).getValue(Cesium.JulianDate.now()) as T;
 
   it("a threshold bar turns clockwise from the local north by its course; an upright symbol has no axis; no text, no label", () => {
-    const bar = new Cesium.Entity(fixMarker("bar", "threshold", at, "threshold", "#ffffff", 22, "23L", 90));
+    const bar = new Cesium.Entity(fixMarker("bar", "threshold", at, "threshold", "#ffffff", 22, { text: "23L" }, 90));
     expect(value<number>(bar.billboard!.rotation)).toBeCloseTo(-Math.PI / 2, 12);
     const north = Cesium.Matrix4.getColumn(Cesium.Transforms.eastNorthUpToFixedFrame(at), 1, new Cesium.Cartesian4());
     const axis = value<Cesium.Cartesian3>(bar.billboard!.alignedAxis);
@@ -240,19 +244,73 @@ describe("a procedure point in its chart symbol (AV61)", () => {
     expect(faf.point).toBeUndefined();
   });
 
-  it("drawProcedureLimits: the FAF cross and the DA star of every candidate runway, their text only when labelled", () => {
-    const procedure = stageBSample().procedure;
-    expect(procedure.length).toBeGreaterThan(0);
-    for (const labelled of [true, false]) {
-      const entities = new Cesium.EntityCollection();
-      drawProcedureLimits({ entities } as unknown as Cesium.Viewer, procedure, procedure[0].index, labelled);
-      const points = entities.values.filter((entity) => entity.billboard !== undefined);
-      expect(points.length).toBe(2 * procedure.length);
-      expect(points.map((entity) => value<string>(entity.billboard!.image))).toEqual(procedure.flatMap(() => [
-        chartSymbolImage("waypoint", PROCEDURE_POINT_COLOR), chartSymbolImage("faf", PROCEDURE_POINT_COLOR)]));
-      expect(points.every((entity) => entity.point === undefined)).toBe(true);
-      expect(points.every((entity) => (entity.label !== undefined) === labelled)).toBe(true);
+  it("drawProcedureLimits: the FAF cross and the DA star of every candidate runway, their text on the switch, one runway designated", () => {
+    // the fixture's one candidate, and it again as another runway
+    const [candidate] = stageBSample().procedure;
+    const procedure = [candidate, { ...candidate, index: candidate.index + 1 }];
+    const entities = new Cesium.EntityCollection();
+    const viewer = { entities, scene: { requestRender: () => undefined } } as unknown as Cesium.Viewer;
+    const limits = drawProcedureLimits(viewer, procedure);
+    const points = entities.values.filter((entity) => entity.billboard !== undefined);
+    expect(points.length).toBe(2 * procedure.length);
+    expect(points.map((entity) => value<string>(entity.billboard!.image))).toEqual(procedure.flatMap(() => [
+      chartSymbolImage("waypoint", PROCEDURE_POINT_COLOR), chartSymbolImage("faf", PROCEDURE_POINT_COLOR)]));
+    expect(points.every((entity) => entity.point === undefined)).toBe(true);
+    for (const shown of [false, true, false]) {
+      limits.showText(shown);
+      expect(points.every((entity) => value<boolean>(entity.label!.show) === shown)).toBe(true);
     }
+    // the designated runway's floor is the more opaque and its region's line the thicker; nothing is built again
+    const before = [...entities.values];
+    const alphaOf = (index: number) =>
+      (entities.getById(`training-procedure-floor-${index}-0`)!.polygon!.material.getValue(Cesium.JulianDate.now()) as { color: Cesium.Color }).color.alpha;
+    const widthOf = (index: number) => value<number>(entities.getById(`training-procedure-region-${index}`)!.polyline!.width);
+    const [a, b] = [procedure[0].index, procedure[1].index];
+    for (const [mine, other] of [[a, b], [b, a]]) {
+      limits.designate(mine);
+      expect(alphaOf(mine)).toBeCloseTo(PROCEDURE_FLOOR_ALPHA.mine);
+      expect(alphaOf(other)).toBeCloseTo(PROCEDURE_FLOOR_ALPHA.other);
+      expect(widthOf(mine)).toBeGreaterThan(widthOf(other));
+    }
+    expect(entities.values).toEqual(before);
+    // each OCS floor is a surface, its edges the region's, at the floor's height (the user, 2026-11-22)
+    const floors = entities.values.filter((entity) => entity.id.startsWith("training-procedure-floor-"));
+    expect(floors.length).toBe(procedure.reduce((sum, limit) => sum + limit.floorRows.length - 1, 0));
+    expect(floors.every((entity) => entity.polyline === undefined && value<boolean>(entity.polygon!.perPositionHeight))).toBe(true);
+    const [limit] = procedure;
+    const strips = floorStrips(limit);
+    const { region, ocsFloor } = limit;
+    const lastPoint = region.lat.length - 2;                  // the left edge at the threshold (the ring's last is its first)
+    expect(strips[0].slice(0, 3)).toEqual([region.lon[0], region.lat[0], ocsFloor.heightHaeM[0]]);
+    expect(strips[0].slice(9)).toEqual([region.lon[lastPoint], region.lat[lastPoint], ocsFloor.heightHaeM[0]]);
+    const fafPoint = limit.floorRows.length - 1;
+    const top = ocsFloor.heightHaeM[ocsFloor.heightHaeM.length - 1];
+    expect(strips[strips.length - 1].slice(3, 9)).toEqual([region.lon[fafPoint], region.lat[fafPoint], top,
+      region.lon[fafPoint + 1], region.lat[fafPoint + 1], top]);
+  });
+});
+
+describe("a loss of separation", () => {
+  it("is a dashed line between two rings, no filled point; thinner and fainter when no commanded aircraft answers for it", () => {
+    const { flight } = stageDSelection(stageDSample(), 0, 0);
+    const origin = trainingWindowOriginOf(flight)!;
+    const [answered] = origin.end.losses;
+    origin.end.losses.splice(0, origin.end.losses.length, answered, { ...answered, answering: [] });
+    expect(answered.answering.length).toBeGreaterThan(0);
+    const entities = new Cesium.EntityCollection();
+    drawLosses({ entities } as unknown as Cesium.Viewer, origin, false);
+    const lines = entities.values.filter((entity) => entity.polyline !== undefined);
+    expect(lines.length).toBe(2);
+    const materials = lines.map((line) => line.polyline!.material as Cesium.PolylineDashMaterialProperty);
+    expect(materials.every((material) => material instanceof Cesium.PolylineDashMaterialProperty)).toBe(true);
+    const [strong, faint] = materials.map((material) => value<Cesium.Color>(material.color).alpha);
+    expect(faint).toBeLessThan(strong);
+    expect(value<number>(lines[1].polyline!.width)).toBeLessThan(value<number>(lines[0].polyline!.width));
+    expect(entities.values.filter((entity) => entity.point !== undefined)).toEqual([]);
+    const rings = entities.values.filter((entity) => entity.billboard !== undefined);
+    expect(rings.map((ring) => value<string>(ring.billboard!.image))).toEqual(Array(4).fill(chartSymbolImage("loss", TRAINING_FAILURE_COLOR)));
+    // the hole is just a 9 px point with its outline
+    expect(value<number>(rings[0].billboard!.width) * LOSS_HOLE).toBeCloseTo(13, 6);
   });
 });
 

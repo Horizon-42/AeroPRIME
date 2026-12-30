@@ -304,6 +304,8 @@ describe("ProcedurePanel", () => {
         const document = sampleDocuments[match[1] as keyof typeof sampleDocuments];
         if (document) return Promise.resolve(jsonResponse(document));
       }
+      // the airport's procedure file (its W OCS): this airport has none
+      if (url.endsWith("/training/procedure_v1.json")) return Promise.resolve({ ok: false, status: 404, headers: { get: () => "text/plain" }, text: async () => "" });
       return Promise.reject(new Error(`Unexpected URL ${url}`));
     });
     vi.stubGlobal("fetch", fetchMock);

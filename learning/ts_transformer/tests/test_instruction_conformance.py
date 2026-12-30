@@ -4,6 +4,7 @@ written with the sentences, read again by the code in the process before every u
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +20,8 @@ LEGS = [(60, 0.0, 100.0, 0.0), (15, -6.0, 100.0, 0.0), (20, 0.0, 90.0, 0.0), (15
         (120, 0.0, 75.0, -75.0 * np.tan(np.radians(3.0)))]
 #: A straight-in flight: the final alone, on runway 09's course, a 3° descent ending 400 m before the threshold.
 STRAIGHT_IN = [(200, 0.0, 75.0, -75.0 * np.tan(np.radians(3.0)))]
+#: Its start: 30 km at 3° (1,572 m) above its end 400 m before the threshold of 09 on the glidepath (100 m + 36 m MSL).
+STRAIGHT_IN_ALTITUDE_M = 1708.0
 CLEAN = {"head": "h", "dirty": False}
 
 
@@ -29,7 +32,7 @@ def _artefact(directory: Path, monkeypatch, *, straight_in: bool = False) -> Pat
 
     good = fly_legs(LEGS, 270.0, 1110.0, -400.0, 0.0)
     slow = (*good[:4], np.full(len(good[0]), 10.0))                     # impossible ground speed
-    direct = [instruction_flight(*fly_legs(STRAIGHT_IN, 90.0, 1300.0, -400.0, 0.0), dataset_id="KXXX:s")]
+    direct = [instruction_flight(*fly_legs(STRAIGHT_IN, 90.0, STRAIGHT_IN_ALTITUDE_M, -400.0, 0.0), dataset_id="KXXX:s")]
     flights = {"train": [instruction_flight(*good, dataset_id="KXXX:a"), instruction_flight(*slow, dataset_id="KXXX:b"),
                          *(direct if straight_in else []), instruction_flight(*good, dataset_id="KXXX:c")],
                "select": [instruction_flight(*good, dataset_id="KXXX:e", split="select")],
@@ -86,7 +89,8 @@ def test_the_check_runs_where_the_labeller_is_used_and_refuses_a_difference_by_n
     assert checked.passed and checked.flights == 3
     assert sorted(p.name for p in (directory / conformance.DIRECTORY).iterdir()) == before == [
         "reference.json", "reference.npz"]
-    monkeypatch.setattr(lateral, "_snap", lambda value, step: np.floor(value / step) * step)
+    led = lateral.led_track
+    monkeypatch.setattr(lateral, "led_track", lambda track, lead_rows: led(track, lead_rows + 1))   # a row later
     with pytest.raises(ValueError, match="the labeller reads 2 of a's 3 reference flights otherwise: KXXX:a"):
         conformance.require_conforming_labeller(directory)
 
@@ -94,8 +98,9 @@ def test_the_conformance_fails_when_a_labeller_rule_changes(tmp_path, monkeypatc
     from labeller import lateral, read
 
     directory = _artefact(tmp_path / "a", monkeypatch)
-    # the heading grid read toward the lower cell: the words move
-    monkeypatch.setattr(lateral, "_snap", lambda value, step: np.floor(value / step) * step)
+    # the heading read one row later: the words move
+    led = lateral.led_track
+    monkeypatch.setattr(lateral, "led_track", lambda track, lead_rows: led(track, lead_rows + 1))   # a row later
     checked = conformance.check(directory)
     assert set(checked.mismatches) == {"KXXX:a", "KXXX:c"}
     assert all("the words differ (2 s rows)" in problems for problems in checked.mismatches.values())
@@ -103,8 +108,8 @@ def test_the_conformance_fails_when_a_labeller_rule_changes(tmp_path, monkeypatc
     # a refusal that moves is found too: the ground-speed refusal no longer refuses
     original = read.admit
 
-    def lenient(signals, geometry, one):
-        return original(signals, geometry, spec(ground_speed_floor_mps=5.0))
+    def lenient(signals, geometry, one, wind):
+        return original(signals, geometry, spec(ground_speed_floor_mps=5.0), wind)
     monkeypatch.setattr(read, "admit", lenient)
     checked = conformance.check(directory)
     assert checked.mismatches["KXXX:b"] == [
@@ -113,8 +118,8 @@ def test_the_conformance_fails_when_a_labeller_rule_changes(tmp_path, monkeypatc
 
 def test_the_conformance_reads_the_interval_grids_and_finds_a_change_of_their_rule(tmp_path, monkeypatch):
     """D49: the reference holds each labelled sentence on its UTC Δ grid at 4 and 8 s beside its 2 s rows, and the
-    check finds a change of the Δ grid's own rule — a tie read at the earlier row (D45) — which leaves the 2 s words as
-    they are."""
+    check finds a change of the Δ grid's own rule — a Δ row saying the words due before its step target row
+    (`interval.step_target_row`) — which leaves the 2 s words as they are."""
     from vocabulary import interval
 
     directory = _artefact(tmp_path / "a", monkeypatch)
@@ -124,7 +129,7 @@ def test_the_conformance_reads_the_interval_grids_and_finds_a_change_of_their_ru
     with np.load(directory / "conformance" / "reference.npz") as data:
         assert {"words_2s", "words_4s", "words_8s"} <= set(data.files)
         assert len(data["word_offsets_4s"]) == 3 and data["word_offsets_4s"][-1] > 0
-    monkeypatch.setattr(interval, "last_heard_row", lambda row, every: int(row + every / 2.0))
+    monkeypatch.setattr(interval, "step_target_row", lambda row, every: int(math.ceil(row)) + (every - 1) // 2)
     checked = conformance.check(directory)
     assert set(checked.mismatches) == {"KXXX:a", "KXXX:c"}
     problems = {p for found in checked.mismatches.values() for p in found}
@@ -138,10 +143,10 @@ def test_a_delta_grid_that_refuses_a_sentence_is_held_as_its_reason_and_no_rows(
 
     original = interval.on_utc_grid
 
-    def refuse_8(grid, entry, interval_s, *rest):
+    def refuse_8(grid, positions, entry, interval_s, *rest, **reading):
         if interval_s == 8.0:
             raise conformance.Refused("too short", "no row on the 8 s grid")
-        return original(grid, entry, interval_s, *rest)
+        return original(grid, positions, entry, interval_s, *rest, **reading)
     monkeypatch.setattr(conformance, "on_utc_grid", refuse_8)
     directory = _artefact(tmp_path / "a", monkeypatch)
     reference = json.loads((directory / "conformance" / "reference.json").read_text(encoding="utf-8"))
@@ -252,3 +257,12 @@ def test_a_stratum_that_is_no_name_of_strata_is_refused_by_name(tmp_path, monkey
     np.savez_compressed(tmp_path / "odd" / "sentences_train.npz", **{**arrays, "stratum": np.array(["vectored", "circling"])})
     with pytest.raises(ValueError, match="names strata \\['circling'\\]"):
         load_sentences(tmp_path / "odd", "train", spec())
+
+
+def test_two_grids_positions_are_one_only_with_nan_alike_and_within_the_bound():
+    """`conformance.same_positions`, which the conformance and the Training view's re-read (`training_flights`) read
+    (review 2026-12-05: the re-read compared the words alone)."""
+    stored = np.array([[np.nan, 0.25], [0.5, np.nan]])
+    assert conformance.same_positions(stored + 1e-12, stored)
+    assert not conformance.same_positions(stored + 1e-6, stored)
+    assert not conformance.same_positions(np.array([[0.1, 0.25], [0.5, np.nan]]), stored)

@@ -13,7 +13,7 @@ def test_the_backend_and_the_optimizer_share_one_geodetic_state_class():
 import sys
 from aeroviz_backend import dynamics_comparison_backend, simulation_backend
 import aerodynamic_model.common as common
-import scenario_solve
+from optimization import scenario_solve
 assert {simulation_backend.GeodeticState,
         dynamics_comparison_backend.GeodeticState, scenario_solve.GeodeticState} == {common.GeodeticState}
 flat = [name for name in ("common", "simulator", "simulator_simple", "geodetic_simulator", "coordinates_convertor")

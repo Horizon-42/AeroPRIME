@@ -18,7 +18,7 @@ from judge.speed_gate import (
     NO_CROSSING_REASON,
     NO_REFERENCE_SPEED_REASON,
     NO_TYPECODE_REASON,
-    OBSERVED_AIRSPEED_ESTIMATE_CRITERION_ID,
+    OBSERVED_FIELD_AIRSPEED_CRITERION_ID,
     OBSERVED_SPEED_CRITERION_ID,
     SPEED_CRITERION_ID,
     SPEED_GATE_UPPER_ADDITIVE_MS,
@@ -434,10 +434,10 @@ def test_the_methodology_agrees_with_itself_about_the_observed_proxy():
     speed = METHODOLOGY["terminal_speed"]
     ground = METHODOLOGY["observed_crossing_ground_speed"]
     assert speed["observed_proxy_criterion"] == OBSERVED_SPEED_CRITERION_ID
-    assert speed["observed_wind_correction"]["criterion"] == OBSERVED_AIRSPEED_ESTIMATE_CRITERION_ID
+    assert speed["observed_wind_correction"]["criterion"] == OBSERVED_FIELD_AIRSPEED_CRITERION_ID
     # The ground-speed block names BOTH ways it is used: corrected into the estimate
     # that is judged when a report exists, judged as the proxy otherwise.
-    assert OBSERVED_AIRSPEED_ESTIMATE_CRITERION_ID in ground["use"]
+    assert OBSERVED_FIELD_AIRSPEED_CRITERION_ID in ground["use"]
     assert OBSERVED_SPEED_CRITERION_ID in ground["use"]
-    assert "metar_airspeed_estimate" in speed["subjects"] and "proxy" in speed["subjects"]
+    assert "wind_field_indicated_airspeed" in speed["subjects"] and "proxy" in speed["subjects"]
     assert MASS_BASIS_TYPE_RANGE in speed["reference_speeds"]["mass_bases"]

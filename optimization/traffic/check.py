@@ -6,107 +6,126 @@ commanded aircraft and the recorded aircraft within :data:`NEAR_M` of it: every 
 is shorter than half that (the largest, 8 NM wake = 14.8 km), and an aircraft between two others on one
 final is near both, so the cut changes no loss that involves the commanded aircraft (design §5.2).
 
-Each aircraft is judged on its runway in force R and its go-around flag G at that instant (the caller's part of
-`traffic_scene.final`): a recorded aircraft's are its sample's at or before the instant (`RecordedFlight.sample_at`;
-a layer flight's as the two-tier judge reads them, architecture plan step 4.5c), the commanded aircraft flies its
-scenario's runway and never goes around. An aircraft with no runway in force is off the approach clock (judged on
-the radar minimum and the vertical); one under G is not established.
+**The judge at an instant is the window layer's** (`traffic_windows.judge.traffic` and `step_losses`; architecture
+review 1.1, 2026-11-20), the judge every method's windows are published by (`evaluation.windows.judge`): the aircraft
+on the airport's chart (`AirportGeometry.frame`), each one's motion from its position one row (`Traffic.row_s`) before
+(`traffic_windows.motion.motion`), established on the finals of the airport's candidates
+(`labeller.procedure.airport_finals`), on the window layer's approach clock (`traffic_windows.runways.airport_separation`).
+A recorded aircraft's runway in force R and go-around flag G are its sample's at or before the instant
+(`RecordedFlight.sample_at`: the window layer's, `traffic.layer_window.flight_of_record`); the commanded aircraft flies
+its scenario's runway and never goes around, and before its first flown instant its motion is read off its record. An
+aircraft over its threshold now — a recorded arrival at its last sample, the commanded aircraft at its replay's end —
+is marked so (`AircraftAt.last_step`): the wake minimum behind it applies, and the commanded aircraft over its
+threshold answers only for the threshold rules on it (J14, J15), as the window layer's judges read a landed aircraft
+(`traffic_windows.answering.answers`). It is judged where it is: its
+replay ends a few centimetres past the threshold, so it is no longer on its final and a follower's pair with it is
+radar or vertical there (the layer judges a recorded arrival at its last row before the crossing, still on its final).
 """
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
-from approach_constraints import TargetFrame
+from optimization.approach_constraints import TargetFrame
 from flight_scenarios import FlightScenario
-from geokit import math_enu_to_compass_deg
+from labeller.procedure import airport_finals
 from traffic_scene.grid import row0_utc_s
+from traffic_windows.judge import step_losses, traffic as judged_scene
+from traffic_windows.recorded import Aircraft, AircraftAt
+from traffic_windows.runways import airport_separation
 from trajectory_data_process.harvest.utc import parse_iso_utc_s
+from vocabulary.airport import AirportGeometry, departure_place
+from vocabulary.masks.procedure import Final
+from vocabulary.masks.separation import runway_lines
 
 from . import rules
-from .runways import Runway, established, relative, runway_frame
 from .scene import RecordedFlight, Traffic
 
 #: The judge sees the recorded aircraft within this horizontal distance of the commanded one.
 NEAR_M = 30_000.0
-#: The step (s) over which a recorded aircraft's track (its direction of motion) is measured.
-_TRACK_STEP_S = 1.0
 
 
 @dataclass(frozen=True)
 class Window:
-    """One commanded scenario and the recorded aircraft that can share its airspace, in one frame.
-    Times are seconds from the commanded start (``t0_utc_s``)."""
+    """One commanded scenario and the recorded aircraft that can share its airspace. Times are seconds from the
+    commanded start (``t0_utc_s``). ``frame`` and ``rules`` are the solver's (its rows' frame, the slots' times);
+    ``geometry``, ``finals``, ``separation``, ``row_s`` and the contract ``judge`` the judge's (module docstring); ``own``
+    the commanded aircraft's record."""
 
     flight_key: str
     t0_utc_s: float
     frame: TargetFrame
-    runways: dict[str, Runway]
     rules: rules.Separation
     runway: str
     category: str | None
     recorded: tuple[RecordedFlight, ...]
     categories: tuple[str | None, ...]
     uncategorised_types: tuple[str, ...]       # types the CWT tables do not list (judged on radar alone)
+    geometry: AirportGeometry
+    finals: tuple[Final, ...]
+    separation: rules.Separation
+    row_s: float
+    own: RecordedFlight
+    judge: rules.JudgeContract
+
+
+#: `airport_finals` by procedure root and airport geometry: read once a process.
+_FINALS: dict[tuple[str, str], tuple[Final, ...]] = {}
+
+
+def _airport_finals(geometry: AirportGeometry, procedure_root: str | Path) -> tuple[Final, ...]:
+    key = (str(procedure_root), json.dumps(geometry.to_dict(), sort_keys=True))
+    if key not in _FINALS:
+        _FINALS[key] = airport_finals(geometry, root=Path(procedure_root))
+    return _FINALS[key]
 
 
 def make_window(scenario: FlightScenario, traffic: Traffic, *, procedure_root: str | Path,
                 horizon_s: float) -> Window:
-    """``scenario``'s window: every recorded arrival in the air within ``horizon_s`` of its start.
+    """``scenario``'s window: every recorded aircraft in the air within ``horizon_s`` of its start.
     The distance minima become times at the commanded aircraft's target speed (MD9)."""
     source = scenario.source
     key = source["flight_key"]
     own = traffic.flight(key)
     t0 = parse_iso_utc_s(source["entry_time_utc"])
-    frame = TargetFrame(scenario.target.latitude, scenario.target.longitude)
     recorded = tuple(traffic.airborne(t0, t0 + horizon_s, exclude=key))
     types = [own.typecode] + [f.typecode for f in recorded]
     categories = [rules.category(t) for t in types]
     return Window(
-        flight_key=key, t0_utc_s=t0, frame=frame,
-        runways=runway_frame(traffic.runway_targets, frame, traffic.airport, procedure_root),
+        flight_key=key, t0_utc_s=t0, frame=TargetFrame(scenario.target.latitude, scenario.target.longitude),
         rules=rules.separation(traffic.runway_targets, scenario.target.V),
         runway=source["runway"], category=categories[0],
         recorded=recorded, categories=tuple(categories[1:]),
         uncategorised_types=tuple(sorted({t for t, c in zip(types, categories) if t is not None and c is None})),
+        geometry=traffic.geometry, finals=_airport_finals(traffic.geometry, procedure_root),
+        separation=airport_separation(traffic.geometry), row_s=traffic.row_s, own=own,
+        judge=rules.judge_contract(traffic.judge),
     )
 
 
 @dataclass(frozen=True)
 class FlownTrack:
-    """The commanded aircraft's replay: times from the window start, MSL positions, compass track."""
+    """The commanded aircraft's replay: times from the window start, MSL positions."""
 
     t_s: np.ndarray
     lat_deg: np.ndarray
     lon_deg: np.ndarray
     alt_m: np.ndarray
-    track_deg: np.ndarray
 
     @classmethod
     def from_samples(cls, samples) -> "FlownTrack":
-        """From ``scenario_replay.StateSample`` rows (ψ is math-ENU: 0 = east, counter-clockwise)."""
-        return cls(*(np.array([getattr(s, name) for s in samples]) for name in ("t", "lat", "lon", "alt")),
-                   track_deg=np.array([math_enu_to_compass_deg(s.psi) for s in samples]))
+        """From ``scenario_replay.StateSample`` rows."""
+        return cls(*(np.array([getattr(s, name) for s in samples]) for name in ("t", "lat", "lon", "alt")))
 
-    @classmethod
-    def from_record(cls, window: "Window", flight: RecordedFlight, step_s: float) -> "FlownTrack":
-        """A recorded flight judged as the flown track (the scenario census, design §10.6), sampled on the check
-        instants ``check`` will use, each state measured exactly as a recorded aircraft's (:func:`_record_state`):
-        the flight judged as flown and the same flight judged as a neighbour see the same states."""
-        times = check_times(window, flight.end_utc_s - window.t0_utc_s, step_s)
-        lat, lon, alt = flight.at(window.t0_utc_s + times)
-        track = [_record_state(window.frame, flight, window.t0_utc_s + t)[3] for t in times]
-        return cls(times, lat, lon, alt, np.array(track))
-
-    def at(self, t_s: float) -> tuple[float, float, float, float]:
-        """``(lat, lon, alt)`` interpolated, and the track of the next sample."""
-        track = float(self.track_deg[min(np.searchsorted(self.t_s, t_s), len(self.t_s) - 1)])
+    def at(self, t_s: float) -> tuple[float, float, float]:
+        """``(lat, lon, alt)`` interpolated."""
         return (float(np.interp(t_s, self.t_s, self.lat_deg)), float(np.interp(t_s, self.t_s, self.lon_deg)),
-                float(np.interp(t_s, self.t_s, self.alt_m)), track)
+                float(np.interp(t_s, self.t_s, self.alt_m)))
 
 
 @dataclass(frozen=True)
@@ -121,6 +140,8 @@ class Conflict:
     vertical_m: float
     above: bool                 # the commanded aircraft is above the other one
     responsible: bool           # the commanded aircraft answers for it (two-tier D93)
+    measure: str                # the requirement's measure (`rules.Loss.measure`: its row family, `rows.row_spec`)
+    heights: bool               # vertical separation counts
 
 
 @dataclass(frozen=True)
@@ -135,77 +156,121 @@ def check_times(window: Window, end_s: float, step_s: float) -> np.ndarray:
     two-tier scene step), the window's start and end, and every threshold crossing inside it (the wake
     rule's instants)."""
     first = row0_utc_s(window.t0_utc_s, step_s) - window.t0_utc_s
-    landings = [f.end_utc_s - window.t0_utc_s for f in window.recorded]
+    landings = [f.end_utc_s - window.t0_utc_s for f in window.recorded if f.arrival]
     return np.unique(np.concatenate([np.arange(first, end_s, step_s), [0.0, end_s],
                                      [t for t in landings if 0.0 <= t <= end_s]]))
 
 
-def _recorded_state(window: Window, k: int, t_s: float) -> tuple[float, float, float, float]:
-    """``(n, e, alt, track_deg)`` of recorded aircraft ``k`` at ``t_s``."""
-    return _record_state(window.frame, window.recorded[k], window.t0_utc_s + t_s)
+def _on_chart(window: Window, lat: float, lon: float, alt: float) -> tuple[float, float, float]:
+    e, n = window.geometry.frame.horizontal_from_latlon(lat, lon)
+    return float(e), float(n), float(alt)
 
 
-def _record_state(frame: TargetFrame, flight: RecordedFlight, t: float) -> tuple[float, float, float, float]:
-    """``(n, e, alt, track_deg)`` of a recorded flight at UTC ``t``: the track over ±:data:`_TRACK_STEP_S`."""
-    lat, lon, alt = flight.at(np.array([t, max(t - _TRACK_STEP_S, flight.start_utc_s),
-                                        min(t + _TRACK_STEP_S, flight.end_utc_s)]))
-    n, e = frame.to_ne(lat, lon).T
-    return float(n[0]), float(e[0]), float(alt[0]), math.degrees(math.atan2(e[2] - e[1], n[2] - n[1])) % 360.0
+def _recorded_at(window: Window, flight: RecordedFlight, t_utc_s: float) -> tuple[float, float, float]:
+    return _on_chart(window, *(float(v[0]) for v in flight.at(np.array([t_utc_s]))))
+
+
+def _runway_index(window: Window, runway: str | None) -> int:
+    return -1 if runway is None else window.geometry.candidate_index(runway)
+
+
+def position_at(window: Window, flown: FlownTrack):
+    """Where the window's aircraft were (`traffic_windows.judge.PositionAt`, the release): the commanded aircraft on
+    its replay from its first time, before it on its record; a recorded aircraft on its record; None outside a record."""
+    def at(key: str, utc_s: float):
+        t = utc_s - window.t0_utc_s
+        if key == window.flight_key and t >= float(flown.t_s[0]):
+            return _on_chart(window, *flown.at(t))[:2]
+        flight = window.own if key == window.flight_key else next(f for f in window.recorded if f.flight_key == key)
+        if not flight.start_utc_s <= utc_s <= flight.end_utc_s:
+            return None
+        return _recorded_at(window, flight, utc_s)[:2]
+
+    return at
 
 
 def check(window: Window, flown: FlownTrack, *, step_s: float) -> Check:
     """Judge ``flown`` against the recorded traffic at every check instant (module docstring)."""
     end_s = float(flown.t_s[-1])
+    history = position_at(window, flown)
     times = check_times(window, end_s, step_s)
     conflicts, background = [], 0
+    own_runway = _runway_index(window, window.runway)
     for t in times:
-        lat, lon, alt, track = flown.at(t)
-        n0, e0 = (float(v) for v in window.frame.to_ne(lat, lon))
-        rows = [(n0, e0, alt, track, window.runway, window.category, False)]
+        now = window.t0_utc_s + t
+        at = _on_chart(window, *flown.at(t))
+        if t - window.row_s >= float(flown.t_s[0]):
+            before, known = _on_chart(window, *flown.at(t - window.row_s)), True
+        elif window.own.start_utc_s <= now - window.row_s <= window.own.end_utc_s:
+            before, known = _recorded_at(window, window.own, now - window.row_s), True
+        else:
+            before, known = (0.0, 0.0, 0.0), False
+        present = [Aircraft(key=window.flight_key, at=at, before=before, known=known, runway_index=own_runway,
+                            category=window.category, last_step=t == end_s, go_around=False)]
         index = [-1]                                            # -1: the commanded aircraft
-        over = [0] if t == end_s else []
         for k, flight in enumerate(window.recorded):
-            if not flight.start_utc_s <= window.t0_utc_s + t <= flight.end_utc_s:
+            if not flight.start_utc_s <= now <= flight.end_utc_s:
                 continue
-            n, e, h, trk = _recorded_state(window, k, t)
-            if math.hypot(n - n0, e - e0) > NEAR_M:
+            here = _recorded_at(window, flight, now)
+            if np.hypot(here[0] - at[0], here[1] - at[1]) > NEAR_M:
                 continue
-            if window.t0_utc_s + t == flight.end_utc_s:
-                over.append(len(rows))
-            sample = flight.sample_at(window.t0_utc_s + t)
-            rows.append((n, e, h, trk, flight.runway_in_force[sample], window.categories[k],
-                         bool(flight.go_around[sample])))
+            seen = now - window.row_s >= flight.start_utc_s
+            sample = flight.sample_at(now)
+            # a departure: its runway and the time since its estimated lift-off, which S9's rules read
+            departs = flight.departure_runway is not None
+            present.append(Aircraft(
+                key=flight.flight_key, at=here,
+                before=_recorded_at(window, flight, now - window.row_s) if seen else (0.0, 0.0, 0.0), known=seen,
+                runway_index=_runway_index(window, flight.runway_in_force[sample]), category=window.categories[k],
+                last_step=flight.arrival and now == flight.end_utc_s,       # a landing, not a track's end
+                go_around=bool(flight.go_around[sample]), departure_runway=flight.departure_runway,
+                since_liftoff_s=now - flight.liftoff_utc_s if departs else float("nan"), kind=flight.kind))
             index.append(k)
-        for loss in rules.step_losses(_scene(window, rows, over), over, window.rules):
+        aircraft = AircraftAt.of(present)
+        scene = judged_scene(aircraft, window.geometry, window.separation, window.finals, window.row_s, time_s=now,
+                             position_at=history)
+        for loss in step_losses(scene, aircraft.last_step, window.separation, window.judge):
             if 0 not in (loss.i, loss.j):
                 background += 1
                 continue
             j = loss.j if loss.i == 0 else loss.i
+            # over its threshold the commanded aircraft answers only for the threshold rules on it (as the window
+            # layer's judges read a landed aircraft: `traffic_windows.answering.answers`)
             conflicts.append(Conflict(float(t), index[j], loss.kind, loss.required_m, loss.distance_m,
-                                      loss.vertical_m, rows[0][2] >= rows[j][2], 0 in loss.responsible))
+                                      loss.vertical_m, at[2] >= present[j].at[2],
+                                      0 in loss.responsible and (t != end_s or rules.answers_over_threshold(loss, 0)),
+                                      loss.measure, loss.heights))
     return Check(times, tuple(conflicts), background)
 
 
-def _scene(window: Window, rows, over) -> rules.Scene:
-    """The judge's view of the aircraft ``rows`` = ``(n, e, alt, track_deg, runway in force or None, category, G)``
-    (module docstring). An aircraft over its threshold now (``over``: its crossing, which a replay or a record ends a
-    few centimetres past) is judged AT its threshold, as the two-tier scene judges it at its last row before the
-    crossing (`AircraftAt.last_step`): still on its final, so the aircraft behind it answers an in-trail loss. Only at
-    its crossing is an aircraft past it."""
-    runways = tuple(r[4] for r in rows)
-    said = np.array([r is not None for r in runways], dtype=bool)
-    before, right, off, along = (np.full(len(rows), np.nan) for _ in range(4))
-    established_now = np.zeros(len(rows), dtype=bool)
-    for k in np.flatnonzero(said):
-        n, e, _h, track, runway, _c, go_around = rows[k]
-        before[k], right[k], off[k] = (float(v) for v in relative(window.runways[runway], n, e, track))
-        if k in over:
-            before[k] = max(before[k], 0.0)
-        along[k] = float(window.rules.approach_clock_m(runway, before[k]))
-        established_now[k] = not go_around and bool(established(window.runways[runway], before[k], right[k], off[k]))
-    return rules.Scene(
-        e_m=np.array([r[1] for r in rows]), n_m=np.array([r[0] for r in rows]),
-        height_m=np.array([r[2] for r in rows]), runway=runways, along_m=along,
-        track_minus_course_deg=off, right_of_course_m=right, established=established_now,
-        category=tuple(r[5] for r in rows),
-    )
+def landing_clear_s(window: Window, conflict: Conflict, *, margin: float) -> float:
+    """A threshold rule's loss on the commanded aircraft over its threshold against a recorded departure (J14 on M5,
+    J15 on M6): the earliest landing time (s from the window start) from which the rule of the loss's kind is kept
+    against that departure with its minimum × (1 + ``margin``), at every sample of the departure's record from the
+    sample at or before the loss on — the sample after the last one where it is lost (the record's last sample +
+    `Window.row_s` where it is lost there: then the departure has left the scene). The interval that holds the loss
+    counts as lost (the judge found it lost inside), so the bound is always past the loss. The departure's place from
+    its record (the window layer's `vocabulary.airport.departure_place`), the rules the window's contract's own, asked
+    on `traffic_scene.separation.against_departure` (the separation mask asks the same). Between two samples the rule
+    is read at the later one: the bound can be late by one sample interval (the approximation of this row)."""
+    flight = window.recorded[conflict.other]
+    off, geometry = flight.departure_runway, window.geometry
+    first = max(int(np.searchsorted(flight.t_utc_s, window.t0_utc_s + conflict.t_s, side="right")) - 1, 0)
+    times = flight.t_utc_s[first:]
+    count = len(times)
+    past, distance, length = np.full(count, np.nan), np.full(count, np.nan), np.full(count, np.nan)
+    if off in {c.ident for c in geometry.candidates}:
+        candidate = geometry.candidates[geometry.candidate_index(off)]
+        lat, lon, _ = flight.at(times)
+        for k in range(count):
+            e, n = geometry.frame.horizontal_from_latlon(float(lat[k]), float(lon[k]))
+            past[k], distance[k] = departure_place(candidate, float(e), float(n))
+        length[:] = candidate.length_m
+    own = geometry.candidates[geometry.candidate_index(window.runway)]
+    case = rules.against_departure(window.separation, own.ident, own.course_deg, True, off,
+                                   times - flight.liftoff_utc_s, past, distance, length, math.nan, math.inf,
+                                   runway_lines(geometry))
+    lost = [other - 1 for other, rule in window.judge.at_threshold(window.separation, case, 0)
+            if rule.kind == conflict.kind and rule.measured_m < rule.required_m * (1.0 + margin)]
+    last = max(lost, default=0)                     # sample 0 opens the interval that holds the loss
+    return float((times[last + 1] if last + 1 < count else times[last] + window.row_s) - window.t0_utc_s)

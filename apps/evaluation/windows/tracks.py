@@ -21,7 +21,7 @@ A METHOD (a position-only baseline rolled by `windows.run`, the trajectory optim
   ``[N]``; ``offsets`` ``[A + 1]`` over the aircraft (an aircraft not flown has no row).
 
 A method that flies positions only gives the states the position-only judge derives from them
-(`baseline_judge.track_states`); a method that flies states gives its own. A track holds at most its time limit's rows
+(`track_judge.track_states`); a method that flies states gives its own. A track holds at most its time limit's rows
 after its start; one that ends before its limit with no event is ``replay_ended``.
 """
 

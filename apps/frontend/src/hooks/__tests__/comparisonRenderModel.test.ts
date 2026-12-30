@@ -3,21 +3,18 @@ import * as Cesium from "cesium";
 import {
   applyComparisonRenderModel,
   applyComparisonReferenceRenderModel,
-  applyComparisonTrafficRenderModel,
-  availabilityByEntityId,
   drawComparisonSource,
   isComparisonEntity,
   kindOfEntityId,
 } from "../useComparisonTrajectoryLayer";
 import {
-  COMPARISON_KIND_COLORS, COMPARISON_KIND_ALPHA, COMPARISON_STATUS_STYLES, COMPARISON_TRAFFIC_COLOR,
+  COMPARISON_KIND_COLORS, COMPARISON_KIND_ALPHA,
   PREDICTION_OTHER_RUNWAY_COLOR,
 } from "../../utils/trajectoryRenderModel";
 import { OBSERVED_VERDICT_COLORS } from "../../utils/observedVerdictColors";
 import {
   LOSS_AFTER_COLOR, LOSS_SCENE_OTHER_PASS_COLOR, LOSS_SCENE_REFERENCE_COLOR,
 } from "../../utils/comparisonLoss";
-import { TRAFFIC_POINT_PX } from "../../scene/aircraftPoint";
 
 /**
  * Which paths get repainted from the legend, and which keep the colour the CZML baked in.
@@ -206,43 +203,6 @@ describe("comparison entity ids", () => {
   });
 });
 
-describe("comparison entity availability", () => {
-  it("keeps predictor input available through the matching forecast", () => {
-    const epoch = "2026-04-01T08:00:00Z";
-    const availability = availabilityByEntityId([
-      {
-        id: "look-X_05L",
-        position: {
-          epoch,
-          cartographicDegrees: [0, -78.4, 35.7, 900, 4, -78.3, 35.6, 800],
-        },
-      },
-      {
-        id: "pred-X_05L",
-        position: {
-          epoch,
-          cartographicDegrees: [4, -78.3, 35.6, 800, 9, -78.2, 35.5, 700],
-        },
-      },
-      {
-        id: "sim-Y_05L",
-        position: {
-          epoch,
-          cartographicDegrees: [0, -78.5, 35.8, 1000, 3, -78.4, 35.7, 900],
-        },
-      },
-    ]);
-
-    const start = Cesium.JulianDate.fromIso8601(epoch);
-    expect(Cesium.JulianDate.secondsDifference(availability.get("look-X_05L")!.stop, start))
-      .toBe(9);
-    expect(Cesium.JulianDate.secondsDifference(availability.get("pred-X_05L")!.stop, start))
-      .toBe(9);
-    expect(Cesium.JulianDate.secondsDifference(availability.get("sim-Y_05L")!.stop, start))
-      .toBe(3);
-  });
-});
-
 describe("comparison references", () => {
   it("keeps exact observed references white regardless of prediction outcome", () => {
     const observed = entity("AFR074_05L", "offTarget");
@@ -320,34 +280,4 @@ describe("a loss scene (utils/comparisonLoss.ts, the user 2026-11-15)", () => {
     applyComparisonRenderModel(pass, new Set(), undefined, new Map(), true);
     expectVerdictColor(pass, LOSS_SCENE_OTHER_PASS_COLOR);
   });
-});
-
-describe("comparison traffic (the recorded aircraft around a commanded flight)", () => {
-  const trafficEntity = () => new Cesium.Entity({
-    id: "traffic-A/B",
-    path: new Cesium.PathGraphics({ material: new Cesium.ColorMaterialProperty(BAKED) }),
-    model: new Cesium.ModelGraphics({ uri: "/models/aircraft.glb" }),
-  });
-
-  it("draws each one as a point in the one traffic colour, on its track, with no aircraft model", () => {
-    const neighbour = trafficEntity();
-    applyComparisonTrafficRenderModel(neighbour);
-
-    expectVerdictColor(neighbour, COMPARISON_TRAFFIC_COLOR);
-    expect(neighbour.model).toBeUndefined();
-    const [point] = drawnPoints(neighbour);
-    expect(point.color.equals(Cesium.Color.fromCssColorString(COMPARISON_TRAFFIC_COLOR))).toBe(true);   // opaque
-    expect(point.pixelSize).toBe(TRAFFIC_POINT_PX);
-  });
-
-  it("is a colour no other comparison path wears", () => {
-    const others = [
-      ...Object.values(COMPARISON_KIND_COLORS),
-      ...Object.values(COMPARISON_STATUS_STYLES).map((style) => style.color),
-      ...Object.values(OBSERVED_VERDICT_COLORS),
-      PREDICTION_OTHER_RUNWAY_COLOR,
-    ].map((css) => rgbOf(Cesium.Color.fromCssColorString(css)));
-    expect(others).not.toContainEqual(rgbOf(Cesium.Color.fromCssColorString(COMPARISON_TRAFFIC_COLOR)));
-  });
-
 });

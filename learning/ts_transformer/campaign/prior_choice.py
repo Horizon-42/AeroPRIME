@@ -14,6 +14,7 @@ from typing import Any, Mapping, Sequence
 
 from io_utils import utc_now
 from ts_transformer.prior.model import PriorConfig
+from ts_transformer.campaign.record_fields import init_fields, require_fields
 from ts_transformer.prior.train import TrainConfig
 
 
@@ -58,9 +59,11 @@ SHAPE_FIELDS = ("d_model", "layers", "heads", "feedforward", "dropout", "rope_ba
 TRAIN_FIELDS = tuple(f.name for f in fields(TrainConfig) if f.name != "seed")
 
 
-#: Training values added after runs were recorded: a record without one reads as its default, which does what the
-#: code did before the value existed: the learning-rate schedule (`train.SCHEDULES`).
-ADDED_TRAIN_FIELDS = ("schedule",)
+def recorded_train_config(config: Mapping[str, Any], run: Path) -> Mapping[str, Any]:
+    """A run's recorded training values (``config.json``'s ``train_config``), every field from the record: one written
+    before a field existed is refused by name (`record_fields`)."""
+    require_fields(init_fields(TrainConfig), config["train_config"], f"{run}: the training values")
+    return config["train_config"]
 
 
 #: The selection rule every run of the campaign trains under: the one definition (`prior_campaign` reads it).
@@ -108,7 +111,7 @@ def arm_score(campaign: Path, configuration: str, variant: str, seed: int, airpo
         if (config["sample"] is not None) != smoke:
             raise ValueError(f"{run}: a {'formal' if config['sample'] is None else 'smoke'} run in a "
                              f"{'smoke' if smoke else 'formal'} campaign")
-        trained = {**{k: getattr(TrainConfig(), k) for k in ADDED_TRAIN_FIELDS}, **config["train_config"]}
+        trained = recorded_train_config(config, run)
         recorded = {**{k: config["model_config"][k] for k in SHAPE_FIELDS}, **{k: trained[k] for k in TRAIN_FIELDS}}
         if (recorded != expected or config["model_config"]["variant"] != variant
                 or config["train_config"]["seed"] != seed or config["identity"]["selection"]["rule"] != SELECTION):

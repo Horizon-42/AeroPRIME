@@ -121,9 +121,9 @@ describe("procedureAnnotations", () => {
       procedureAnnotationDisplayLevel({
         ...annotation,
         kind: "PRECISION_SURFACE",
-        status: "DEBUG_ESTIMATE",
+        status: "SOURCE_BACKED",
       }),
-    ).toBe("DEBUG");
+    ).toBe("PROTECTION");                                        // the masks' W OCS, read from the procedure file
   });
 
   it("applies cumulative procedure display-level visibility", () => {

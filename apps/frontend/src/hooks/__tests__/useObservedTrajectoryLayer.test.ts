@@ -377,7 +377,6 @@ describe("useObservedTrajectoryLayer", () => {
       {
         total: 7,
         verdict_counts: { pass: 4, fail: 1, indeterminate: 2 },
-        observed: { event_estimated_rate: 0.8 },
         lateral_m: { mean: 12.5 },
         vertical_m: { mean_abs: 4.5 },
       },
@@ -392,7 +391,6 @@ describe("useObservedTrajectoryLayer", () => {
 
     expect(result.current.flightIds).toEqual(["flight-fail"]);
     expect(result.current.observedVerdicts.counts).toEqual({ pass: 4, fail: 1, undecided: 2 });
-    expect(result.current.observedEvaluation?.observed?.event_estimated_rate).toBe(0.8);
     expect(entities[0].show).toBe(true);
     // its point and line in its verdict's colour, its whole track drawn; no aircraft model unless selected
     expect(drawTracks).toHaveBeenCalledTimes(1);

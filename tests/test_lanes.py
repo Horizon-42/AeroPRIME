@@ -7,7 +7,7 @@ is left): a new crossing fails here, and so does a listed one that is gone, so t
 is cut later; none is added without the user's say.
 
 Code only: tests, archives and build trees are not read. An import is placed by its top-level name, which each lane's
-directory owns (`import_roots.LANES`; `optimization/` holds flat names, `geokit` is src-layout).
+directory owns (`import_roots.LANES`; `optimization/` is one package, `optimization`, `geokit` is src-layout).
 """
 
 from __future__ import annotations
@@ -22,38 +22,14 @@ RANK = {"simulation": 0, "data_pipe": 1, "learning": 2, "optimization": 2, "apps
 SKIPPED = {"tests", "archive", "build", "__pycache__", "node_modules"}
 
 #: The crossings left after architecture step 2 (2026-11-11), by (file, top-level name it imports).
-CROSSINGS = {
-    # the evaluation's data paths (`evaluation.cli.DEFAULT_CIFP`, `DEFAULT_CONFIG`, `DEFAULT_METAR_ROOT`)
-    ("data_pipe/flight_scenarios/runway_target.py", "evaluation"),
-    ("data_pipe/labeller/airport.py", "evaluation"),
-    ("data_pipe/trajectory_data_process/harvest/__main__.py", "evaluation"),
-    ("learning/ts_transformer/campaign/training_sets.py", "evaluation"),
-    ("learning/ts_transformer/experiments/baseline_evaluate.py", "evaluation"),
-    ("learning/ts_transformer/experiments/instruction_signals.py", "evaluation"),
-    ("learning/ts_transformer/experiments/prior_wind_regrade.py", "evaluation"),
-    ("optimization/traffic/runways.py", "evaluation"),
-    # the write side of the evaluation record contract (`evaluation.record_writer`)
-    ("data_pipe/trajectory_data_process/harvest/observed.py", "evaluation"),
-    ("learning/ts_transformer/campaign/baseline_judge.py", "evaluation"),
-    ("learning/ts_transformer/campaign/executor_records.py", "evaluation"),
-    ("optimization/scenario_batch.py", "evaluation"),
-    ("optimization/scenario_replay.py", "evaluation"),
-    ("optimization/scenario_solve.py", "evaluation"),
-    # the labeller on the learning lane's data plane (`data.series`, `data.channels`, `repo_layout`) and the closed-loop
-    # reading through its replay, start and executor check
-    ("data_pipe/labeller/closed_loop.py", "ts_transformer"),
-    ("data_pipe/labeller/flights.py", "ts_transformer"),
-    ("data_pipe/labeller/signals.py", "ts_transformer"),
-    # learning and optimization side by side: the executor's records in the optimizer's batch layout
-    ("learning/ts_transformer/campaign/executor_records.py", "evaluation_export"),
-}
+CROSSINGS: set[tuple[str, str]] = set()     # the last one went with architecture review 4.6 (judge.record_files)
 
 
 def _owners() -> dict[str, str]:
     """The lane that owns each top-level name: a package directory or a module directly in the lane (`geokit` in its
-    `src/`)."""
-    owners: dict[str, str] = {}
-    for lane in RANK:
+    `src/`; the `optimization/` lane is itself the package `optimization`)."""
+    owners: dict[str, str] = {"optimization": "optimization"}
+    for lane in [lane for lane in RANK if lane != "optimization"]:
         base = REPO_ROOT / lane
         for path in base.iterdir():
             if path.name in SKIPPED or path.name.startswith("."):
@@ -108,4 +84,4 @@ def test_the_owners_are_found():
     owners = _owners()
     assert {owners[name] for name in ("vocabulary", "executor", "judge", "traffic_scene", "geokit")} == {"simulation"}
     assert owners["labeller"] == owners["scenes"] == "data_pipe" and owners["ts_transformer"] == "learning"
-    assert owners["scenario_solve"] == "optimization" and owners["evaluation"] == owners["aeroviz_backend"] == "apps"
+    assert owners["optimization"] == "optimization" and owners["evaluation"] == owners["aeroviz_backend"] == "apps"

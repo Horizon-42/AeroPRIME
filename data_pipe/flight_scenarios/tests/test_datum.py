@@ -91,14 +91,6 @@ class SeamTest(unittest.TestCase):
     parallel paths gets updated and the other doesn't.
     """
 
-    def test_scenario_builder_goes_through_the_converting_loader(self) -> None:
-        import inspect
-
-        from flight_scenarios import load_model_arrivals
-        from flight_scenarios.build import build_scenarios_from_arrivals
-
-        self.assertIn("load_model_arrivals", inspect.getsource(build_scenarios_from_arrivals))
-        self.assertIn("flights_to_msl", inspect.getsource(load_model_arrivals))
 
     def test_single_flight_builder_converts_by_construction(self) -> None:
         """build_scenario must not trust its caller: the bug reached three load paths."""
@@ -114,17 +106,35 @@ class SeamTest(unittest.TestCase):
 
         source = (
             Path(__file__).resolve().parents[3]
-            / "learning" / "ts_transformer" / "data" / "series.py"
+            / "data_pipe" / "flight_series" / "series.py"
         ).read_text(encoding="utf-8")
         convert = source.index("flight = flight_to_msl(flight)")
         self.assertLess(convert, source.index("state_samples_from_track(waypoints"))
         self.assertLess(convert, source.index("build_scenario(flight"))
 
-    def test_the_hae_tag_mirrors_the_one_the_harvest_writes(self) -> None:
-        from trajectory_data_process.harvest.store import ALTITUDE_SOURCE
-
-        self.assertEqual(HAE_ALTITUDE_SOURCE, ALTITUDE_SOURCE)
-
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecordedKindsDatum(unittest.TestCase):
+    """A departure converts by its runway's offset, an other track by the airport's; each once."""
+
+    def _slice(self, kind, **over):
+        base = {"kind": kind, "track_key": "T", "altitude_source": HAE_ALTITUDE_SOURCE,
+                "waypoints": [[0.0, -78.8, 35.9, 500.0], [2.0, -78.8, 35.91, 520.0]]}
+        return {**base, **over}
+
+    def test_a_departure_converts_by_its_runway_and_an_other_track_by_the_airport(self):
+        from flight_scenarios.datum import recorded_to_msl
+        target = {"elevation_hae_m": 100.0, "elevation_msl_m": 132.0, "hae_minus_msl_m": -32.0,
+                  "position_source": "p", "vertical_source": "v"}
+        departure = recorded_to_msl(self._slice("departure", runway_target=target))
+        other = recorded_to_msl(self._slice("other", airport_hae_minus_msl_m=-30.5))
+        self.assertEqual([w[3] for w in departure["waypoints"]], [532.0, 552.0])
+        self.assertEqual([w[3] for w in other["waypoints"]], [530.5, 550.5])
+        self.assertEqual(other["altitude_source"], MSL_ALTITUDE_SOURCE)
+        with self.assertRaisesRegex(ValueError, "converted once"):
+            recorded_to_msl(other)
+        with self.assertRaisesRegex(ValueError, "not 'arrival'"):
+            recorded_to_msl(self._slice("arrival"))

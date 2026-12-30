@@ -16,7 +16,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from ts_transformer.data.channels import states_from_channels
+from flight_series.channels import states_from_channels
 from vocabulary.airport import AirportGeometry
 from vocabulary.words import compass_from_math_rad, wrap180
 from vocabulary.signals import FlightSignals, ROW_FIELDS

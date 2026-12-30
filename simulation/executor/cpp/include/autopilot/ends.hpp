@@ -17,9 +17,17 @@ struct Crossing {
 Crossing crossing_ends(double cross_m, double off_course_deg, bool go_around, bool runway_in_force,
                        const Runway& runway, double lined_up_deg);
 
-// Below R's threshold elevation while before R's threshold.
-inline bool ground_contact(double before_m, double height_above_threshold_m) {
-    return before_m > 0.0 && height_above_threshold_m < 0.0;
+// Below R's threshold elevation, before or past R's threshold (`ends.ground_contact`), at a row `before_m` before it,
+// the row before it `was_m` before it — on every row but one that crosses R's threshold plane (that crossing is the
+// row's event).
+inline bool ground_contact(double was_m, double before_m, double height_above_threshold_m) {
+    return height_above_threshold_m < 0.0 && !plane_crossed(was_m, before_m);
+}
+
+// Below the ground of the cell (`Ground`, the terrain grid's `top_msl` layer, MSL), farther than
+// TERRAIN_CONTACT_EXEMPT_M from every candidate's threshold (`ends.terrain_contact`; nearer, `ground_contact` alone).
+inline bool terrain_contact(double height_msl_m, double ground_msl_m, double nearest_threshold_m) {
+    return nearest_threshold_m > TERRAIN_CONTACT_EXEMPT_M && height_msl_m < ground_msl_m;
 }
 
 // The dynamics left: a state not finite, no airspeed, or the stall cut-off.

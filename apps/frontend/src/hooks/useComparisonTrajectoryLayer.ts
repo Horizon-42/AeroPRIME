@@ -6,10 +6,7 @@
  * result CZML files needed by the same groups. References and results therefore cannot
  * drift apart through independent sampling.
  *
- * Its source is a published category (Evaluate, `comparisonSource`). An index of
- * traffic windows (M1, AV46) is drawn ONE window at a time — the selected flight's group, the first by default — because
- * every window has its own clock: drawn together, one window's neighbours fly beside another window's controlled
- * aircraft. The other windows stay in the flight list.
+ * Its source is a published category (Evaluate, `comparisonSource`).
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -17,7 +14,6 @@ import * as Cesium from "cesium";
 import { useApp, type ComparisonKind } from "../context/AppContext";
 import { isComparisonIndex, type ComparisonGroup } from "../data/airportData";
 import {
-  MAX_FLIGHT_KEYS_PER_REQUEST,
   isObservedTrajectoryResponse,
   observedReferenceTracksUrl,
   type ObservedTrajectoryResponse,
@@ -29,8 +25,6 @@ import { fetchComparisonIndex, fetchComparisonPackets } from "../data/comparison
 import {
   comparisonSourceKey,
   comparisonSourceOf,
-  isWindowIndex,
-  requestedWindow,
 } from "../utils/comparisonSource";
 import { isCesiumViewerUsable } from "../utils/isCesiumViewerUsable";
 import {
@@ -49,24 +43,13 @@ import {
 } from "../utils/comparisonLoss";
 import { comparisonSampleRng, selectComparisonGroups } from "../utils/sampleTrajectories";
 import {
-  TRAFFIC_DOCUMENT_PACKET,
-  sceneBackgroundKeys,
-  sceneReferencePackets,
-  scenePackets,
-  trafficFlightKeys,
-  trafficPackets,
-  type TimedCzmlPacket,
-} from "../utils/comparisonTraffic";
-import {
   COMPARISON_KIND_ALPHA,
   COMPARISON_KIND_COLORS,
-  COMPARISON_TRAFFIC_COLOR,
   DEFAULT_MODEL_BUDGET,
   TRAJECTORY_PATH_WIDTH,
   TRAJECTORY_THICK_PATH_WIDTH,
   planTrajectoryModels,
 } from "../utils/trajectoryRenderModel";
-import { entryUtcOf } from "../utils/sceneTime";
 import { TRAFFIC_POINT_PX } from "../scene/aircraftPoint";
 import { drawTracks, pathCss, type TrackDrawing } from "../scene/drawnTracks";
 import { czmlPacketsById, czmlTrackIn } from "../data/czmlTrack";
@@ -244,24 +227,6 @@ export function applyComparisonReferenceRenderModel(
 }
 
 /**
- * Apply the recorded-traffic contract: the recorded aircraft around a commanded flight, in ONE colour
- * (`COMPARISON_TRAFFIC_COLOR`), each a POINT on its track — no one controls it (`scene/aircraftPoint.ts`, drawn by
- * `drawComparisonSource`): the observed packet's aircraft model is dropped.
- */
-export function applyComparisonTrafficRenderModel(entity: Cesium.Entity): void {
-  const color = cssColor(COMPARISON_TRAFFIC_COLOR, COMPARISON_KIND_ALPHA.reference);
-  if (entity.path) {
-    entity.path.width = new Cesium.ConstantProperty(TRAJECTORY_PATH_WIDTH);
-    entity.path.material = new Cesium.ColorMaterialProperty(color);
-  }
-  if (entity.label) {
-    entity.label.fillColor = new Cesium.ConstantProperty(color);
-    entity.label.show = new Cesium.ConstantProperty(false);
-  }
-  entity.model = undefined;
-}
-
-/**
  * ``source``'s tracks drawn through the viewer's one pose (`scene/drawnTracks.ts`): ``packets`` are the CZML it was
  * loaded from (each entity's track is its packet's); each line in the colour the render contract put on its path, its
  * point the same colour opaque — a forecast's input window has none. A track of a group in ``lossTimes`` (s on the
@@ -315,73 +280,10 @@ async function fetchArrivalWindow(
   return response;
 }
 
-/** The arrival-window packet of every recorded aircraft the shown groups list, by flight key. */
-async function fetchTrafficPackets(
-  airport: string,
-  flightKeys: string[],
-): Promise<Map<string, TimedCzmlPacket>> {
-  const packets = new Map<string, TimedCzmlPacket>();
-  for (let start = 0; start < flightKeys.length; start += MAX_FLIGHT_KEYS_PER_REQUEST) {
-    const response = await fetchArrivalWindow(
-      airport,
-      flightKeys.slice(start, start + MAX_FLIGHT_KEYS_PER_REQUEST),
-    );
-    for (const packet of response.czml as TimedCzmlPacket[]) {
-      if (packet.id !== "document") packets.set(packet.id, packet);
-    }
-  }
-  return packets;
-}
-
 /** Prefixes that mark a result entity (exact references use their bare flight key). */
 export function isComparisonEntity(entity: Cesium.Entity | undefined): entity is Cesium.Entity {
   const id = entity?.id;
   return typeof id === "string" && COMPARISON_KIND_PREFIXES.some(([prefix]) => id.startsWith(prefix));
-}
-
-/**
- * Each packet's span on the clock, from its first to its last CZML sample (an input window's to its forecast's last):
- * a window's clock and a scene's clock are made of them, and on a scene's shared clock it is what an entity shows in.
- */
-export function availabilityByEntityId(czml: unknown): Map<string, Cesium.TimeIntervalCollection> {
-  const out = new Map<string, Cesium.TimeIntervalCollection>();
-  if (!Array.isArray(czml)) return out;
-  const intervals = new Map<string, { start: Cesium.JulianDate; stop: Cesium.JulianDate }>();
-  for (const raw of czml as unknown[]) {
-    const packet = raw as {
-      id?: unknown;
-      position?: { epoch?: unknown; cartographicDegrees?: unknown };
-    };
-    const id = packet.id;
-    const samples = packet.position?.cartographicDegrees;
-    const epochIso = packet.position?.epoch;
-    if (typeof id !== "string" || id === "document" || typeof epochIso !== "string") continue;
-    if (!Array.isArray(samples) || samples.length < 4) continue;
-    const epoch = Cesium.JulianDate.fromIso8601(epochIso);
-    const values = samples as number[];
-    intervals.set(id, {
-      start: Cesium.JulianDate.addSeconds(epoch, values[0], new Cesium.JulianDate()),
-      stop: Cesium.JulianDate.addSeconds(
-        epoch,
-        values[values.length - 4],
-        new Cesium.JulianDate(),
-      ),
-    });
-  }
-
-  for (const [id, interval] of intervals) {
-    let stop = interval.stop;
-    if (id.startsWith("look-")) {
-      const prediction = intervals.get(`pred-${id.slice("look-".length)}`);
-      if (prediction && Cesium.JulianDate.lessThan(stop, prediction.stop)) {
-        stop = prediction.stop;
-      }
-    }
-    out.set(id, new Cesium.TimeIntervalCollection([
-      new Cesium.TimeInterval({ start: interval.start, stop }),
-    ]));
-  }
-  return out;
 }
 
 type ClockBounds = { start: Cesium.JulianDate | null; stop: Cesium.JulianDate | null };
@@ -400,69 +302,6 @@ function includeClock(
   bounds: ClockBounds,
 ): void {
   if (clock) includeSpan(clock.startTime, clock.stopTime, bounds);
-}
-
-/**
- * A recorded neighbour's availability cut to the viewer's clock, on purpose: the clock is the groups' own span
- * (the neighbours never move it), so a neighbour airborne at the clock start shows from there, mid-flight, and
- * one that enters after the clock stop — or left before its start — is not shown (an empty collection). On a group's
- * own clock (``whileFlying`` false) it is then drawn as every track of the group: its line over the whole clock, its
- * aircraft from its first point, parked at its last — the availability is the clock's; on a scene's shared clock
- * (``whileFlying``) it shows only while it flies, as the scene's references and results.
- */
-export function clipAvailabilityToClock(
-  availability: Cesium.TimeIntervalCollection,
-  clockStart: Cesium.JulianDate,
-  clockStop: Cesium.JulianDate,
-  whileFlying: boolean,
-): Cesium.TimeIntervalCollection {
-  const clock = new Cesium.TimeIntervalCollection([new Cesium.TimeInterval({ start: clockStart, stop: clockStop })]);
-  const flown = availability.intersect(clock);
-  return whileFlying || flown.isEmpty ? flown : clock;
-}
-
-/**
- * The recorded neighbours as one data source, cut to the clock `start .. stop` (not yet on the viewer): a neighbour
- * with nothing left inside it is not loaded at all. Null when none is left. ``whileFlying``: `clipAvailabilityToClock`.
- */
-async function buildNeighbourSource(
-  name: string,
-  neighbours: TimedCzmlPacket[],
-  clockStart: Cesium.JulianDate,
-  clockStop: Cesium.JulianDate,
-  whileFlying: boolean,
-): Promise<Cesium.CzmlDataSource | null> {
-  const availability = availabilityByEntityId(neighbours);
-  const clipped = new Map<string, Cesium.TimeIntervalCollection>();
-  for (const neighbour of neighbours) {
-    const interval = clipAvailabilityToClock(availability.get(neighbour.id)!, clockStart, clockStop, whileFlying);
-    if (!interval.isEmpty) clipped.set(neighbour.id, interval);
-  }
-  const shown = neighbours.filter((neighbour) => clipped.has(neighbour.id));
-  if (shown.length === 0) return null;
-  const source = await new Cesium.CzmlDataSource(name).load([TRAFFIC_DOCUMENT_PACKET, ...shown]);
-  for (const entity of source.entities.values) {
-    entity.availability = clipped.get(entity.id)!;
-    applyComparisonTrafficRenderModel(entity);
-  }
-  return source;
-}
-
-/** The span of one window on its own clock: its reference and its result paths (the neighbours never move it). */
-export function windowSpan(
-  key: string,
-  referenceAvailability: ReadonlyMap<string, Cesium.TimeIntervalCollection>,
-  resultAvailability: ReadonlyMap<string, Cesium.TimeIntervalCollection>,
-): { start: Cesium.JulianDate; stop: Cesium.JulianDate } | null {
-  const bounds: ClockBounds = { start: null, stop: null };
-  for (const interval of [
-    referenceAvailability.get(key),
-    resultAvailability.get(`opt-${key}`),
-    resultAvailability.get(`sim-${key}`),
-  ]) {
-    if (interval) includeSpan(interval.start, interval.stop, bounds);
-  }
-  return bounds.start && bounds.stop ? { start: bounds.start, stop: bounds.stop } : null;
 }
 
 /** Put the viewer's clock on `start .. stop`, at `start`, playing. */
@@ -486,12 +325,10 @@ export function useComparisonTrajectoryLayer(): ComparisonTrajectoryLayerState {
     trajectoryComparisonKinds,
     activeAirportCode,
     selectedRunway,
-    selectedFlightId,
     trajectorySampleCount,
     thickTrajectories,
     setSelectedFlightId,
     setTrajectoryDataSource,
-    setSceneTime,
   } = useApp();
   // "Thick tracks": every line drawn wider, the drawn layers' lines rebuilt without a reload
   const lineWidthPx = thickTrajectories ? TRAJECTORY_THICK_PATH_WIDTH : null;
@@ -514,40 +351,14 @@ export function useComparisonTrajectoryLayer(): ComparisonTrajectoryLayerState {
 
   const resultSourcesRef = useRef<Cesium.CzmlDataSource[]>([]);
   const referenceSourceRef = useRef<Cesium.CzmlDataSource | null>(null);
-  const trafficSourceRef = useRef<Cesium.CzmlDataSource | null>(null);
-  const trafficIdsRef = useRef<Set<string>>(new Set());
   const shownResultIdsRef = useRef<Set<string>>(new Set());
   const referenceIdsRef = useRef<Set<string>>(new Set());
-  // The traffic window drawn now (an index of windows, else null), and how to draw another one.
-  const shownWindowRef = useRef<string | null>(null);
-  const showWindowRef = useRef<((key: string) => Promise<string | null>) | null>(null);
-  const [windowGroupKeys, setWindowGroupKeys] = useState<string[]>([]);
   const [loadVersion, setLoadVersion] = useState(0);
   const [state, setState] = useState<ComparisonTrajectoryLayerState>(emptyState);
-  // Only a selected group changes the window drawn: a cleared selection (Reset view) leaves it where it is.
-  const windowKey = requestedWindow(windowGroupKeys, selectedFlightId ?? null);
-
-  // The runway selector and the sample count choose WHICH groups of a published index are drawn, so a change reloads —
-  // except for a scene (an M2 run), which draws every group whatever they say: there they change nothing, and a reload
-  // would refetch everything and reset the clock. The load effect therefore does not list them; this one reloads it.
-  const selectionIgnoredRef = useRef(false);
-  const selectionRef = useRef({ selectedRunway, trajectorySampleCount });
-  const [selectionVersion, setSelectionVersion] = useState(0);
+  // The runway selector and the sample count choose WHICH groups of a published index are drawn, so a change reloads.
   useEffect(() => {
-    const previous = selectionRef.current;
-    if (previous.selectedRunway === selectedRunway && previous.trajectorySampleCount === trajectorySampleCount) return;
-    selectionRef.current = { selectedRunway, trajectorySampleCount };
-    if (!selectionIgnoredRef.current) setSelectionVersion((version) => version + 1);
-  }, [selectedRunway, trajectorySampleCount]);
-
-  useEffect(() => {
-    selectionIgnoredRef.current = false;
-    showWindowRef.current = null;
-    shownWindowRef.current = null;
     if (!viewer || !enabled || source === null || sourceKey === null) {
       setState(emptyState());
-      setWindowGroupKeys([]);
-      setSceneTime(null);
       return;
     }
     const loadSource = source;
@@ -569,8 +380,6 @@ export function useComparisonTrajectoryLayer(): ComparisonTrajectoryLayerState {
     };
 
     setState(emptyState());
-    setWindowGroupKeys([]);
-    setSceneTime(null);
     setTrajectoryDataSource(null);
     setSelectedFlightId(null);
     viewer.trackedEntity = undefined;
@@ -582,7 +391,6 @@ export function useComparisonTrajectoryLayer(): ComparisonTrajectoryLayerState {
           throw new Error(`${airportCode}/${sourceKey} comparison index is invalid`);
         }
         if (cancelled) return;
-        selectionIgnoredRef.current = rawIndex.scene !== undefined;
         // the whole index's, as the legend's: a loss scene whatever groups are drawn (`utils/comparisonLoss.ts`)
         lossTimes = lossTimesByGroup(rawIndex.groups);
         referenceLossTimes = referenceLossTimesByGroup(rawIndex.groups);
@@ -599,8 +407,6 @@ export function useComparisonTrajectoryLayer(): ComparisonTrajectoryLayerState {
           return;
         }
 
-        const scene = rawIndex.scene;
-        const oneWindow = isWindowIndex(rawIndex);
         const flightKeys = selection.groups.map((group) => group.group);
         // The result files' packets are asked at once with the references (neither waits for the other); each one's
         // failure is its file's, counted below.
@@ -612,10 +418,7 @@ export function useComparisonTrajectoryLayer(): ComparisonTrajectoryLayerState {
           );
         });
         const referenceResponse = await fetchArrivalWindow(airportCode, flightKeys);
-        // A scene's references are served on their own entry clocks and drawn on the scene's.
-        const referenceCzml = scene
-          ? sceneReferencePackets(referenceResponse.czml, selection.groups)
-          : referenceResponse.czml;
+        const referenceCzml = referenceResponse.czml;
         const referenceSource = await new Cesium.CzmlDataSource(
           `comparison-reference-${sourceKey}`,
         ).load(referenceCzml);
@@ -624,32 +427,19 @@ export function useComparisonTrajectoryLayer(): ComparisonTrajectoryLayerState {
         const referenceIds = referenceSource.entities.values
           .filter((entity) => entity.id !== "document")
           .map((entity) => entity.id);
-        // One window is drawn at a time, so every reference may carry a model: only the shown window's is instantiated.
-        const modelIds = oneWindow
-          ? new Set(referenceIds)
-          : planTrajectoryModels(referenceIds, null, DEFAULT_MODEL_BUDGET).modelIds;
+        const modelIds = planTrajectoryModels(referenceIds, null, DEFAULT_MODEL_BUDGET).modelIds;
         const bounds: ClockBounds = { start: null, stop: null };
-        const referenceAvailability = scene || oneWindow ? availabilityByEntityId(referenceCzml) : null;
         for (const entity of referenceSource.entities.values) {
           applyComparisonReferenceRenderModel(entity, modelIds, lossScene);
-          const span = scene ? referenceAvailability?.get(entity.id) : undefined;
-          if (span) {
-            // On a shared clock a reference that has landed must not hold at its runway for the rest of the scene,
-            // and its span is part of the scene's clock.
-            entity.availability = span;
-            includeSpan(span.start, span.stop, bounds);
-          }
         }
         addDrawn(referenceSource, referenceCzml, referenceLossTimes);
 
-        // The backend's document clock is the unshifted references' (0 .. the longest); a scene's clock is the
-        // groups' spans on the scene clock, taken above; a window's clock is its own span (`showWindow`).
-        if (!scene && !oneWindow) includeClock(referenceSource.clock, bounds);
+        // The backend's document clock is the references' (0 .. the longest).
+        includeClock(referenceSource.clock, bounds);
         const statusByGroup = new Map(
           selection.groups.map((group) => [group.group, group.status]),
         );
         const resultSources: Cesium.CzmlDataSource[] = [];
-        const resultAvailability = new Map<string, Cesium.TimeIntervalCollection>();
         const failedFiles: string[] = [];
 
         // Every file at once, each only the drawn groups' packets (`fetchComparisonPackets`).
@@ -672,149 +462,33 @@ export function useComparisonTrajectoryLayer(): ComparisonTrajectoryLayerState {
             failedFiles.push(file);
             continue;
           }
-          const availability = availabilityByEntityId(czml);
           for (const entity of loaded.entities.values) {
-            // On a group's own clock a result is drawn as its reference: its whole line, its aircraft parked at its
-            // last point once flown; on a scene's shared clock, only while it flies (as the scene's references).
-            const interval = scene ? availability.get(entity.id) : undefined;
-            if (interval) entity.availability = interval;
             applyComparisonRenderModel(entity, selection.shownEntityIds, statusByGroup, lossTimes, lossScene);
           }
           addDrawn(loaded, czml);
           resultSources.push(loaded);
-          availability.forEach((interval, id) => resultAvailability.set(id, interval));
-          if (!oneWindow) includeClock(loaded.clock, bounds);
-        }
-
-        // The recorded aircraft around the shown groups: the scene's background, loaded once, on the scene clock (M2) —
-        // or, for an index of windows, those of the window drawn (`showWindow`, below). Anything else has none.
-        let trafficSource: Cesium.CzmlDataSource | null = null;
-        if (!oneWindow) {
-          const trafficByKey = await fetchTrafficPackets(
-            airportCode,
-            scene ? sceneBackgroundKeys(scene) : trafficFlightKeys(selection.groups),
-          );
-          if (cancelled) return;
-          const neighbours = scene
-            ? scenePackets(scene, trafficByKey)
-            : trafficPackets(selection.groups, trafficByKey);
-          if (neighbours.length > 0) {
-            if (!bounds.start || !bounds.stop) {
-              throw new Error(
-                "the comparison carries no clock to cut the recorded aircraft's availability to",
-              );
-            }
-            const built = await buildNeighbourSource(
-              `comparison-traffic-${sourceKey}`, neighbours, bounds.start, bounds.stop, scene !== undefined);
-            if (cancelled || !isCesiumViewerUsable(viewer)) return;
-            if (built) {
-              addDrawn(built, neighbours);
-              trafficSource = built;
-            }
-          }
+          includeClock(loaded.clock, bounds);
         }
 
         referenceSourceRef.current = referenceSource;
-        trafficSourceRef.current = trafficSource;
-        trafficIdsRef.current = new Set(trafficSource?.entities.values.map((entity) => entity.id));
         resultSourcesRef.current = resultSources;
         shownResultIdsRef.current = selection.shownEntityIds;
         referenceIdsRef.current = new Set(referenceIds);
 
-        // what the files that did not load say; a window's own warnings come after it
         const loadWarning = failedFiles.length > 0
           ? `${failedFiles.length} comparison trajectory file(s) could not be loaded.`
           : null;
-        let windowWarning: string | null = null;
-        if (oneWindow) {
-          // ONE window at a time: its group's paths, its reference, its own neighbours, on its own clock.
-          const packetCache = new Map<string, TimedCzmlPacket>();
-          let windowTraffic: Cesium.CzmlDataSource | null = null;
-          let windowToken = 0;
-          /**
-           * Draw the window of `key`; resolves with why its real time is unknown (null: it is known, or superseded) — a
-           * warning, not an error: the window is drawn all the same.
-           */
-          const showWindow = async (key: string): Promise<string | null> => {
-            const token = ++windowToken;
-            const group = selection.groups.find((candidate) => candidate.group === key)!;
-            // a swap starts clean: the last window's error, and its time warning, are not this one's
-            setState((current) => (current.error === null && current.warning === loadWarning
-              ? current
-              : { ...current, error: null, warning: loadWarning }));
-            shownWindowRef.current = key;
-            shownResultIdsRef.current = new Set(group.entities);
-            if (windowTraffic) {
-              drawings.get(windowTraffic)!.destroy();
-              drawings.delete(windowTraffic);
-              viewer.dataSources.remove(windowTraffic, true);
-              added.splice(added.indexOf(windowTraffic), 1);
-              windowTraffic = null;
-            }
-            trafficSourceRef.current = null;
-            trafficIdsRef.current = new Set();
-            setSceneTime(null);
-            const span = windowSpan(key, referenceAvailability!, resultAvailability);
-            if (span) setViewerClock(viewer, span.start, span.stop);
-            setLoadVersion((version) => version + 1);
-
-            // the window's real start (the display epoch's UTC): the commanded flight's entry, from the backend's roster
-            const timeKnown = entryUtcOf(airportCode, key).then(
-              (entryUtc) => {
-                if (!cancelled && token === windowToken) setSceneTime({ startUtc: entryUtc, epoch: rawIndex.epoch });
-                return null;
-              },
-              (error: unknown) => (token === windowToken
-                ? `Scene time unavailable: ${error instanceof Error ? error.message : String(error)}`
-                : null),
-            );
-
-            const missing = trafficFlightKeys([group]).filter((id) => !packetCache.has(id));
-            if (missing.length > 0) {
-              const fetched = await fetchTrafficPackets(airportCode, missing);
-              fetched.forEach((packet, id) => packetCache.set(id, packet));
-            }
-            if (cancelled || token !== windowToken) return null;
-            const neighbours = trafficPackets([group], packetCache);
-            if (neighbours.length > 0) {
-              if (!span) {
-                throw new Error(
-                  "the comparison carries no clock to cut the recorded aircraft's availability to",
-                );
-              }
-              const neighbourSource = await buildNeighbourSource(
-                `comparison-traffic-${sourceKey}`, neighbours, span.start, span.stop, false);
-              if (cancelled || token !== windowToken || !isCesiumViewerUsable(viewer)) return null;
-              if (neighbourSource) {
-                addDrawn(neighbourSource, neighbours);
-                windowTraffic = neighbourSource;
-                trafficSourceRef.current = neighbourSource;
-                trafficIdsRef.current = new Set(neighbourSource.entities.values.map((entity) => entity.id));
-                setLoadVersion((version) => version + 1);
-              }
-            }
-            return timeKnown;
-          };
-          showWindowRef.current = showWindow;
-          const first = flightKeys[0];
-          windowWarning = await showWindow(first);
-          if (cancelled) return;
-          setWindowGroupKeys(flightKeys);
-          setSelectedFlightId(first);
-        } else if (scene) {
-          setSceneTime({ startUtc: scene.startUtc, epoch: rawIndex.epoch });
-        }
         setTrajectoryDataSource(referenceSource);
         setState({
           isLoaded: true,
           flightIds: referenceIds,
           flightSummaries: summarizeObservedCzml(referenceResponse.czml),
-          warning: [loadWarning, windowWarning].filter((text) => text !== null).join(" ") || null,
+          warning: loadWarning,
           error: null,
         });
         setLoadVersion((version) => version + 1);
 
-        if (!oneWindow && bounds.start && bounds.stop) setViewerClock(viewer, bounds.start, bounds.stop);
+        if (bounds.start && bounds.stop) setViewerClock(viewer, bounds.start, bounds.stop);
       } catch (error) {
         if (cancelled) return;
         const message = error instanceof Error ? error.message : String(error);
@@ -826,10 +500,6 @@ export function useComparisonTrajectoryLayer(): ComparisonTrajectoryLayerState {
     return () => {
       cancelled = true;
       abort.abort();
-      selectionIgnoredRef.current = false;
-      showWindowRef.current = null;
-      shownWindowRef.current = null;
-      setSceneTime(null);
       for (const drawing of drawings.values()) drawing.destroy();
       if (isCesiumViewerUsable(viewer)) {
         for (const source of added) viewer.dataSources.remove(source, true);
@@ -837,8 +507,6 @@ export function useComparisonTrajectoryLayer(): ComparisonTrajectoryLayerState {
       }
       resultSourcesRef.current = [];
       referenceSourceRef.current = null;
-      trafficSourceRef.current = null;
-      trafficIdsRef.current = new Set();
       shownResultIdsRef.current = new Set();
       referenceIdsRef.current = new Set();
       setTrajectoryDataSource(null);
@@ -848,45 +516,17 @@ export function useComparisonTrajectoryLayer(): ComparisonTrajectoryLayerState {
     enabled,
     activeAirportCode,
     sourceKey,
-    selectionVersion,
+    selectedRunway,
+    trajectorySampleCount,
     setSelectedFlightId,
     setTrajectoryDataSource,
   ]);
-
-  // Another flight selected (the Flights table, a result row): the window of its group is drawn instead.
-  useEffect(() => {
-    if (windowKey === null || windowKey === shownWindowRef.current) return;
-    const show = showWindowRef.current;
-    if (show === null) return;
-    show(windowKey).then(
-      (timeWarning) => {
-        if (timeWarning !== null) {
-          setState((current) => ({
-            ...current, warning: [current.warning, timeWarning].filter((text) => text !== null).join(" ") }));
-        }
-      },
-      (error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        setState((current) => ({ ...current, error: message }));
-      },
-    );
-  }, [windowKey]);
 
   useEffect(() => {
     const referenceSource = referenceSourceRef.current;
     if (referenceSource) {
       referenceSource.show = visible && trajectoryComparisonKinds.reference;
-      // an index of windows draws the reference of ITS window only
-      const window = shownWindowRef.current;
-      if (window !== null) {
-        for (const entity of referenceSource.entities.values) {
-          if (entity.id !== "document") entity.show = entity.id === window;
-        }
-      }
     }
-    // The recorded neighbours are recorded tracks too: they follow the Reference switch.
-    const trafficSource = trafficSourceRef.current;
-    if (trafficSource) trafficSource.show = visible && trajectoryComparisonKinds.reference;
     for (const source of resultSourcesRef.current) {
       source.show = visible;
       for (const entity of source.entities.values) {
@@ -922,7 +562,7 @@ export function useComparisonTrajectoryLayer(): ComparisonTrajectoryLayerState {
       const entity = picked && picked.id;
       return isComparisonEntity(entity) ||
         (entity instanceof Cesium.Entity &&
-          (referenceIdsRef.current.has(entity.id) || trafficIdsRef.current.has(entity.id)))
+          referenceIdsRef.current.has(entity.id))
         ? entity
         : null;
     };

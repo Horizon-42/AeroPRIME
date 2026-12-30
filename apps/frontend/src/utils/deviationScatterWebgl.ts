@@ -223,8 +223,9 @@ function projectToScreen(
 export function createDeviationScatterRenderer(
   canvas: HTMLCanvasElement,
   points: DeviationScatterDatum[],
-  lateralGate: number,
-  verticalBand: [number, number],
+  /** The wireframe gate: the lateral bound and the vertical band; null when the rows do not share one (runways of
+   *  different widths) — the box is then not drawn, the axes span the points. */
+  gate: { lateral: number; vertical: [number, number] } | null,
 ): DeviationScatterRenderer | null {
   const gl = canvas.getContext("webgl", {
     alpha: false,
@@ -260,15 +261,15 @@ export function createDeviationScatterRenderer(
   }
 
   const lateralMax =
-    Math.max(1, lateralGate, ...points.map((point) => point.lateral)) * 1.1;
+    Math.max(1, gate?.lateral ?? 0, ...points.map((point) => point.lateral)) * 1.1;
   const rawVerticalLow = Math.min(
     0,
-    verticalBand[0],
+    gate?.vertical[0] ?? 0,
     ...points.map((point) => point.vertical),
   );
   const rawVerticalHigh = Math.max(
     0,
-    verticalBand[1],
+    gate?.vertical[1] ?? 0,
     ...points.map((point) => point.vertical),
   );
   const rawVerticalSpan = Math.max(1, rawVerticalHigh - rawVerticalLow);
@@ -316,12 +317,14 @@ export function createDeviationScatterRenderer(
     [-HALF_EXTENT, -HALF_EXTENT, HALF_EXTENT],
     FLIGHT_AXIS_COLOR,
   );
-  pushBoxEdges(
-    lineVertices,
-    [worldX(0), worldY(verticalBand[0]), -HALF_EXTENT],
-    [worldX(lateralGate), worldY(verticalBand[1]), HALF_EXTENT],
-    GATE_COLOR,
-  );
+  if (gate) {
+    pushBoxEdges(
+      lineVertices,
+      [worldX(0), worldY(gate.vertical[0]), -HALF_EXTENT],
+      [worldX(gate.lateral), worldY(gate.vertical[1]), HALF_EXTENT],
+      GATE_COLOR,
+    );
+  }
   pushLine(
     lineVertices,
     [worldX(0), worldY(0), -HALF_EXTENT],

@@ -25,7 +25,7 @@ Error metrics vs the reference (B), as a function of distance flown:
 Writes ``dynamics_comparison_30km_data.json`` (consumed by the HTML doc) and
 prints a summary table.
 
-Run (from this directory):  python dynamics_comparison_30km.py
+Run:  ./py -m optimization.studies.dynamics_comparison_30km
 """
 
 from __future__ import annotations
@@ -36,10 +36,8 @@ import sys
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_OPTIMIZATION = Path(__file__).resolve().parents[1]
-for _path in (_REPO_ROOT, _OPTIMIZATION):
-    if str(_path) not in sys.path:
-        sys.path.insert(0, str(_path))
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 import import_roots  # noqa: E402
 
 import_roots.install()
@@ -47,7 +45,7 @@ import_roots.install()
 from geokit import SPHERE_RADIUS_M as _R  # noqa: E402
 from aircraft.aircraft_sets import A320  # noqa: E402
 from aircraft.aero_params import aero_params_for_aircraft  # noqa: E402
-from dynamics_comparison import (  # noqa: E402
+from optimization.dynamics_comparison import (  # noqa: E402
     compare_dynamics,
     horizontal_error_m as _horiz_m,
     heading_error_deg as _heading_err_deg,
@@ -86,7 +84,7 @@ def main() -> int:
         start=dict(lat=start["lat"], lon=start["lon"], alt=start["alt"],
                    V=V0, psi=psi0, gamma=gamma0, mass=aircraft.mass.max_takeoff_kg),
         control=(control["thrust_n"], math.radians(control["bank_deg"]), control["load_factor"]),
-        aero_params=[ap.S, ap.Cl_max, ap.Cd0, ap.k, ap.stall_threshold, ap.k_stall],
+        aero_params=ap.row(),
         duration_s=duration,
         dt_s=dt,
         anchor_geo=(target["lat"], target["lon"], 0.0),

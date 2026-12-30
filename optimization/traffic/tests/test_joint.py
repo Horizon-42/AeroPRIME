@@ -9,10 +9,10 @@ import casadi as ca
 import numpy as np
 import pytest
 
-from traffic import joint
-from traffic.check import Conflict
-from collocation.optimizer import AuxVariables
-from traffic.rows import EITHER, HORIZONTAL, LANDING_AFTER, VERTICAL_M
+from optimization.traffic import joint
+from optimization.traffic.check import Conflict
+from optimization.collocation.optimizer import AuxVariables
+from optimization.traffic.rows import EITHER, HORIZONTAL, LANDING_AFTER, VERTICAL_M
 
 R = 6_371_000.0
 
@@ -103,7 +103,7 @@ def test_an_aircraft_in_loss_at_its_first_instant_gets_rows_only_from_its_first_
 
     def loss(t, other):
         return Conflict(t, other, kind="lateral", required_m=5556.0, distance_m=4000.0, vertical_m=0.0, above=False,
-                        responsible=True)
+                        responsible=True, measure="pair_distance", heights=True)
     found = SimpleNamespace(times_s=np.arange(0.0, 20.0, 4.0), conflicts=(loss(0.0, 0), loss(4.0, 0), loss(12.0, 1)))
     assert joint.free_from(found, window) == {"X": 1008.0}            # Y starts later: no MD10
 
@@ -119,3 +119,15 @@ def test_no_pair_row_where_the_partner_is_not_in_the_air_in_the_last_solution():
     spec = joint.PairSpec(HORIZONTAL, 1020.0, "A", "B", 1000.0)
     rows = joint._pair_rows([spec], built, {"A": a, "B": b}, AuxVariables(), row_window_s=60.0)
     assert len(rows) == 1                                             # only the node at 1020 s
+
+
+def test_a_loss_only_a_decided_release_leaves_no_row_and_a_flown_partner_always_does():
+    """`_rowable` (the joint loop's decided-before-the-solve end, as M1's): a flown release whose roll start is before
+    the window's start has no row; against a flown aircraft a loss always has its pair row."""
+    from optimization.traffic import rules
+
+    window = SimpleNamespace(recorded=[SimpleNamespace(liftoff_utc_s=10.0)], t0_utc_s=0.0)
+    release = Conflict(5.0, 0, kind=rules.DEPARTURE_ARRIVAL, required_m=3704.0, distance_m=3000.0, vertical_m=0.0,
+                       above=False, responsible=True, measure=rules.RELEASE, heights=False)
+    assert joint._rowable({"A": [(release, None)]}, {"A": window}, margin=0.01) == {"A": False}
+    assert joint._rowable({"A": [(release, None), (release, "B")]}, {"A": window}, margin=0.01) == {"A": True}

@@ -25,11 +25,8 @@ inline constexpr double INTEGRATOR_DT_S = 0.5;  // plant.INTEGRATOR_DT_S
 // ---- limits
 inline constexpr double LOAD_FACTOR_MIN = 0.5;  // inverse.LOAD_FACTOR_MIN
 inline constexpr double LOAD_FACTOR_MAX = 2.0;  // inverse.LOAD_FACTOR_MAX
-inline constexpr double BANK_MAX_RAD = 0.7853981633974483;  // inverse.BANK_MAX_RAD
 inline constexpr double MIN_THRUST_FRACTION = -0.2;  // aerodynamic_model.actuators.MIN_THRUST_FRACTION
 inline constexpr double MAX_THRUST_FRACTION = 1.0;  // aerodynamic_model.actuators.MAX_THRUST_FRACTION
-inline constexpr double GO_AROUND_MIN_RAD = 0.03290388695645664;  // vertical.GO_AROUND_MIN_RAD
-inline constexpr double GO_AROUND_MAX_RAD = 0.05235987755982989;  // vertical.GO_AROUND_MAX_RAD
 inline constexpr double GO_AROUND_EXTRA_S = 900.0;  // record.GO_AROUND_EXTRA_S
 
 // ---- OpenAP's maximum thrust (aircraft.openap_performance.max_thrust_share; the airframe ``openap``)
@@ -40,9 +37,8 @@ inline constexpr double OPENAP_T0 = 288.15;  // aircraft.openap_performance._OPE
 inline constexpr double OPENAP_BETA = -0.0065;  // aircraft.openap_performance._OPENAP_BETA
 inline constexpr double OPENAP_A0 = 340.293988026089;  // aircraft.openap_performance._OPENAP_A0
 
-// ---- the speed gate (the unspecified speed)
-inline constexpr double MIN_BOUND_LOAD_FACTOR = 1.0;  // judge.speed_gate.MIN_BOUND_LOAD_FACTOR
-inline constexpr double SPEED_GATE_UPPER_ADDITIVE_MS = 10.28888888888889;  // judge.speed_gate.SPEED_GATE_UPPER_ADDITIVE_MS
+// ---- where a flight ends
+inline constexpr double TERRAIN_CONTACT_EXEMPT_M = 2000.0;  // ends.TERRAIN_CONTACT_EXEMPT_M
 
 // ---- the scaled transport chart's reference units (executor.plant.SCALED_TRANSPORT_CHART_REFERENCE_UNITS)
 // east m, north m, up m, east velocity m/s, north velocity m/s, up velocity m/s, mass kg
@@ -63,18 +59,16 @@ inline constexpr std::int64_t THRUST = 0;  // inverse.THRUST
 inline constexpr std::int64_t BANK = 1;  // inverse.BANK
 inline constexpr std::int64_t LOAD = 2;  // inverse.LOAD
 
-// ---- the word columns (the index of `WordsNow.issued_step`) and the level angle class
+// ---- the word columns (the index of `WordsNow.issued_step`)
 inline constexpr std::int64_t COLUMN_RUNWAY = 0;  // vocabulary.words.RUNWAY
 inline constexpr std::int64_t COLUMN_HEADING = 1;  // vocabulary.words.HEADING
 inline constexpr std::int64_t COLUMN_ALTITUDE = 2;  // vocabulary.words.ALTITUDE
-inline constexpr std::int64_t COLUMN_ANGLE = 3;  // vocabulary.words.ANGLE
-inline constexpr std::int64_t COLUMN_SPEED = 4;  // vocabulary.words.SPEED
-inline constexpr std::int64_t COLUMN_COUNT = 5;  // len(vocabulary.words.COLUMNS)
-inline constexpr std::int64_t ANGLE_LEVEL = 0;  // vocabulary.words.ANGLE_LEVEL
+inline constexpr std::int64_t COLUMN_SPEED = 3;  // vocabulary.words.SPEED
+inline constexpr std::int64_t COLUMN_COUNT = 4;  // len(vocabulary.words.COLUMNS)
 
 // ---- the record's flag names, in order (record.LIMITS, record.MODES)
 inline constexpr std::array<std::string_view, 7> LIMIT_NAMES = {"bank_cap", "bank_rate", "load_factor", "stall_floor", "thrust_max", "thrust_min", "stall"};
-inline constexpr std::array<std::string_view, 2> MODE_NAMES = {"go_around", "level_captured"};
+inline constexpr std::array<std::string_view, 1> MODE_NAMES = {"go_around"};
 inline constexpr std::size_t LIMIT_COUNT = LIMIT_NAMES.size();
 inline constexpr std::size_t MODE_COUNT = MODE_NAMES.size();
 

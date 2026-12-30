@@ -1,6 +1,6 @@
 ---
 name: pipeline-commands
-description: Command reference for the AeroPRIME pipeline — harvest download, CZML render, scenario prepare/optimize, ts_transformer pipeline, cleaning regenerable outputs, running all tests, starting the fullstack app. Load before running any of these from the repo root.
+description: Command reference for the AeroPRIME pipeline — harvest download, CZML render, optimize, ts_transformer pipeline, cleaning regenerable outputs, running all tests, starting the fullstack app. Load before running any of these from the repo root.
 ---
 
 # Pipeline commands (repo root)
@@ -20,14 +20,18 @@ JOBS=10 scripts/optimization_test.sh <out> [--test]         # optimizer single +
 # Full observed pipeline: download from OpenSky history → manifests → CZML/evaluation
 ./py -m trajectory_data_process.harvest --airport CYYC
 
+# A new FAA CIFP cycle, extracted whole into data/CIFP/CIFP_<YYMMDD>/ (refuses an existing one); then change
+# the one line data_roots.CIFP_ROOT to use it.
+./py -m airport_data.download_cifp --cycle 260806
+
 # Render an existing flight-array JSON directly (does not create a harvest).
-python apps/frontend/python/generate_czml.py --airport CYYC \
+./py -m publishing.generate_czml --airport CYYC \
     --input path/to/flight_array.json \
     --output data/airports/CYYC/trajectories.czml
 
 # The optimizer reads the shared traffic windows (optimization/CLAUDE.md O13): `read` mode reads a fixed set's list by a recipe (val; a test list only with --test, once),
 # `fixed` mode flies a fixed window set (resumable).
-python optimization/traffic_optimization.py read --help
+./py -m optimization.traffic_optimization read --help
 
 # ts_transformer position-only baselines (PatchTST / iTransformer / MAIFormer; ts C39, R85): train, then val once.
 python learning/run_ts.py baseline_train --model maiformer --artefact outputs/learning/POOLED/instruction_language/v24_20261101 --out <dir>

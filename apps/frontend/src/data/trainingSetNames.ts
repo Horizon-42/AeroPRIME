@@ -16,7 +16,7 @@
 import type { Reader } from "./trainingReader";
 import type { TrainingPriorSetEntry } from "./trainingPriorSample";
 import type { TrainingSetEntry } from "./trainingSample";
-import type { ProcedureRules, TrainingWindowSetEntry } from "./trainingWindowSample";
+import type { MaskSetting, ProcedureMask, TrainingWindowSetEntry } from "./trainingWindowSample";
 
 /** A directory by its name. */
 export function directoryName(path: string): string {
@@ -52,20 +52,34 @@ export function priorSetName(entry: TrainingPriorSetEntry): SetName {
     apart: `readout ${priorRunName(entry.source.readout)}` };
 }
 
-/** Which procedure masks each set of rules keeps (`vocabulary.procedure.ProcedureRules`): the final's (rules 1–3), the
- *  final's with the LPV cone (1–4), every leg's (1–6). */
-const PROCEDURE_RULES_NAME: Record<ProcedureRules, string> = {
+/** Which procedure masks each setting of the procedure group of a set before the contracts kept: the final's, every
+ *  leg's, none. */
+const PROCEDURE_MASK_NAME: Record<ProcedureMask, string> = {
   final: "final-approach masks",
-  "lpv-cone": "final-approach and LPV-cone masks",
   full: "full-procedure masks",
+  off: "no procedure masks",
 };
+
+/** The masks in words: a contract by its name; groups by the procedure's, then each group that is off. */
+function masksName(masks: MaskSetting): string {
+  if (typeof masks === "string") return `${masks} masks`;
+  const off = ([["general", masks.general], ["go-around", masks.goAround], ["separation", masks.separation]] as const)
+    .filter(([, on]) => !on).map(([name]) => `no ${name} masks`);
+  return [PROCEDURE_MASK_NAME[masks.procedure], ...off].join(" · ");
+}
+
+function sameMasks(a: MaskSetting, b: MaskSetting): boolean {
+  if (typeof a === "string" || typeof b === "string") return a === b;
+  return a.procedure === b.procedure && a.general === b.general && a.goAround === b.goAround
+    && a.separation === b.separation;
+}
 
 export function windowSetName(entry: TrainingWindowSetEntry): SetName {
   const rounds = entry.model.rounds.filter((round) => round !== "start");
   const said = rounds.length === 0 ? "Start" : `${rounds.length === 1 ? "Round" : "Rounds"} ${rounds.join(", ")}`;
-  // the models spoke under other rules than they trained under: the set says so (two exports of one round differ there)
-  const rules = entry.model.procedureRules;
-  const spoken = rules !== undefined && rules.spoken !== rules.trained ? ` · ${PROCEDURE_RULES_NAME[rules.spoken]}` : "";
+  // the models spoke under other masks than they trained under: the set says so (two exports of one round differ there)
+  const masks = entry.model.masks;
+  const spoken = masks !== undefined && !sameMasks(masks.spoken, masks.trained) ? ` · ${masksName(masks.spoken)}` : "";
   return { name: `${said} · ${entry.cohort.form} windows · ${days(entry.cohort.split)}${spoken}`,
     apart: runName(entry.model.campaign) };
 }
@@ -85,4 +99,10 @@ export function setNames<T extends { id: string; name: string | undefined }>(ent
   const count = new Map<string, number>();
   for (const { name } of named) count.set(name, (count.get(name) ?? 0) + 1);
   return new Map(named.map(({ id, name, apart }) => [id, count.get(name)! > 1 && apart !== "" ? `${name} · ${apart}` : name]));
+}
+
+/** An index's sets, the newest first, which is the one opened first (the user, 2026-10-24 for the base models' sets,
+ *  2026-11-22 for every kind): an index lists its sets in the order they were written. */
+export function newestFirst<T>(sets: readonly T[]): T[] {
+  return [...sets].reverse();
 }

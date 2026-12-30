@@ -60,7 +60,7 @@ def test_a_reference_track_without_an_event_needs_no_datum_offset():
 
 
 def test_the_harvest_observed_roster_names_its_airport_once(tmp_path):
-    """``harvest.observed`` writes the airport at the top of the roster and only the
+    """``observed_evaluation.observed`` writes the airport at the top of the roster and only the
     runway per row; the modeling batches name it per row. Both resolve."""
     batch = write_batch(tmp_path, [trajectory_payload(), trajectory_payload()])
     manifest = batch / "summary.json"

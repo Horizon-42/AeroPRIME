@@ -2,7 +2,8 @@
  * The cursor slider (frontend §6.1, D155): its rows (the observed 2 s rows before the sentence opens, then the sentence's
  * rows), the drag, the click and the keys moving the one cursor by rows, its aria values, every reader of the cursor
  * following it, disabled with no sentence on screen; stage D's scene axis (on the window's clock) and the playback (the
- * user, 2026-10-12); and each stage's marks on its track. With the real provider, on the fixtures the exports write.
+ * user, 2026-10-12; one playback for the slider's and the sentence bar's buttons, 2026-11-22); and each stage's marks on
+ * its track. With the real provider, on the fixtures the exports write.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -33,6 +34,8 @@ import { stageBSample } from "../../data/__tests__/stageB";
 import { trainingPriorFlightView } from "../../data/trainingPriorSample";
 import { stageCSample } from "../../data/__tests__/stageC";
 import { onAircraftClock, otherOf, trainingWindowFlightView } from "../../data/trainingWindowSample";
+import { DEFAULT_PLAYBACK_SPEED, setPlaybackSpeed } from "../../hooks/useCursorPlayback";
+import { handFrames } from "./handFrames";
 
 const STEP_S = 2;
 
@@ -196,37 +199,11 @@ describe("the scene axis (stage D)", () => {
   });
 });
 
-/** Animation frames run by hand: ``frame`` moves the clock once and runs the frames asked for; ``advance`` does so
- *  every 100 ms. */
-function handFrames() {
-  let clock = 0;
-  let next = 0;
-  const frames = new Map<number, FrameRequestCallback>();
-  const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-    next += 1;
-    frames.set(next, callback);
-    return next;
-  });
-  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
-  return {
-    restore: () => now.mockRestore(),
-    frame(ms: number) {
-      clock += ms;
-      const due = [...frames.values()];
-      frames.clear();
-      act(() => due.forEach((callback) => callback(clock)));
-    },
-    advance(ms: number) {
-      for (let done = 0; done < ms; done += 100) this.frame(Math.min(100, ms - done));
-    },
-  };
-}
-
 describe("the playback", () => {
   let frames: ReturnType<typeof handFrames>;
   beforeEach(() => {
     frames = handFrames();
+    setPlaybackSpeed(DEFAULT_PLAYBACK_SPEED);   // the one speed outlives a test
   });
   afterEach(() => {
     frames.restore();
@@ -289,6 +266,36 @@ describe("the playback", () => {
     frames.advance(1000);
     expect(cursorS()).toBe(playedS);                                     // not back unasked
     expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
+  });
+
+  it("is one playback for two buttons: either pauses it, and only the one that started it moves the cursor", () => {
+    let app!: ReturnType<typeof useApp>;
+    let cursor!: ReturnType<typeof useTrainingCursor>;
+    function Harness() {
+      app = useApp();
+      cursor = useTrainingCursor();
+      return <><CursorSlider marks={[]} /><CursorSlider marks={[]} axis={sceneAxis("set/0", 100, 2, 30)} /></>;
+    }
+    render(<AppProvider><Harness /></AppProvider>);
+    act(() => {
+      app.setMode("training");
+      app.setTrainingSelection(stageASelection());
+      app.setTrainingIntervalS(4);
+    });
+    act(() => cursor.setTrainingCursorS(40));
+    const [first, second] = screen.getAllByRole("button", { name: "Play" });
+    fireEvent.click(first);
+    expect(screen.getAllByRole("button", { name: "Pause" })).toHaveLength(2);
+    frames.advance(1000);
+    expect(cursor.trainingCursorS).toBeCloseTo(50);                      // 1 s at 10×: one mover, not two
+    fireEvent.click(second);                                             // the other button pauses it
+    expect(screen.getAllByRole("button", { name: "Play" })).toHaveLength(2);
+    frames.advance(1000);
+    expect(cursor.trainingCursorS).toBeCloseTo(50);
+    fireEvent.click(second);                                             // the scene axis: its end on the cursor's clock
+    frames.advance(10_000);
+    expect(cursor.trainingCursorS).toBe(130);
+    expect(screen.getAllByRole("button", { name: "Play" })).toHaveLength(2);
   });
 
   it("cannot play with no sentence on screen", () => {

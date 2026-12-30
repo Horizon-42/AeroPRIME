@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 
 import { OPENING_NOTE_AFTER_MS, TrainingAutopilotStatus } from "../TrainingAutopilotStatus";
+import { autopilotFailureText } from "../../data/trainingText";
 import { parseTrainingAutopilot } from "../../data/trainingAutopilot";
 import { requestOf, stageAAnswers, stageASelection } from "../../data/__tests__/stageA";
 
@@ -27,7 +28,7 @@ describe("the sentence bar's line", () => {
     const line = container.firstChild as HTMLElement;
     expect(line.textContent).toBe("Autopilot · flown to the next instruction · 10.0 s flown · computed 0 ms");
     expect(line.title).toContain("the flight reached the point where the next heading instruction is said");
-    expect(line.title).toContain("0.000 m horizontally and 0.000 m vertically from the exported flown states");
+    expect(line.title).toContain("0.000 m from the exported flight");
     unmount();
     const { container: off } = render(<TrainingAutopilotStatus selection={selection} view={view} named />);
     expect(off.textContent).toMatch(/^Autopilot · heading [+−]?\d+° · flown to the next instruction/);
@@ -46,14 +47,35 @@ describe("the sentence bar's line", () => {
     expect((named.firstChild as HTMLElement).title).toContain("(a correction)");
   });
 
-  it("says flying, and gives a refusal's reason in the tooltip", () => {
+  it("says in red where the segment left the drawn path, whatever its end's colour", () => {
+    const { view } = ready(0);
+    const off = { ...view, segment: { ...view.segment, path: { kind: "aside", metres: 412.4 } as const } };
+    const { container } = render(<TrainingAutopilotStatus selection={selection} view={off} named={false} />);
+    expect(container.textContent).toContain("flown to the next instruction · 10.0 s flown · computed 0 ms · 412 m off the stored path");
+    const strong = [...container.querySelectorAll("strong")];
+    expect(strong.map((item) => item.style.color !== "")).toEqual([false, true]);
+  });
+
+  it("says flying, and a refusal with its reason, the whole problem in the tooltip", () => {
     const { request } = ready(0);
     const { unmount } = render(<TrainingAutopilotStatus selection={selection} view={{ status: "flying", request }} named={false} />);
     expect(screen.getByRole("status").textContent).toBe("Autopilot · flying …");
     unmount();
     render(<TrainingAutopilotStatus selection={selection} named={false}
-      view={{ status: "failed", request, problem: "the backend refused (404): no flight" }} />);
-    expect(screen.getByText("Autopilot · not flown").title).toMatch(/not flown — the backend refused \(404\): no flight$/);
+      view={{ status: "failed", request, failure: { kind: "refused", status: 404, error: "no flight" } }} />);
+    expect(screen.getByText("Autopilot · not flown: no flight").title).toMatch(/not flown — the backend refused \(404\): no flight$/);
+  });
+});
+
+describe("the reason on the line", () => {
+  it("is the backend's words for a refusal, and never a path, an address or an exception", () => {
+    const refused = (status: number, error: string) => autopilotFailureText({ kind: "refused", status, error });
+    expect(refused(400, "the word at Δ row 2 is given")).toBe("the word at Δ row 2 is given");
+    expect(refused(500, "FileNotFoundError: [Errno 2] No such file or directory: '/a/b'")).toBe("the data this set was flown with is deleted");
+    expect(refused(400, "set x: the prior a/b/run holds no written claim")).toBe("the backend refused this set");
+    expect(refused(500, "ValueError: /a/b")).toBe("the backend failed");
+    expect(autopilotFailureText({ kind: "noAnswer", backendUrl: "http://x:1", error: "Failed to fetch" })).toBe("the backend did not answer");
+    expect(autopilotFailureText({ kind: "unreadable", problem: "autopilot answer.window is 3" })).toBe("the answer cannot be read");
   });
 });
 

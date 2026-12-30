@@ -4,7 +4,7 @@ values (`apps/frontend/src/data/airportData.ts`, pinned by `tests/test_frontend_
 value it does not list empties every airport's picker.
 
 The executor's records (`campaign.executor_records`, `experiments.executor_replay`) write ``control``; the rolled
-position-only baselines (`campaign.baseline_judge`) ``position`` / ``rollout``; the optimizer's replays
+position-only baselines (`campaign.baseline_records`) ``position`` / ``rollout``; the optimizer's replays
 (`experiments.optimizer_evaluate`) ``optimizer`` / ``to-threshold`` (published since 2026-11-14,
 `experiments.rollout_records`); the other values name the experiments of the one-tier model that are still published.
 """

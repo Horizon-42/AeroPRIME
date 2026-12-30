@@ -78,7 +78,6 @@ describe("the Solve task's header", () => {
     expect(checked("Mode")).toBe("All in traffic");
     expect(checked("Solver")).toBe("Two-tier model");
     expect(screen.getByText("SOLVE:multiAll:twoTier", { exact: false })).toBeTruthy();
-    expect(screen.getByTestId("pilot-panel").hidden).toBe(true);
   });
 
   it("gives one Solve panel the mode and the solver, and keeps its scene across both switches", () => {
@@ -91,7 +90,6 @@ describe("the Solve task's header", () => {
     fireEvent.click(screen.getByRole("radio", { name: "One in traffic" }));
     expect(screen.getByText("SOLVE:multiOne:optimizer", { exact: false })).toBeTruthy();
     expect(screen.getByText("picked 1")).toBeTruthy();
-    expect(screen.getByTestId("pilot-panel").hidden).toBe(true);
     expect(mounts.solve).toBe(1);
   });
 
@@ -104,7 +102,7 @@ describe("the Solve task's header", () => {
     expect(mounts.solve).toBe(2);
   });
 
-  it("never loses what was set up in the PilotPanel: Fly → Solve → Fly, on one instance", () => {
+  it("never loses what was set up in the PilotPanel: Fly → Solve → Evaluate → Fly, on one instance", () => {
     show("fly");
     const { rerender } = render(dock());
     fireEvent.click(screen.getByRole("button", { name: "set up" }));
@@ -113,6 +111,9 @@ describe("the Solve task's header", () => {
     show("optimize");
     rerender(dock());
     fireEvent.click(screen.getByRole("radio", { name: "Optimizer" }));
+    expect(screen.getByTestId("pilot-panel").hidden).toBe(true);
+    show("evaluation");
+    rerender(dock());
     expect(screen.getByTestId("pilot-panel").hidden).toBe(true);
     show("fly");
     rerender(dock());

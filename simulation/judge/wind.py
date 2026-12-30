@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from geokit import kt_to_ms
+from traffic_scene.grid import parse_utc
 
 WIND_SOURCE = "iem_asos_metar"
 # The nearest report may be this far from the landing time (routine reports are hourly
@@ -119,14 +120,6 @@ class WindTable:
         return best if abs((best.valid_utc - when).total_seconds()) <= max_age_s else None
 
 
-def parse_landing_time(value: str) -> datetime:
-    """The record's ``landing_time_utc`` (ISO 8601, ``Z`` or offset) as an aware datetime."""
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if parsed.tzinfo is None:
-        raise ValueError(f"landing_time_utc {value!r} carries no timezone")
-    return parsed.astimezone(timezone.utc)
-
-
 def wind_at_landing(
     table: WindTable,
     landing_time_utc: str,
@@ -137,7 +130,7 @@ def wind_at_landing(
     The block always says what happened: the report used and its age, or why no
     estimate exists (no report within ``WIND_MAX_AGE_S``, or a variable wind).
     """
-    when = parse_landing_time(landing_time_utc)
+    when = parse_utc(landing_time_utc)
     observation = table.nearest(when)
     if observation is None:
         return None, {

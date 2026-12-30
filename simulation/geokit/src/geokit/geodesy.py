@@ -79,14 +79,21 @@ def compass_bearing_to_math_enu_rad(bearing: float) -> float:
     return math.remainder(math.pi / 2.0 - bearing, 2.0 * math.pi)
 
 
-def math_enu_to_compass_deg(psi: float) -> float:
-    """Convert a modeling-layer heading to a compass heading in degrees.
+def math_enu_to_compass_deg(psi):
+    """Convert a modeling-layer heading to a compass heading in degrees: the one form of the conversion.
 
-    ``psi`` is radians with 0 = East and positive counter-clockwise toward North (``GeodeticState.psi``). The
-    result is degrees with 0 = North and positive clockwise: ``(90° − psi) mod 360°``, in ``[0, 360)`` except that a
-    ``psi`` a few ulp above π/2 rounds to 360.0.
+    ``psi`` is radians with 0 = East and positive counter-clockwise toward North (``GeodeticState.psi``): a float, or
+    element-wise a numpy array (plain arithmetic, so no numpy import here). The result is degrees with 0 = North and
+    positive clockwise: ``(90° − psi) mod 360°``, in ``[0, 360)`` except that a ``psi`` a few ulp above π/2 rounds to
+    360.0.
     """
-    return (90.0 - math.degrees(psi)) % 360.0
+    return (90.0 - psi * (180.0 / math.pi)) % 360.0
+
+
+def wrap180_deg(angle_deg):
+    """A signed angle in degrees, in ``[-180, 180)``: a float, or element-wise a numpy array (plain arithmetic, so no
+    numpy import here). The one wrap of a course or heading difference."""
+    return (angle_deg + 180.0) % 360.0 - 180.0
 
 
 # ── Flat-Earth (local-tangent) helpers ───────────────────────────────────────
@@ -119,7 +126,8 @@ def wgs84_curvature_radii(lat_deg: float) -> tuple[float, float]:
     The CasADi-symbolic twin lives in
     ``simulation/aerodynamic_model/casadi_simulator.make_geodetic_dynamics_model`` (a symbolic
     expression cannot call a float function, so that copy MUST match this one);
-    every *numeric* consumer imports this function instead of re-deriving it.
+    every *numeric* consumer imports this function (or, on arrays, its numpy twin
+    ``geokit.ecef.curvature_radii``) instead of re-deriving it.
     """
     denom = 1.0 - WGS84_E2 * math.sin(math.radians(lat_deg)) ** 2
     return (

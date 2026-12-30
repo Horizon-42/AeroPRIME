@@ -30,16 +30,15 @@ from labeller.training_files import TrainingFiles
 #: (`experiments.training_export.flown_sentence`), with the envelopes of its words, and its flown track is written
 #: unrounded (the live segment is checked against it within the executor's bound). The vocabulary block holds
 #: ``angleLeadS`` and ``speedLeadS``; a tube and a speed span hold their ``firstRow``. A crossing holds its
-#: ``evaluation`` (the evaluation's verdict on an approach crossing, `judge.landing_verdict`; outcomes ``landed`` /
+#: ``evaluation`` (the evaluation's verdict on an approach crossing, `landing_judge.landing_verdict`; outcomes ``landed`` /
 #: ``landing_failed``) beside its ``decision`` (the decision-altitude check, a record). Each prior instruction sequence
 #: holds its ``wordProbability``, a field only the view draws: absent in a set exported before it, it reads as "not
 #: recorded". A set written before its source stopped naming a speed readout keeps an unread ``speed``.
 INDEX_SCHEMA = "aeroviz-training-prior-index-v3"
 INDEX_FILE = "index_prior_v3.json"
-SAMPLE_SCHEMA = "aeroviz-training-prior-sample-v7"
-#: The sets written before the procedure file, still read (the user, 2026-11-14): v6 differs only in holding a
-#: procedure block, which no reader reads.
-EARLIER_SAMPLE_SCHEMAS = ("aeroviz-training-prior-sample-v6",)
+#: v8: no earlier sample is read (v7 and v6 hold the speed word "unspecified", which instruction-v9 does not have). v9:
+#: the altitude classes doubled, continue then level (the user 2026-12-06); a level class may hold its target.
+SAMPLE_SCHEMA = "aeroviz-training-prior-sample-v9"
 SAMPLE_FILE = "sample.json"
 SET_KIND = "prior-free-generation"
 #: The reader of the val days whose claim a set's ``validationClaim`` names (`checkpoint.claim_validation_read`): the
@@ -48,5 +47,4 @@ SET_KIND = "prior-free-generation"
 CLAIM_READER = "prior_free_generation"
 
 #: Stage B's Training files.
-FILES = TrainingFiles(index_schema=INDEX_SCHEMA, index_file=INDEX_FILE, sample_schema=SAMPLE_SCHEMA, set_kind=SET_KIND,
-                      earlier_sample_schemas=EARLIER_SAMPLE_SCHEMAS)
+FILES = TrainingFiles(index_schema=INDEX_SCHEMA, index_file=INDEX_FILE, sample_schema=SAMPLE_SCHEMA, set_kind=SET_KIND)

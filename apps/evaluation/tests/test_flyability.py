@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from aircraft.aero_params import GRAVITY_M_S2
+from aerodynamic_model.common import GRAVITY_MPS2
 from aircraft.openap_performance import VREF_OVER_VSR
 from aircraft.reference_speeds import reference_speed
 from evaluation import flyability as fly
@@ -73,7 +73,7 @@ def test_a_turn_reads_the_bank_of_a_coordinated_turn():
     k = kin(turn(2.0))
     inner = slice(2, -2)
     assert np.allclose(np.degrees(np.abs(k.turn_rate[inner])), 2.0, atol=0.01)
-    expected = math.degrees(math.atan(75.0 * math.radians(2.0) / GRAVITY_M_S2))
+    expected = math.degrees(math.atan(75.0 * math.radians(2.0) / GRAVITY_MPS2))
     assert np.allclose(np.degrees(np.abs(k.bank[inner])), expected, atol=0.05)
     assert broken(turn(2.0)) == set()
 
@@ -112,7 +112,7 @@ def test_a_steep_sink_breaks_the_stabilized_approach_only_under_1000_ft():
 
 def test_a_push_over_below_minus_one_g_breaks_the_load_factor():
     speed, t = 200.0, np.arange(8) * DT
-    radius = speed ** 2 / (2.5 * GRAVITY_M_S2)                      # n = 1 − V²/(R g) = −1.5 over the top
+    radius = speed ** 2 / (2.5 * GRAVITY_MPS2)                      # n = 1 − V²/(R g) = −1.5 over the top
     a = speed * t / radius
     k = kin(track(radius * np.sin(a), np.zeros(8), 3000.0 - radius * (1 - np.cos(a))))
     assert (k.load_factor[2:5] < -1.0).all()
@@ -122,7 +122,7 @@ def test_a_push_over_below_minus_one_g_breaks_the_load_factor():
 
 def test_a_pull_up_above_2_5_g_breaks_the_load_factor():
     speed, t = 200.0, np.arange(8) * DT
-    radius = speed ** 2 / (2.0 * GRAVITY_M_S2)                      # n = 1 + V²/(R g) = 3 at the bottom of a loop
+    radius = speed ** 2 / (2.0 * GRAVITY_MPS2)                      # n = 1 + V²/(R g) = 3 at the bottom of a loop
     a = speed * t / radius
     k = kin(track(radius * np.sin(a), np.zeros(8), 3000.0 + radius * (1 - np.cos(a))))
     assert (k.load_factor[2:5] > 2.5).all()

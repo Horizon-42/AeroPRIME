@@ -314,7 +314,8 @@ envelopes of their words, because their exports wrote none (D135).
     Every round of one model has the model's colour; the tab names the round. The colour draws the flown track in 3D
     and its ground trace, the flown line of the read-back charts, the legend's swatch and a swatch on the bar's tab; a
     model's name and its numbers are in the body text's colour with the swatch beside them (raspberry's contrast is
-    3.3:1, enough for lines and swatches, not for text). The live executor stays blue and a failure red. One map in
+    3.3:1, enough for lines and swatches, not for text). The live executor is blue on the drawn
+    flown path and red when any of its segment is more than 25 m off it or ended otherwise (the user, 2026-11-22). One map in
     `utils/trainingWordColors.ts`; no colour is written elsewhere.
 12. **The probability of a model's word (D238).** A sentence that a model said (stage B's samples, stage C's and D's
     rounds) carries, for each row, the probability of each column's word in the distribution the model drew it from
@@ -369,8 +370,10 @@ C11 in the stages' implementation logs) and as §3 lays it out, with the cursor 
   post-training and the other aircraft on their records; the separation judge's events; each round's outcome; the
   rounds side by side.
 - **View.** The commanded aircraft's five columns in the bar; the other aircraft by role in the scene (recorded: slate;
-  inserted, kind A: pink; moved, kind D: amber); a loss of separation as a red line between the two aircraft at the
-  loss's time, with two markers that give the distance and the distance required. The list names a window's runway as
+  inserted, kind A: pink; moved, kind D: amber); a loss of separation as a dashed red line between the two aircraft
+  at the loss's time, each in a hollow ring, with the distance and the distance required (the user, 2026-11-22: a solid
+  line is a track, a filled point an aircraft; the procedure's OCS floor is a translucent surface as wide as the procedure region, the end of a flown trajectory a hollow
+  square, or the ring of the loss that ended it). The list names a window's runway as
   its recorded runway; the shift of a window A is shown in days or hours; the cursor starts at the window's row 0, so
   that the other aircraft show from the start (D129). The start's tab, its statistics row and its readout name the
   model the campaign starts from: the base (D29), or the round of another campaign (post-training D162), read from the set's `model.settings.start`; one function gives the name.
@@ -436,9 +439,10 @@ the sentence on screen flies live (§5.5).
 - **A silent aircraft:** its track from the row it became silent dashed, in the slate of the recorded traffic: from
   there it flies on its words in force and the model no longer speaks to it (multi-aircraft control D144).
 - **The recorded aircraft** as in stage C.
-- **Each loss of separation of the round,** between any two aircraft, as stage C draws one: a red line between them at
-  the loss's time and two markers with the distance and the distance required. A loss that the records also have and
-  that no commanded aircraft answers for (multi-aircraft control D145) is dashed.
+- **Each loss of separation of the round,** between any two aircraft, as stage C draws one: a dashed red line between
+  them at the loss's time and a hollow ring at each, with the distance and the distance required. A loss that the records
+  also have and that no commanded aircraft answers for (multi-aircraft control D145) is thinner and fainter (the user,
+  2026-11-22: every loss is dashed).
 
 Stage D adds no colour beyond its model's (§3 item 11): its model's colour is a commanded aircraft, slate is traffic,
 red is a loss, as in stage C.
@@ -567,13 +571,17 @@ angle (`TRAINING_PRIOR_BLOCKED_COLUMNS`, the masks' columns; the heading column 
 B v6 lists altitude and angle (`TRAINING_PRIOR_EARLIER_BLOCKED_COLUMNS`) and its heading reads as not recorded;
 another list is refused by name.
 
+**A departure in `window-sample-v9`** (the user, 2026-11-22, permitted without a new name): the traffic of a campaign at the
+level `departures` holds recorded departures (`kind`), whose `landingS` is null and whose `runway` need not be a candidate;
+an arrival's fields are as before, and no view reads `landingS`.
+
 The live segments: `aeroviz-autopilot-segment-v11` (stage A), `aeroviz-autopilot-prior-segment-v2` (B),
 `aeroviz-autopilot-window-segment-v4` (C and D). The sets published in older formats are not read. The names before
 these: the log (§L3). C/D's index v5 and sample v8 (2026-10-24): a listed cohort's seed and windows not found
 (post-training D176 (3)). Since 2026-10-19 the sample formats B v6 and C/D v7 (now v8) hold each model sentence's `wordProbability`
 (D238); a set exported before has none and is read in the same format (D245). A set of stage B is exported from a
 free-generation readout of `ts-prior-free-generation-v6` (since 2026-11-14: the blocked heading words and the
-procedure rules `procedure_rules` in its config; v5 is refused by name).
+mask groups `masks` in its config; v5 is refused by name).
 
 ## 8 Who and where
 

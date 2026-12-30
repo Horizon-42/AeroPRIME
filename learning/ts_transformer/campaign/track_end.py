@@ -36,7 +36,7 @@ from typing import Any
 import numpy as np
 
 from executor.ends import plane_crossed
-from judge.landing import LANDED, LANDING_FAILED
+from landing_judge import LANDED, LANDING_FAILED
 from aerodynamic_model.coordinate_frames import CoordinateFrame
 from ts_transformer.geometry.geometric_metrics import arc_aligned_ade_m
 from ts_transformer.geometry.ground import chart_on_ground, distance_3d_m, east_north_m
@@ -51,7 +51,7 @@ HORIZON_FIELDS = ("mae_east_m", "mae_north_m", "mae_height_m", "ade_m", "fde_m")
 
 
 def runway_in_force(words: np.ndarray) -> int:
-    """The runway in force after the words ``words`` ``[M, 5]`` (`vocabulary.words.COLUMNS`) of a sentence whose first
+    """The runway in force after the words ``words`` ``[M, 4]`` (`vocabulary.words.COLUMNS`) of a sentence whose first
     step says a runway: its last runway word that names a candidate (``UNCHANGED`` keeps R, and so does a go-around)."""
     said = np.asarray(words)[:, RUNWAY]
     named = said[said >= 0]

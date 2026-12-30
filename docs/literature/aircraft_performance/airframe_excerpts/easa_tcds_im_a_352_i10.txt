@@ -1,0 +1,59 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_352_HA-420_Issue10.pdf  sha256: dc6ab82805b2b8fd3bf27b26f8d65e4e1e9e76d28e467fd6cefbbe14c88460fd
+# id: easa_tcds_im_a_352_i10 | EASA | TCDS EASA.IM.A.352 - Honda HA-420 (HondaJet) | Issue 10, 30 September 2026
+# url: https://www.easa.europa.eu/en/downloads/20876/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p5, lines 224-231  (match: /Dimensions: +Length/)
+                3.          Dimensions:       Length             12.99 m             (42.62 ft)
+                                                                 Span                12.12 m           (39.76 ft)
+                                                                 Height              4.56 m            (14.97 ft)
+                                                                 Wing Area           16.40 m2          (176.56 ft2)
+
+                4.           Engines:                           Two GE Honda Aero Engines HF120-H1A turbofans
+                                                                (TC/TCDS reference EASA.IM.E.054)
+
+
+--- PDF p6, lines 259-301  (match: /10\. +Maximum Certified Weights:/)
+                10.         Maximum Certified Weights:                    For S/N 42000012 through 42000125:
+                                                                          Popular Model Name: HondaJet
+                                                                          Takeoff:           4808 kg (10,600 lb)
+                                                                          Landing:           4472 kg (9,860 lb)
+                                                                          Zero Fuel:         3991 kg (8,800 lb)
+                                                                          Ramp:              4844 kg (10,680 lb)
+
+                                                                          For S/N 42000012 through 42000125 with SB-420-55-001
+                                                                          installed, 42000126 through 42000206, 42000126 through
+                                                                          42000206 with SB-420-32-013 and SB-420-42-017 installed:
+                                                                          Popular Model Name: HondaJet APMG/HondaJet
+                                                                          Elite/HondaJet ASAS
+                                                                          Takeoff:            4853 kg (10,700 lb)
+                                                                          Landing:            4517 kg (9,960 lb)
+                                                                          Zero Fuel:          4036 kg (8,900 lb)
+                                                                          Ramp:               4889 kg (10,780 lb)
+
+                                                                          For S/N 42000012 through 42000125 with SB-420-42-023,
+                                                                          installed:
+                                                                          Popular Model Name: HondaJet APMG-S
+                                                                          Takeoff:          4944 kg (10,900 lb)
+                                                                          Landing:          4608kg (10,160 lb)
+                                                                          Zero Fuel:        4127 kg (9,100 lb)
+                                                                          Ramp:             4980 kg (10,980 lb)
+
+                                                                          For S/N 42000126 through 42000206 with SB-420-42-016
+                                                                          installed, 42000126 through 42000206 with SB-420-32-013,
+                                                                          SB-420-42-018, and SB-420-11-001 installed, 42000207
+                                                                          through 42000234:
+                                                                          Popular Model Name: HondaJet Elite S
+                                                                          Takeoff:            4944 kg (10,900 lb)
+                                                                          Landing:            4608 kg (10,160 lb)
+                                                                          Zero Fuel:          4127 kg (9,100 lb)
+                                                                          Ramp:               4980 kg (10,980 lb)
+
+                                                                          For S/N 42000235 and up:
+                                                                          Popular Model Name: HondaJet Elite II
+                                                                          Takeoff:          5034 kg (11,100 lb)
+                                                                          Landing:          4699 kg (10,360 lb)
+                                                                          Zero Fuel:        4218 kg (9,300 lb)
+                                                                          Ramp:             5071 kg (11,180 lb)
+
+

@@ -1,0 +1,19 @@
+# source: data/aircraft_performance/airframes/bombardier/wayback_20150824084920_Global_6000_Factsheet_ENG.pdf  sha256: 1965dccda61ebd1b041802b755f6fbfcb61d204429f30f8960e058bb4d8b5fbd
+# id: bbd_global6000_factsheet_2015 | Bombardier Business Aircraft | Global 6000 Factsheet ENG (archived copy) | (c)2015, Internet Archive capture 2015-08-24
+# url: http://web.archive.org/web/20150824084920/http://businessaircraft.bombardier.com:80/content/dam/bombardier/en/aircraft/global/Fact%20Sheets/Global%206000%20Factsheet%20ENG.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p2, lines 29-30  (match: /BR710A2-20 turbofans/)
+Rolls-Royce Deutschland BR710A2-20 turbofans                                                                  Airfield Performance
+Thrust: 14,750 lb (65.6kN)                                                                                    Takeoff distance (SL, ISA, MTOW)                    6,476 ft           1,974 m
+
+--- PDF p2, lines 46-47  (match: /Wing area/)
+                                                                                                              Wing area                                            1,021 ft    2
+                                                                                                                                                                                     94.8 m2
+
+--- PDF p2, lines 63-64  (match: /Maximum takeoff weight/)
+                                                                                                              Maximum takeoff weight                           99,500 lb           45,132 kg
+                                                                                                              Maximum landing weight                           78,600 lb           35,652 kg
+
+--- PDF p2, lines 78-78  (match: /© 2015 Bombardier/)
+purchase agreement. © 2015 Bombardier Inc. All rights reserved. Bombardier, Global, Global 6000, Bombardier Vision and The Evolution of Mobility

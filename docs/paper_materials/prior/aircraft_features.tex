@@ -1,0 +1,65 @@
+% Aircraft features of the traffic attention (source: docs/learning/ts_transformer/two_tier/design/post_training.md §3
+% "Edge features"; code post/edges.py, TOKEN_FEATURES).
+% Requires: \usepackage{amsmath,booktabs,tabularx,array}
+% Paper names -> code names: neighbour token n_{i,j} = token (post.edges.tokens, TOKEN_FEATURES).
+% The row index is $i$, as in the equations of the model and in architecture/inputs.tex; the neighbour (an aircraft) is $j$,
+% written as a superscript on its own quantities. $i$ never names an aircraft.
+% Code names of the components, in order.
+%   pair, 1-3:   front, left, height
+%   clock, 4-5:  clock_ahead, clock_incomparable
+%   runways, 6-10: same, single, dependent, independent, unrelated
+%   motion of the pair, 11-14: closing, cpa_time, cpa_horizontal, cpa_vertical
+%   rules, 15:   required
+%   flag, 16:    motion_unknown
+%   neighbour, 17-20: ground_speed, vertical_rate, direction_sin, direction_cos
+
+\begin{table}[t]
+\centering
+\caption{Aircraft token $\mathbf{n}_{i,j}$ of the traffic attention: neighbour $j$ at row $i$ of the commanded aircraft.
+Features 1--16 say what the neighbour is to the commanded aircraft, features 17--20 describe its own motion. Both are
+computed from the recorded states at the same instant.}
+\label{tab:aircraft-features}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}c l >{\raggedright\arraybackslash}X l@{}}
+\toprule
+\# & Component & Definition & Scale \\
+\midrule
+1 & Ahead                      & $\Delta\mathbf{p}_{i,j}\cdot\mathbf{f}_i$ & $\operatorname{asinh}(\cdot\,/\,3\,\mathrm{NM})$ \\
+2 & Left                       & $\Delta\mathbf{p}_{i,j}\cdot\mathbf{l}_i$ & $\operatorname{asinh}(\cdot\,/\,3\,\mathrm{NM})$ \\
+3 & Height difference          & $\Delta h_{i,j} = h_i^{j} - h_i$ & $1\,\mathrm{km}$ \\
+\midrule
+4 & Approach clock difference  & $\lambda_i^{j} - \lambda_i$ & $\operatorname{asinh}(\cdot\,/\,3\,\mathrm{NM})$ \\
+5 & Clock incomparable flag    & $1$ if the clocks cannot be compared, else $0$ & --- \\
+\midrule
+6--10 & Runway relation        & one-hot: same, single, dependent, independent, unrelated & --- \\
+\midrule
+11 & Closing rate              & $-\Delta\mathbf{p}_{i,j}\cdot\Delta\mathbf{v}_{i,j}\,/\,\|\Delta\mathbf{p}_{i,j}\|$ & $100\,\mathrm{m/s}$ \\
+12 & Time of closest approach  & $\tau^{\star}_{i,j} = \operatorname{clip}\!\big(-\Delta\mathbf{p}\cdot\Delta\mathbf{v}\,/\,\|\Delta\mathbf{v}\|^{2},\,0,\,120\,\mathrm{s}\big)$ & $120\,\mathrm{s}$ \\
+13 & Horizontal distance then  & $\|\Delta\mathbf{p} + \tau^{\star}\Delta\mathbf{v}\|$ & $\operatorname{asinh}(\cdot\,/\,3\,\mathrm{NM})$ \\
+14 & Height difference then    & $\Delta h + \tau^{\star}\Delta w$ & $1\,\mathrm{km}$ \\
+\midrule
+15 & Required separation       & $d^{\mathrm{req}}_{i,j}$: the distance the rules require between the leader and the follower & $\operatorname{asinh}(\cdot\,/\,3\,\mathrm{NM})$ \\
+16 & Unknown-motion flag       & $1$ if the motion of either aircraft is unknown, else $0$ & --- \\
+\midrule
+17 & Ground speed              & $\|\mathbf{v}_i^{j}\|$ & $100\,\mathrm{m/s}$ \\
+18 & Vertical rate             & $w_i^{j}$ & $10\,\mathrm{m/s}$ \\
+19 & Direction minus own, sine   & $\sin(\chi_i^{j} - \chi_i)$ & --- \\
+20 & Direction minus own, cosine & $\cos(\chi_i^{j} - \chi_i)$ & --- \\
+\bottomrule
+\end{tabularx}
+\par\smallskip
+{\footnotesize At row $i$, the commanded aircraft has the position $\mathbf{p}_i = (e_i, n_i)$ in the airport frame, the height
+$h_i$ above mean sea level, the ground velocity $\mathbf{v}_i$, the vertical rate $w_i$ and the direction of motion
+$\chi_i$, as in Table~\ref{tab:kinematic-state}. Neighbour $j$ has the same quantities at the same instant, written
+$\mathbf{p}_i^{j}, h_i^{j}, \mathbf{v}_i^{j}, w_i^{j}, \chi_i^{j}$ (superscript: the aircraft; subscript: the row).
+$\Delta\mathbf{p}_{i,j} = \mathbf{p}_i^{j} - \mathbf{p}_i$, $\Delta\mathbf{v}_{i,j} = \mathbf{v}_i^{j} - \mathbf{v}_i$,
+$\Delta w_{i,j} = w_i^{j} - w_i$. $\mathbf{f}_i = \mathbf{v}_i/\|\mathbf{v}_i\|$: unit vector along the direction of
+motion of the commanded aircraft; $\mathbf{l}_i$: $\mathbf{f}_i$ turned by $90^\circ$ to the left. $\lambda_i$,
+$\lambda_i^{j}$: position of the commanded aircraft and of neighbour $j$ on the approach clock of its runway, i.e.\ the
+position of the threshold along the course from a common origin of the airport, less the distance still before the
+threshold; positive $\lambda_i^{j} - \lambda_i$: $j$ is ahead in the queue. The clocks are compared only for two
+runways of the same direction; where they cannot be (unrelated runways, or a runway not yet in force), features 4 and
+15 are $0$ and the flag 5 is $1$. $3\,\mathrm{NM}$ is the terminal radar minimum. Features 1, 2, 19 and 20 are $0$ where the commanded aircraft has no
+frame (motion unknown or zero), and features 11--14, 19 and 20 are $0$ where a motion is unknown ($16 = 1$).\par}
+\end{table}

@@ -1,0 +1,21 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_595_GVII_Issue15.pdf  sha256: 87745d4c6251f4ac9b0301b689b1392c998e40ba6acea7aeb779dc0418fbe4a9
+# id: easa_tcds_im_a_595_i15_b2 | EASA | TCDS EASA.IM.A.595 - Gulfstream GVII (G500, G600) (batch-2 lines: GVII-G500) | Issue 15, 28 November 2025
+# url: https://www.easa.europa.eu/en/downloads/104086/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+# note: same file as the earlier pack's easa_tcds_im_a_595_i15 (re-hashed 2026-11-01, unchanged)
+
+--- PDF p6, lines 231-231  (match: /^ +SECTION 2: GVII-G500$/)
+                SECTION 2: GVII-G500
+
+--- PDF p9, lines 419-423  (match: /Wingspan 26.30 metres/)
+                4. Dimensions
+                       Wingspan 26.30 metres [86.29 feet]
+                       Fuselage Length 27.78 metres [91.13 feet]
+                       Fuselage Width at Constant Section 2.57 metres (8.42 feet (101 inches))
+
+
+--- PDF p10, lines 435-438  (match: /PW814GA \(EASA Engine Type/)
+                5. Engines
+                        Two (2) Pratt & Whitney Canada Turbofan Engines Model: PW814GA (EASA Engine Type
+                        Certificate No. IM.E.096), see the Engine Type Certificate Data Sheet EASA.IM.E.096 dated 31
+                        August 2017. See Note 1

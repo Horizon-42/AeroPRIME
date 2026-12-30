@@ -1,0 +1,50 @@
+# source: data/aircraft_performance/airframes/archive_org/modern_civil_aircraft_guide_1999_djvu.txt  sha256: c2ccf5e3936879b499b3a1e0d61861569f24372ada4bff98a111478eadca1b25
+# id: modern_cag_1999 | Orbis Publishing Ltd / Aerospace Publishing Ltd (US edition) | The Modern Civil Aircraft Guide: From the 1950s to the Present Day (Internet Archive OCR text) | (c) 1999, ISBN 0-7858-1091-9
+# url: https://archive.org/download/the-modern-civil-aircraft-guide-from-the-1950s-to-the-present-day_202610/The%20Modern%20civil%20aircraft%20guide%20From%20the%201950s%20to%20the%20Present%20Day_djvu.txt
+# retrieved: 2026-11-01. Verbatim lines of the archive.org OCR text file (djvu.txt) named in "source"; it has no page breaks, so "lines" are lines of that file.
+# Not used for any value: same copyright holders as donald_eca_1999 (not independent), and every Falcon m2 figure is wrong (it equals the sq ft figure divided by about 35.3).
+
+--- lines 54-54  (match: /^ISBN: 0-7858-1091-9/)
+ISBN: 0-7858-1091-9
+
+--- lines 3130-3138  (match: /^Dassault Falcon 10 *$/)
+Dassault Falcon 10
+
+Wingspan: 12.8 m (42 ft 11 in)
+
+Length: 13.8 m (45 ft 5 in)
+
+Height: 4.6 m (15 ft 1/5 in)
+
+Wing area: 7.3 m" (259 sq ft)
+
+--- lines 3161-3169  (match: /^Dassault Falcon 20H *$/)
+Dassault Falcon 20H
+
+Wingspan: 16.3 m (53 ft 6 in)
+
+Length: 17.1 m (56 ft 3 in)
+
+Height: 5.3 m (17 ft 5 in)
+
+Wing area: 12.45 m? (440 sq ft)
+
+--- lines 3192-3200  (match: /^Dassault Falcon 900 *$/)
+Dassault Falcon 900
+
+Wingspan: 19.35 m (63 ft 5 in)
+
+Length: 20.2 m (66 ft 6% in)
+
+Height: 7.5 m (24 ft 9% in)
+
+Wing area: 14.95 m* (528 sq ft)
+
+--- lines 3223-3229  (match: /^Dassault Falcon 50 *$/)
+Dassault Falcon 50
+Wingspan: 18.6 m (61 ft 10% in)
+Length: 18.56 m (60 ft 9%
+Height: 6.7 m (22 ft 10% in)
+
+Wing area: 14.27 m? (504 sq ft)
+Powerplants: three 16.48-kN (3,700-Ib st)

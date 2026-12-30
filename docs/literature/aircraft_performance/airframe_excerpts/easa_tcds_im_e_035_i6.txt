@@ -1,0 +1,12 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_035_PW307_Issue06.pdf  sha256: 9b03dd0b932a16e6edbe947751758095ce6ecb93db920497fe070cfcf60c2dda
+# id: easa_tcds_im_e_035_i6 | EASA | TCDS EASA.IM.E.035 - Pratt & Whitney Canada PW307 series engines | Issue 06, 10 January 2023
+# url: https://www.easa.europa.eu/en/downloads/7735/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p4, lines 110-110  (match: /Type: PW307 / Models: PW307A, PW307D/)
+                        Type: PW307 / Models: PW307A, PW307D
+
+--- PDF p5, lines 196-198  (match: /^ *6\. Ratings *$/)
+                6. Ratings
+                        Take-off:                        PW307A: 2849 daN                      PW307D: 2991 daN
+                        Max. Continuous:                 PW307A: 2849 daN                      PW307D: 2991 daN

@@ -1,0 +1,50 @@
+# source: data/aircraft_performance/airframes/faa/DTIC_ADA378308_B767-200ER_statistical_loads_djvu.txt  sha256: 546dbec4e9195282dfcf1bd33cf6040535699b662ec3ebbbf1b2347a46bdef22
+# id: faa_ar_00_10_dtic | FAA William J. Hughes Technical Center (report by University of Dayton Research Institute), DTIC copy | DOT/FAA/AR-00/10 - Statistical Loads Data for Boeing 767-200ER Aircraft in Commercial Operations (DTIC ADA378308) | report DOT/FAA/AR-00/10 (DTIC accession ADA378308)
+# url: https://archive.org/download/DTIC_ADA378308/DTIC_ADA378308_djvu.txt
+# retrieved: 2026-11-01. Verbatim lines of the archive.org OCR text file (djvu.txt) named in "source"; it has no page breaks, so "lines" are lines of that file.
+# The scanned report itself (no text layer) is data/aircraft_performance/airframes/faa/DTIC_ADA378308_B767-200ER_statistical_loads.pdf (sha256 1d3f504994db34e3792cbfeffe8597479237f8953219e9c91ffd740e244ce1b7, from https://archive.org/download/DTIC_ADA378308/DTIC_ADA378308.pdf); Table 1 is on its PDF p11.
+
+--- lines 1-1  (match: /^DOT/FAA/AR-00/10/)
+DOT/FAA/AR-00/10
+
+--- lines 615-653  (match: /TABLE  1\.  BOEING  767-200ER  AIRCRAFT  CHARACTERISTICS/)
+TABLE  1.  BOEING  767-200ER  AIRCRAFT  CHARACTERISTICS
+
+
+Maximum  Taxi  Weight
+
+352,2001b
+
+Maximum  Takeoff  Weight
+
+351,000  lb
+
+Maximum  Landing  Weight
+
+278,000  lb
+
+Maximum  Zero-Fuel  Weight
+
+253,000  lb
+
+Maximum  Operating  Empty  Weight
+
+183,300  lb
+
+Fuel  Capacity
+
+137,100  lb  @  6.7  lb/  U.S.  gallons
+
+2  GE  CF6-80  C2  Engines
+
+@  52,500  lbs  static  thrust  @  sea  level
+each
+
+Wing  Span
+
+156.33  ft
+
+Wing  Reference  Area
+
+3050  ft2
+# image check: PDF p11 of the scanned PDF, rendered and read on 2026-11-01: "Maximum Takeoff Weight | 351,000 lb", "2 GE CF6-80 C2 Engines | @ 52,500 lbs static thrust @ sea level each", "Wing Span | 156.33 ft", "Wing Reference Area | 3050 ft²".

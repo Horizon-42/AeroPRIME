@@ -1,0 +1,42 @@
+# source: data/reference_speeds/easa/EASA_TCDS_A_155_Falcon7X_Issue17.pdf  sha256: 6e988bab072039a44ad53b9c6464cc25ed380ef9cf0833da708f5e97c50bc80a
+# id: easa_tcds_a_155_i17 | EASA | TCDS EASA.A.155 - Dassault Falcon 7X (Falcon 8X = Falcon 7X with modification M1000) | Issue 17, 23 July 2025
+# url: https://www.easa.europa.eu/en/downloads/7288/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p11, lines 473-475  (match: /Three Pratt & Whitney Canada PW307A/)
+                                                       Three Pratt & Whitney Canada PW307A (PW307D in case of
+                                                       modification M1000 installed) engines are rear mounted, two on
+                                                       side of fuselage and one in center position.
+
+--- PDF p12, lines 484-493  (match: /Gross wing area/)
+                                Without modification M1000 included              With modification M1000 included
+                                         (S/N 001 to 400)                           (S/N 401 and ongoing) NOTE 3
+
+         Length                                  23.38 m                                      24,46 m
+
+         Span                                    26.21 m                                      26,28 m
+
+         Height                                  7.93 m                                        7.93 m
+
+         Gross wing area                         70.7 m²                                       70.7 m²
+
+--- PDF p12, lines 500-508  (match: /Engine Limits +Takeoff +28\.49 kN/)
+                                                                        refer to EASA Data Sheet IM.E.035
+                                                             Model PW307A                      Model PW307D NOTE 3
+                                                                                          (with modification M1000 installed)
+
+        Engine Limits      Takeoff                                 28.49 kN                            29,91 kN
+        Static thrust,     (5 min., Normal All
+                                                                   (6405 lbs)                         (6725 lbs)
+        standard day,      Engines Operating)
+        sea level          Maximum continuous                      28.49 kN                            29,91 kN
+
+--- PDF p16, lines 662-662  (match: /Takeoff +31751 kg/)
+    Takeoff                   31751 kg          19.05             33.65         33112 kg           19.54          27.73
+
+--- PDF p19, lines 815-819  (match: /commercial designation “F8X”/)
+NOTE 2:           Cabin interior and seating configuration must be approved.
+
+NOTE 3:           The introduction of the fuselage stretch modification M1000, for which the avionics EASyIII
+                  modification M1254 is a precondition, has the commercial designation “F8X”. This
+                  modification is applicable for all F7X models from S/N 401 and ongoing.

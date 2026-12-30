@@ -1,0 +1,72 @@
+% The point-mass model that the executor flies: three degrees of freedom, three first-order actuators
+% (sources: simulation/aerodynamic_model/torch_dynamics.py `enu_rhs`, outputs/dynamics `first-order-lag`; learning/ts_transformer/
+% docs/two_tier/design/executor_first_principles.zh.md §2; autopilot/plant.py, autopilot/params.py).
+% Requires: \usepackage{amsmath,booktabs,array}
+% The inverse of this model, which turns wanted rates into commands: dynamic_inverse.tex.
+% Paper names -> code names: thrust fraction delta = actuator `thrust fraction` (T = delta * T_max, T_max = `max_thrust_n`);
+%                            tau_T, tau_phi, tau_n = ExecutorParams.thrust/bank/load_time_constant_s.
+% The time constants are assumed values, not identified from data (design §9.2); the acceptance runs at tau_phi = 1, 2, 3.5 s.
+
+\paragraph{State and controls.} The aircraft is a point mass of constant mass $m$ in still air. Its state is
+$(x, y, h, V, \psi, \gamma)$. The commands are the thrust $u_T$, the bank angle $u_\varphi$ and the load factor $u_n$, and
+each one acts through an actuator with its own state: the thrust fraction $\delta = T/T_{\max}$, the bank angle $\varphi$ and
+the load factor $n$.
+
+\begin{table}[h]
+\centering
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}l l l@{}}
+\toprule
+Symbol & Meaning & Unit \\
+\midrule
+$x,\ y,\ h$ & east and north position in the local frame; height & m \\
+$V$ & airspeed (equal to ground speed: no wind) & m/s \\
+$\psi$ & heading, mathematical convention (0 at east, counter-clockwise) & rad \\
+$\chi$ & track, compass convention (0 at north, clockwise), $\chi = \pi/2 - \psi$ & rad \\
+$\gamma$ & path angle & rad \\
+\midrule
+$\delta,\ \varphi,\ n$ & actuator states: thrust fraction, bank angle, load factor & ---, rad, --- \\
+$u_T,\ u_\varphi,\ u_n$ & commands of the actuators & ---, rad, --- \\
+$\tau_T,\ \tau_\varphi,\ \tau_n$ & time constants of the actuators & s \\
+\midrule
+$m,\ T_{\max}$ & mass; installed thrust & kg, N \\
+$D,\ \rho$ & drag; air density (ISA at the height $h$) & N, kg/m$^3$ \\
+$S,\ C_{L,\max},\ C_{D0},\ k$ & wing area, maximum lift coefficient, zero-lift drag coefficient, induced-drag factor & various \\
+$g$ & acceleration of gravity & m/s$^2$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Motion.}
+\begin{align}
+\dot{x} &= V \cos\gamma \cos\psi, &
+\dot{V} &= \frac{\delta\, T_{\max} - D}{m} - g \sin\gamma, \\
+\dot{y} &= V \cos\gamma \sin\psi, &
+\dot{\psi} &= \frac{g\, n \sin\varphi}{V \cos\gamma}, \\
+\dot{h} &= V \sin\gamma, &
+\dot{\gamma} &= \frac{g\left(n \cos\varphi - \cos\gamma\right)}{V}.
+\end{align}
+A positive bank turns the aircraft to the left.
+
+\paragraph{Actuators.} Each actuator follows its command with a first-order lag:
+\begin{equation}
+\dot{a} = \frac{u_a - a}{\tau_a}, \qquad a \in \{\delta,\ \varphi,\ n\}.
+\end{equation}
+The command is held for one control cycle $\Delta t$. Then the actuator reaches
+\begin{equation}
+a(t + \Delta t) = u_a + \big(a(t) - u_a\big)\, e^{-\Delta t/\tau_a}.
+\label{eq:lag-step}
+\end{equation}
+
+\paragraph{Drag and stall.} The lift coefficient that the load factor needs is
+$C_L = n\, m g / (\tfrac{1}{2}\rho V^{2} S)$, and the drag is
+\begin{equation}
+D = \tfrac{1}{2}\rho V^{2} S\, C_D, \qquad C_D = C_{D0} + k\, C_L^{2}.
+\end{equation}
+The wing cannot give more than $C_{L,\max}$. The largest load factor is
+$n_{\mathrm{stall}} = \tfrac{1}{2}\rho V^{2} S\, C_{L,\max} / (m g)$, and a smooth stall term is added to $C_D$ near it.
+The density is the ISA density at the height $h$.
+
+\paragraph{Known gaps.} The zero-lift drag does not change with the flap and gear configuration; the negative part of the
+thrust range stands for them. There is no wind. The time constants are assumed.

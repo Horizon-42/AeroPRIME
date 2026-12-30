@@ -1,0 +1,47 @@
+% Ablation of the prior (stage B) by leave-one-airport-out cross-validation (read 2026-10-25).
+% Requires: \usepackage{booktabs,tabularx}
+% Intent, data sources and notes: prior_cv.md. Numbers: measured/ablation_numbers.json (scripts/ablation_numbers.py).
+
+\begin{table}[t]
+\centering
+\caption{Ablation of the prior's design: landing rate (\%) at the held-out airport in leave-one-airport-out
+cross-validation. Each row adds one change to the row above; the last row is the final design. All: the five folds
+pooled. Common: the three folds that every row has. ---: fold not run.}
+\label{tab:ablation-prior-steps}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}X r r r r r r r@{}}
+\toprule
+Design & KMSY & KRDU & KSJC & KSMF & KSTL & All & Common \\
+\midrule
+Initial: lateral corrections on the final toward the observed path & 53.8 & 31.2 & 35.0 & 61.3 & 69.7 & 50.2 & 39.9 \\
++ lateral corrections on the final toward the runway centreline & 29.3 & 35.2 & 43.7 & 75.7 & 51.1 & 47.0 & 36.2 \\
++ lateral offset inputs on a 100\,m scale (was 1\,km) & 84.8 & 71.2 & 86.8 & 81.6 & 76.6 & 80.2 & 81.0 \\
++ vertical corrections on the final toward the glidepath, to the threshold & 85.7 & 85.0 & 93.0 & 76.9 & 81.8 & 84.6 & 87.9 \\
++ longer training: patience 15 epochs, at most 150 (was 3 and 30) & 92.2 & 84.7 & 94.2 & --- & --- & --- & 90.4 \\
++ no input of recent landings on the candidate runways & 90.9 & 88.9 & 95.0 & 93.1 & 92.1 & \textbf{92.0} & \textbf{91.6} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Model size of the prior at the final design, in the same cross-validation. A, C and E differ only in the
+width, B, C and D only in the depth. Landed: as in Table~\ref{tab:ablation-prior-steps}. Held-out loss: cross-entropy
+per sentence row on the validation days of the held-out airport, mean over the folds (lower is better). Bold: the
+chosen configuration.}
+\label{tab:ablation-prior-size}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l r r r r r r r@{}}
+\toprule
+Configuration & Model width & Layers & Heads & Feed-forward & Parameters & Landed (\%) & Held-out loss \\
+\midrule
+A & 128 & 4 & 4 & 512 & 0.99\,M & 91.7 & 1.409 \\
+B & 192 & 2 & 6 & 768 & 1.28\,M & 92.7 & 1.416 \\
+C & 192 & 4 & 6 & 768 & 2.17\,M & \textbf{92.0} & \textbf{1.407} \\
+D & 192 & 8 & 6 & 768 & 3.95\,M & 88.9 & 1.438 \\
+E & 256 & 4 & 8 & 1{,}024 & 3.80\,M & 89.8 & 1.434 \\
+\bottomrule
+\end{tabular}
+\end{table}

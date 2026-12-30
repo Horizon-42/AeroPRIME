@@ -1,0 +1,21 @@
+# source: data/aircraft_performance/airframes/bombardier/wayback_20100612165243_learjet_45_xr_factsheet.pdf  sha256: 24cc92de715e0f35f90b65e9c495ff8008b691a4a8f6d51b92cb8d3886fcdcf9
+# id: bbd_learjet45xr_factsheet_2009 | Bombardier Business Aircraft | Learjet 45 XR factsheet (archived copy) | (c)2009, Internet Archive capture 2010-06-12
+# url: http://web.archive.org/web/20100612165243/http://businessaircraft.bombardier.com:80/en/3_0/3_2/pdf/learjet_45_xr_factsheet.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p2, lines 7-7  (match: /Wing area:/)
+                                                                                                                                                                                                                        Wing area: 311.6 ft2 (28.95 m2)
+
+--- PDF p2, lines 11-12  (match: /Honeywell TFE731-20-BR/)
+                                                                            Honeywell TFE731-20-BR                                                 (NBAA IFR 100 NM reserves, ISA, with 8 pax/2 crew)                   Height overall: 14.13 ft (4.31 m)
+                                                                            Thrust: 3,500 lb (15.56 kN)
+
+--- PDF p2, lines 40-41  (match: /Maximum takeoff weight/)
+                                                                                                                                                   after MGTOW departure:                                               B.	Maximum takeoff weight:
+                                                                                                                                                   24 min, 36 sec                                                          21,500 lb (9,752 kg)
+
+--- PDF p2, lines 42-42  (match: /Learjet\* 45 XR/)
+The Bombardier* Learjet* 45 XR super-light jet completely outperforms
+
+--- PDF p2, lines 70-70  (match: /©2009/)
+                                                                            ©2009 Bombardier Inc. All rights reserved. * Registered Trademark(s) or Trademark(s) of Bombardier Inc. or its subsidiaries.

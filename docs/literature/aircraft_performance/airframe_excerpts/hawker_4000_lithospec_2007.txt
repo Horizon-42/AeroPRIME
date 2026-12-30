@@ -1,0 +1,11 @@
+# source: data/aircraft_performance/airframes/hawker_beechcraft/Hawker_4000_LithoSpec_wayback20071021.pdf  sha256: 0f6c01f99f927fe4610bbd4edc14928303fe81d7b385731d24133683e5f5abd4
+# id: hawker_4000_lithospec_2007 | Hawker Beechcraft | Hawker 4000 litho specification sheet | 2007 (Wayback capture 20071021144224)
+# url: https://web.archive.org/web/20071021144224/http://www.hawkerbeechcraft.com/special_features/premierIA/4000LithoSpec.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p2, lines 19-23  (match: /PW308A\.\.\./)
+
+Engines: Pratt & Whitney Canada
+  PW308A................................................................................ 6,900 lb           30.7 kN
+
+Weights

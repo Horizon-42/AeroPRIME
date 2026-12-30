@@ -1,0 +1,25 @@
+# source: data/aircraft_performance/airframes/eclipse/Eclipse500_specifications_wayback20080728.html  sha256: 05ee25e254b8a8665d6b3190e35031614a73b35d73beea9de4a0b8293863ed8b
+# id: eclipse_500_specs_2008 | Eclipse Aviation | Eclipse 500 specifications page | Wayback capture 20080728215813
+# url: https://web.archive.org/web/20080728215813/http://www.eclipseaviation.com:80/eclipse500/operation/specifications.php
+# retrieved: 2026-11-01. Visible text of the HTML (tags stripped, one text node per line, written next to the HTML as .txt); line numbers are of that .txt.
+
+--- lines 35-45  (match: /^Exterior Dimensions$/)
+Exterior Dimensions
+Detailed 3-View
+Length
+33.5 ft
+10.2 m
+Wingspan
+37.9 ft
+11.6 m
+Height
+11.0 ft
+3.4 m
+
+--- lines 75-80  (match: /^Engines$/)
+Engines
+2 Pratt & Whitney Canada
+PW610F turbofans
+Takeoff Thrust at Sea Level ISA+15°C (86°F)
+900 lbf (each)
+4.00 kn (each)

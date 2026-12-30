@@ -1,0 +1,21 @@
+# source: data/aircraft_performance/airframes/nasa/NASA_SP-468_Quest_for_Performance_19850023776.pdf  sha256: 941335684a40be8980ad54faef112993845170915a5955b0fa7f2059b15a346e
+# id: nasa_sp468_1985 | NASA | NASA SP-468, Quest for Performance: The Evolution of Modern Aircraft, Laurence K. Loftin, Jr. | 1985 (NTRS 19850023776)
+# url: https://ntrs.nasa.gov/api/citations/19850023776/downloads/19850023776.pdf
+# retrieved: 2026-11-01. The pages of Tables VII and VIII are rotated scans whose text layer is unreadable (pdftotext gives noise), so their lines below are transcriptions of the page images, rendered at 200 dpi and read on 2026-11-01; the symbol line is a verbatim line of the text layer (pdftotext -layout, the .txt next to the PDF). "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p508 (printed page 496), image transcription: table title and column heads
+Table VII.—Characteristics of Illustrative Jet Transport Aircraft
+Aircraft; engine; and references | Physical characteristics: b | l | S | A | Λ | Wg | WL | We | T/Wg | Wg/S
+
+--- PDF p509 (printed page 497), image transcription: Table VII row
+Boeing 767-200; 2 Pratt & Whitney JT9D-7R4E turbo-
+  fans, each 50 000-lb thrust; 130, 150 | 156.1 | 159.2 | 3050 | 8.0 | 31.5 | 337 000 | 278 000 | 180 230 | 0.30 | 111
+
+--- PDF p513 (printed page 501), image transcription: Table VIII title, column heads and row
+Table VIII.—Characteristics of Illustrative Business Jet Aircraft
+Aircraft; engine; and references | Performance characteristics: b | l | S | A | Λ | Wg | WL | We | T/Wg | Wg/S
+Dassault-Breguet Falcon 20; 2 General Electric CF700
+  turbofans, each 4315-lb thrust; 129,144,167 | 53.5 | 56.3 | 440 | 6.5 | 30 | 28 660 | | 15 970 | 0.30 | 65.1
+
+--- PDF p522, lines 21265-21265 of NASA_SP-468_Quest_for_Performance_19850023776.txt  (match: /wing area, square feet/)
+S             wing area, square feet

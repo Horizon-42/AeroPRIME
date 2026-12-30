@@ -1,0 +1,17 @@
+# source: data/aircraft_performance/airframes/bombardier/wayback_20030331212305_Learjet_45_Fact_Sheet_en.pdf  sha256: ea01ad39a442bba47b108ef81f146eb2ac8d6625179ee055f1aab9d404fe5b1b
+# id: bbd_learjet45_factsheet_2002 | Bombardier Aerospace | Learjet 45 Fact Sheet (archived copy) | (c)2002 "08/02/USA", Internet Archive capture 2003-03-31
+# url: http://web.archive.org/web/20030331212305/http://www.aerospace.bombardier.com:80/en/3_0/3_2/pdf/Learjet_45_Fact_Sheet_en.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p2, lines 9-10  (match: /Thrust: 3,500/)
+                                                                                                                 DIMENSIONS
+                                                       Thrust: 3,500 pounds (15.56 kN) thrust at takeoff
+
+--- PDF p2, lines 17-17  (match: /Wing area:/)
+                                                       • Honeywell Primus 1000 four-tube EFIS                    Wing area:                        311.6 ft2 (28.95 m2)
+
+--- PDF p2, lines 42-42  (match: /Maximum takeoff weight/)
+                                                                                                                 B. Maximum takeoff weight:        20,500 lb (9,299 kg)
+
+--- PDF p2, lines 65-65  (match: /©2002/)
+©2002 BOMBARDIER INC. ALL RIGHTS RESERVED. 08/02/USA

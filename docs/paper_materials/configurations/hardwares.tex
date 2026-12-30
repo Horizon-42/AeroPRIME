@@ -1,0 +1,33 @@
+% Hardware and software of the training environment (read on the workstation, 2026-10-31).
+% Requires: \usepackage{booktabs}
+% Sources and notes: hardwares.md (same folder).
+
+\begin{table}[t]
+\centering
+\caption{Hardware and software of the training environment. All models were trained and evaluated on this single
+workstation.}
+\label{tab:hardware-software}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}l l@{}}
+\toprule
+Item & Value \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Hardware}} \\
+CPU & Intel Core i7-14700 (20 cores, 28 threads) \\
+Memory & 32\,GB \\
+GPU & NVIDIA GeForce RTX 4060, 8\,GB \\
+Storage & 512\,GB NVMe SSD \\
+\addlinespace
+\multicolumn{2}{@{}l}{\emph{Software}} \\
+Operating system & Ubuntu 22.04 LTS \\
+Python & 3.12 \\
+PyTorch & 2.11 (CUDA 12.8) \\
+NumPy / SciPy / pandas & 2.5 / 1.18 / 3.0 \\
+OpenAP (aircraft performance) & 2.4 \\
+traffic / pyopensky (ADS-B) & 2.13 / 2.16 \\
+cifparse (FAA CIFP, ARINC 424) & 2.0.9 \\
+CasADi + IPOPT (baseline) & 3.7 \\
+\bottomrule
+\end{tabular}
+\end{table}

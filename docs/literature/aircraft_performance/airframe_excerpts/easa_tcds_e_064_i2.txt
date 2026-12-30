@@ -1,0 +1,17 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_E_064_Spey500_Issue2.pdf  sha256: 72d013770596b679b4ada84873ce206a787259a5cf6eb1779315b7af400f8a71
+# id: easa_tcds_e_064_i2 | EASA | TCDS EASA.E.064 - Rolls-Royce Deutschland Spey 500 series engines | Issue 02, 10 July 2017
+# url: https://www.easa.europa.eu/en/downloads/7695/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+# note: the Spey 511-8 / 511-14 take-off cell is ONE merged cell (50.71 kN) spanning both columns; checked on the rendered page (PDF p7)
+
+--- PDF p7, lines 293-298  (match: /^ +6\. Ratings$/)
+                6. Ratings
+
+                                                               Spey 511-8                                  Spey 511-14
+                   Max Take off Thrust                                               50.71 kN
+                   Maximum Continuous                                                48.66 kN
+
+
+--- PDF p8, lines 380-381  (match: /flat rated for Takeoff/)
+                The engines are approved for use up to ISA +35°C. The engine is flat rated for Takeoff
+                Rating to ISA +7.5°C

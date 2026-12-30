@@ -1,0 +1,25 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_054_HF120_Issue02.pdf  sha256: a87ac3e97d2fee1a7cede7de9cec52cb87f392d9eb14c4e8e6890b5770c9adcf
+# id: easa_tcds_im_e_054_i2 | EASA | TCDS EASA.IM.E.054 - GE Honda Aero Engines HF120 | Issue 02, 31 January 2022
+# url: https://www.easa.europa.eu/en/downloads/20724/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p6, lines 251-261  (match: /^ *6\. Ratings$/)
+                6. Ratings
+
+                Static thrust, at sea level - see Notes 3, 4 and 5 -:
+                    Model           Configuration        Take-off                  Maximum              Flat Rating
+                                                       (5 minutes)                 Continuous            Ambient
+                                                      - see Note 4 -                                  Temperature(*)
+                                                           (daN)                       (daN)                (°C)
+                                          -                 932                         915                  25
+                    HF120
+                                        ‒H1A                906                         855                  25
+                (*)
+
+--- PDF p10, lines 470-471  (match: /Note 4\. Take-off time Limit:/)
+                Note 4. Take-off time Limit:
+                The normal 5-minute take-off time limit may be extended to 10 minutes for engine out contingency.
+
+--- PDF p10, lines 476-477  (match: /Configuration H120.H1A: Features reduced thrust/)
+                Configuration H120‒H1A: Features reduced thrust ratings to accommodate HA420 power
+                management. There are minor hardware differences to accommodate different aircraft installation

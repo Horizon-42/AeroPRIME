@@ -1,0 +1,11 @@
+# source: data/reference_speeds/gulfstream/gulfstream_g500.html  sha256: 511b4a86108d8b980395fc6c6a68eaf9fdbd4a105f385867f530afe4c0e95715
+# id: gulfstream_g500_page | Gulfstream Aerospace | G500 product page | HTML as served 2026-09-23 (file reused from the reference-speeds pack)
+# url: https://www.gulfstream.com/en/aircraft/gulfstream-g500/
+# retrieved: 2026-09-23 (file of the reference-speeds pack, re-hashed 2026-11-01). Lines of the visible text (scripts/styles dropped, tags replaced by line breaks, blank lines dropped); line numbers are of that text.
+
+--- lines 273-277  (match: /^Two Pratt & Whitney PW814GA$/)
+Engines
+Two Pratt & Whitney PW814GA
+Rated Takeoff Thrust (each)
+67.36 kN
+15,144 lb

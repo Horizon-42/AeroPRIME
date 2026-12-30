@@ -1,0 +1,51 @@
+Airbus Customer Services. Flight Operations Briefing Notes -- Approach Techniques: Aircraft Energy Management
+during Approach. FOBN Reference FLT_OPS-APPR-SEQ03-REV02, October 2005 (11 pp.). Adapted from the Airbus-written
+FSF ALAR Briefing Note (see fsf2009alarbn42.txt). Hosted on the SKYbrary bookshelf as item 166.
+File: Airbus_FOBN_Aircraft_Energy_Management_during_Approach.pdf. Page numbers = "Page N of 11" = PDF page.
+Read in full text (pdftotext).
+
+---------------------------------------------------------------------------------------------------
+p. 2, Section III
+---------------------------------------------------------------------------------------------------
+"Aircraft configuration (i.e., drag caused by speed brakes, slats/flaps and/or landing gear)"
+
+---------------------------------------------------------------------------------------------------
+p. 3, Section IV.2 "Aircraft Deceleration Characteristics"
+---------------------------------------------------------------------------------------------------
+"Although deceleration characteristics largely depends on the aircraft type and gross-weight, the following
+typical values can be considered for a quick assessment and management of the aircraft deceleration
+capability:
+ - Deceleration in level flight:
+    - With approach flaps extended: 10 to 15 kt-per-nm;
+    - With landing gear down and flaps full: 20 to 30 kt-per-nm;
+ - Deceleration on a 3 degree glide path:
+    - With landing flaps and gear down: 10 to 20 kt per nm.
+Note: A 3 degree glide path is typically equivalent to a descent-gradient of 300 ft-per-nm or a 700 ft/mn
+vertical speed, for a final approach ground speed of 140 kt.
+Decelerating on a 3 degree glide path in clean configuration usually is not possible."
+  (Collector's conversion, not in the source: dV/dt = (kt/nm) x V_ground[kt] / 3600 kt/s; at 140 kt ground
+  speed 10 kt/nm = 0.389 kt/s = 0.200 m/s^2; 15 kt/nm = 0.30 m/s^2; 20 kt/nm = 0.40 m/s^2; 30 kt/nm =
+  0.60 m/s^2. At 180 kt ground speed 10 kt/nm = 0.257 m/s^2.)
+
+---------------------------------------------------------------------------------------------------
+p. 4
+---------------------------------------------------------------------------------------------------
+"When established on a typical 3 degree glide slope path with only slats extended (i.e., with no flaps), it
+takes approximately 3 nm (1000 ft) to decelerate down to the target final approach speed and to establish the
+landing configuration.
+Speedbrakes may be used to achieve a faster deceleration, as allowed by the aircraft type (i.e. speedbrakes
+inhibition).
+Usually the use of speedbrakes is not recommended when below 1000 ft above airfield elevation and/or in the
+landing flaps configuration.
+Typically, slats should be extended not later than 3 nm before the FAF.
+Figure 1 illustrates the aircraft deceleration capability and the maximum possible speed at the OM, based on
+a conservative deceleration rate of 10 kt per nm on a 3 degree glide path."
+"The maximum deceleration achievable between the OM (typically 6.0 nm from the runway threshold) and the
+stabilization point (1000 ft above airfield elevation / 3.0 nm) is: 10 kt-per-nm x (6.0 - 3.0) nm = 30 kt.
+In order to be stabilized at 130 kt at 1000 above airfield elevation, the maximum speed that can be accepted
+and maintained down to the OM is: 130 kt + 30 kt = 160 kt."
+"Note: The OM may be located from 4 to 6 NM from the runway threshold."
+p. 3: "ATC requests for maintaining a high airspeed down to the marker (160 kt to 200 kt IAS typically) are
+frequent at high-density airports"; minimum stabilization height "1000 ft above airfield elevation in IMC;
+500 ft above airfield elevation in VMC."
+No number for the deceleration WITH speed brakes is given.

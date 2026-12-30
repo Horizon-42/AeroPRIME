@@ -1,0 +1,14 @@
+# source: data/aircraft_performance/airframes/nasa/NASA_NTRS_20160007775.pdf  sha256: 60dbf616e9677d81b011b3e49a2b88fd37b2e8c8e9033f32e4793c869751c48c
+# id: nasa_ntrs_20160007775 | NASA Armstrong Flight Research Center (AIAA) | Aerodynamic Flight-Test Results for the Adaptive Compliant Trailing Edge, Cumming, Smith, Ali, Bui, Ellsworth, Garcia, AIAA Aviation 2016 | conference paper, 13 June 2016 (NTRS 20160007775)
+# url: https://ntrs.nasa.gov/api/citations/20160007775/downloads/20160007775.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p2, lines 109-116  (match: /airplane, a GIII airplane built by Gulfstream/)
+    The ACTE flap modification was incorporated onto the NASA SubsoniC Research Aircraft Testbed (SCRAT)
+airplane, a GIII airplane built by Gulfstream Aerospace Corporation and equipped with instrumentation for performing
+flight research.2 SCRAT can be seen with the ACTE modification installed in Fig. 1 and a three-view illustration of
+the airplane is shown in Fig. 2. The baseline GIII airplane uses Fowler flaps as high-lift devices. For this project, the
+Fowler flaps were removed and replaced with the ACTE flaps. This modification necessitated the removal of the GIII
+flight and ground spoilers, thereby reducing the roll control authority of the airplane. The GIII airplane has a wing
+area of 934.6 ft2 and a reference span of 75 ft (which does not include the winglets). The mean aerodynamic chord is
+13.78 ft. The SCRAT is powered by two Rolls-Royce Spey RB.163 Mk 511-8 turbofan engines (Rolls Royce Group

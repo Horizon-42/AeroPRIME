@@ -1,0 +1,36 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_035_B767_Issue11.pdf  sha256: b16e625354f9f7f1a963411e60daf46d8f99d8a76f3e0ed510c9223d5818cdcb
+# id: easa_tcds_im_a_035_i11 | EASA | TCDS EASA.IM.A.035 - Boeing 767 | Issue 11, 04 February 2025
+# url: https://www.easa.europa.eu/en/downloads/7454/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p9, lines 357-369  (match: /^ *5\. +Engines/)
+                5.       Engines
+                         Two (2) General Electric CF6-80A or 80C2 Turbofan Engines
+                         Models installed: -80A, -80A2, 80C2B2, -80C2B4, -80C2B4F, -80C2B6F, -80C2B7F,
+                         -80C2B2F.
+                         For limitations see FAA data sheet no E13NE or Aeroplane Flight Manual
+
+                         Two (2) Pratt and Whitney JT9D-7R Turbofan Engines
+                         Models Installed: -7R4D, -7R4E, -7R4E4.
+                         For limitations see FAA data sheet no E3NE or Aeroplane Flight Manual.
+
+                         Two (2) Pratt and Whitney PW4000 Turbofan Engines
+                         Models Installed: PW4056, PW4060A
+                         For limitations see FAA data sheet no E24NE or Aeroplane Flight Manual
+
+--- PDF p11, lines 435-449  (match: /13\. Maximum Certified Masses/)
+                13. Maximum Certified Masses (at Type Certification)
+
+                                                    Kilograms         Pounds
+                                   MTW               175,994          388,000
+                                   MTOW              175,540          387,000
+                                   MLW                129,274         285,000
+                                   MZFW               117,934         260,000
+
+                         The following increased weights have been certified for the 767-200 post TC:
+
+                                                    Kilograms         Pounds
+                                   MTW                179,622         396,000
+                                   MTOW               179,169         395,000
+                                   MLW                136,078         300,000
+                                   MZFW               117,934         260,000

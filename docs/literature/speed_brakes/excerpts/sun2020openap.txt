@@ -1,0 +1,36 @@
+Sun, J.; Hoekstra, J. M.; Ellerbroek, J. OpenAP: An Open-Source Aircraft Performance Model for Air
+Transportation Studies and Simulations. Aerospace 2020, 7(8), 104. doi:10.3390/aerospace7080104. CC BY 4.0.
+File: Sun_2020_OpenAP_Aerospace.pdf (25 pp.). Page numbers = journal "N of 25" = PDF page.
+Read in full text (pdftotext). The paper contains NO speed-brake / spoiler model (no occurrence of "brake" or
+"spoiler") and NO statement of how accurate the non-clean (flap/gear) drag is.
+
+p. 9-10, Section 5.4 Flaps:
+"Using an empirical model ([25], p.109), this increase in drag coefficient due to flap deflection can be
+computed as:
+      Delta C_D,f = lambda_f (c_f/c)^1.38 (S_f/S) sin^2(delta_f)                                   (32)
+where c_f/c and S_f/S are flap to wing chord ratio and flap to wing surface ratio respectively. delta_f is the
+flap deflection angle. When exact c_f/c and S_f/S are not available, they are both assumed to be 0.15, which is
+an empirical approximation based on existing aircraft data. lambda_f is dependent on the type of flaps.
+According to [25], lambda_f is set to be 1.7 for plain and split flaps and 0.9 for slotted flaps."
+"Delta e_f = 0.0046 delta_f (for rear-mounted engines); Delta e_f = 0.0026 delta_f (for wing-mounted engines)" (33)
+
+p. 10, Section 5.6 Landing Gear:
+"There are limited studies that quantify the drag coefficients of aircraft landing gear. In this paper, we
+adopted the model proposed by [28] to calculate the increased drag coefficient created by landing gear:
+      Delta C_D,g = (W/S) K_uc m_max^-0.215                                                       (35)
+... K_uc is a factor that relates to the flap deflection angle. In principle, the value of K_uc is lower when
+more flap deflection is applied. ... For simplification, it is taken as 3.16 x 10^-5 in this paper based on the
+data provided by [28]."
+
+p. 11, Section 5.7: "C_D0 = C_D0,clean + Delta C_D,f + Delta C_D,g + Delta C_D,w" (36);
+"k = 1 / (1/k_clean + pi A Delta e_f)" (37).
+
+p. 15, Section 7.2.2 (drag polar vs BADA 3.12, CLEAN configuration only, Figure 11):
+"we should be cautious when interpreting this difference as the estimation accuracy. Since neither the method
+nor the data used for constructing BADA drag polar are published, it is hard to identify the uncertainties in
+the BADA model. Thus, the difference between the two models should not be directly used to quantify the
+accuracy of our model."
+
+p. 21, Appendix B.2 (A320 drag polar file): "cd0: clean 0.018, initclimb 0.020, finalapp 0.024; k: clean 0.039,
+initclimb 0.036, finalapp 0.034; e: clean 0.798 ... finalapp 0.902; gears: 0.017; mach_crit: 0.632".
+  (Scale for the speed-brake numbers elsewhere: A320 C_D0,clean = 0.018.)

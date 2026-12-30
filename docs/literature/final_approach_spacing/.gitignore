@@ -1,0 +1,3 @@
+# The PDFs and the saved HTML pages are not tracked; re-fetch them with ./download.sh. README.md is the index.
+*.pdf
+papers/*.html

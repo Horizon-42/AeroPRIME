@@ -1,0 +1,19 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_A00072CE_Rev12.pdf  sha256: 8bc62c96c3c0fba97d6288d1630648c534cc6d27ca4ecc9ea8d8d3a2e25e9b92
+# id: faa_tcds_a00072ce_r12 | FAA | TCDS A00072CE - Pilatus PC-24 | Revision 12, June 18, 2024
+# url: https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID137622866120240621140107.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 31-43  (match: /^Engine Limits\./)
+Engine Limits.
+                                                                                                          Oil
+                                          Operating        Thrust                                                  Oil Temp.
+                                                                           N1%      N2%      ITT °C     Pressure
+                                          condition         lbs.                                                       °C
+                                                                                                           psi
+                                     Normal Takeoff            3420        104.7    100.8      855      40 - 120    10 - 135
+                                      Max Takeoff
+                                                               3600        104.7    100.8      855      40 - 120    10 - 135
+                                         (ATR)
+                                        Maximum
+                                                                           104.7    100.8      835      40 - 120    10 - 135
+                                       Cont/Climb

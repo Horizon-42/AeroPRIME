@@ -1,0 +1,25 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_A00018AT_Rev11.pdf  sha256: f35cb50018e59544fd9d1fd04a6c905675440ea88b5d51207b6fcdeea2e27faf
+# id: faa_tcds_a00018at_r11 | FAA | TCDS A00018AT - Honda Aircraft HA-420 | Revision 11, December 15, 2025
+# url: https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID186416701520251216163246.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p2, lines 60-63  (match: /HF120-H1A power management de-rated minimum static thrust/)
+                   HF120-H1A power management de-rated minimum static thrust
+                   ratings at sea level and 77°F/25°C with no installation losses:
+                           Takeoff                2037 lbs thrust
+                           Max Continuous         1922 lbs thrust
+
+--- PDF p3, lines 83-95  (match: /^Maximum Weights:/)
+Maximum Weights:
+
+ Configuration                                Max          Max          Max          Max Zero
+                                             Ramp        Takeoff      Landing          Fuel
+ 42000012 thru 42000125                    10,680 lbs   10,600 lbs    9,860 lbs      8,800 lbs
+ 42000012 thru 42000125 with               10,780 lbs   10,700 lbs    9,960 lbs      8,900 lbs
+ SB-420-55-001 installed
+ 42000126 thru 42000206
+ 42000126 thru 42000206 with
+ SB-420-32-013 and SB-420-42-017
+ installed
+ 42000012 thru 42000125 with               10,980 lbs   10,900 lbs   10,160 lbs       9,100 lbs
+ SB‑420‑55‑001, SB‑420‑32‑013,

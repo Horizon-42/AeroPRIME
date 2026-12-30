@@ -1,0 +1,20 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_125_PW617_Issue02.pdf  sha256: c801588a7d11b56e57eea6061189505feea797a7fc28ca60356fd2294074c9ef
+# id: easa_tcds_im_e_125_i2 | EASA | TCDS EASA.IM.E.125 - Pratt & Whitney Canada PW617F-E, PW617F1-E | Issue 02, 19 May 2017
+# url: https://www.easa.europa.eu/en/downloads/7629/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p6, lines 231-237  (match: /^ *6\. Ratings$/)
+                6. Ratings
+
+                                                                   PW617F-E                     PW617F1-E
+
+                                  Take-off (see note 8):           809,6 daN                    841,1 daN
+                                  Normal Take-off:                 749,5 daN                    768,6 daN
+                                  Max. Continuous:                 710,8 daN                    756,6 daN
+
+--- PDF p8, lines 390-394  (match: /The engines include provisions for automatic power increase/)
+                10.               The engines include provisions for automatic power increase. The limitations stated for normal take-
+                                  off are to ensure that the maximum take-off limitations are not exceeded in the event of an automatic
+                                  power increase to maximum take-off power. Normal Take-off is the thrust normally set for take-off
+                                  during everyday engine operation. The total time during which take-off thrust may be used is limited
+                                  to five minutes per flight.

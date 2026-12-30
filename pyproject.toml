@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+# the repository root and its lanes, as `import_roots.LANES` lists them (a mirror: pytest reads no Python here)
+pythonpath = [".", "simulation/geokit/src", "simulation", "data_pipe", "learning", "apps"]
+testpaths = ["simulation/aerodynamic_model/tests"]

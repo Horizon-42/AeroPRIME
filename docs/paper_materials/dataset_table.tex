@@ -1,0 +1,91 @@
+% Statistics of the dataset of the two-tier model (source: 4dTrajectory/outputs/POOLED/instruction_language/v19_20261014
+% (readout.json, closed_loop/summary.json, candidates.json) and ts_transformer/data/day_split_20260924.json on the workstation, read
+% 2026-10-19). Requires: \usepackage{booktabs,array}
+% Table tab:result-stage-a (moved here from experiment_results_table.tex): closed_loop/summary.json, outcomes `landed` / flights that enter the closed loop (40,548 / 6,201; a refused sentence counts as not landed),
+% train and select splits (the val days: counts only, D85).
+% Paper names -> split names of the code: Train = train; Val = select; Test = the val days (D85) + the test days (C32); no
+% flight count is shown for it, so the Total row has none either. Corrected = the closed-loop sentences of closed_loop/summary.json
+% at the row interval 4 s (D11).
+
+\begin{table}[t]
+\centering
+\caption{The split of the data. Flights are split by operating day (the date of the landing time minus 9\,h), so that no
+day is in two splits. The validation days stop the training and choose the epoch and the settings. The test days are
+read once for each stage and at the end: they are the test days of the stages (14 days, counted) and the final test days
+(14 days: not labelled, counted or read before the end). \emph{Direct labelled}: the sentence read from the observed track.
+\emph{Corrected}: the executor flies the direct sentence and the labeller adds the correction words (row interval 4\,s); a
+flight has none if its aircraft type is not identified or has no dynamics, or if its altitude and path angle are incompatible.}
+\label{tab:dataset-split}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l r r r@{}}
+\toprule
+Split & Operating days & Direct labelled & Corrected \\
+\midrule
+Train & 53 & 44{,}303 & 40{,}526 \\
+Val   & 9  & 6{,}827  & 6{,}199 \\
+Test  & 28 & \multicolumn{2}{c}{---} \\
+\midrule
+Total & 90 & \multicolumn{2}{c}{---} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{The five airports. $E$: published field elevation. Candidates: runway ends with a published vertical path (a
+candidate is not decided by any flight).}
+\label{tab:dataset-airports}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l r r r r@{}}
+\toprule
+Airport & $E$ (m) & Candidates & Train flights & Val flights \\
+\midrule
+KMSY & 1.2   & 4 & 4{,}861  & 670   \\
+KRDU & 132.6 & 5 & 14{,}272 & 2{,}305 \\
+KSJC & 18.9  & 4 & 10{,}004 & 1{,}676 \\
+KSMF & 8.2   & 4 & 5{,}593  & 881   \\
+KSTL & 188.4 & 8 & 9{,}573  & 1{,}295 \\
+\midrule
+All  & ---   & --- & 44{,}303 & 6{,}827 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{The two kinds of approach. A straight-in flight is on the final with few turns; a vectored flight is turned onto
+the final by the controller.}
+\label{tab:dataset-strata}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l r r@{}}
+\toprule
+Approach & Train flights (\%) & Val flights (\%) \\
+\midrule
+Straight-in & 26{,}713 (60.3) & 3{,}922 (57.4) \\
+Vectored    & 17{,}590 (39.7) & 2{,}905 (42.6) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Stage A: the executor flies the closed-loop sentences of observed flights. Landing rate at three row intervals
+$\Delta$ (a landing is the judge's outcome \emph{landed}); the observed flights themselves are the reference. Every flight
+that enters the closed loop is counted (Train 40{,}548, Val 6{,}201); the few whose sentence the closed loop refuses (at most
+22 of Train, 2 of Val: the altitude word and the angle word contradict each other on the grid of $\Delta$) count as not landed.}
+\label{tab:result-stage-a}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l r r@{}}
+\toprule
+Row interval $\Delta$ & Train landed (\%) & Val landed (\%) \\
+\midrule
+2\,s & 99.50 & 99.19 \\
+\textbf{4\,s (used)} & 99.46 & 99.19 \\
+8\,s & 72.94 & 72.94 \\
+\bottomrule
+\end{tabular}
+\end{table}

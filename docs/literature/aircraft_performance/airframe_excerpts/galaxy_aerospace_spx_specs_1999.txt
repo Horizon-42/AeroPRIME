@@ -1,0 +1,27 @@
+# source: data/aircraft_performance/airframes/galaxy_aerospace/wayback_19991022224058_astra_specs.html  sha256: 43e4d51440a49bef33ed3916fab2988fcf63db2807a2787bc2a4294c8ab07663
+# id: galaxy_aerospace_spx_specs_1999 | Galaxy Aerospace Corporation (IAI Astra SPX marketing company) | The SPX Business Jet - Specifications | web page, Wayback capture 1999-10-22
+# url: https://web.archive.org/web/19991022224058id_/http://www.galaxyaerospace.com:80/astra_specs.html
+# retrieved: 2026-11-01 from the Internet Archive (raw capture, id_ URL). Lines of the visible text (scripts/styles dropped, tags replaced by line breaks, blank lines dropped); line numbers are of that text.
+
+--- lines 11-26  (match: /^SPX Specifications$/)
+SPX Specifications
+DIMENSIONS
+Exterior
+Height
+18 ft 2 in
+5.54 m
+Length
+55 ft 7 in
+16.96 m
+Wing Span
+54 ft 7 in
+16.64 m
+Area
+316.6 sq ft
+29.42 sq m
+Leading Edge Sweep
+
+--- lines 42-44  (match: /^Maximum Takeoff Weight$/)
+Maximum Takeoff Weight
+24,650 lb
+11,179 kg

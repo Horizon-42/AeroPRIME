@@ -1,0 +1,19 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_E9NE_Rev12.pdf  sha256: 791731dc01d77a749c3980460ced272988422e008d6b6779757df9cbf2800c26
+# id: faa_tcds_e9ne_r12 | FAA | TCDS E9NE - Pratt & Whitney JT8D-200 series engines | Revision 12, December 13, 2010
+# url: https://drs.faa.gov/browse/excelExternalWindow/E902A54C589CFACA862586B800631B4F.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 27-39  (match: /^I\. MODELS +JT8D-209/)
+I. MODELS                                JT8D-209       JT8D-217      JT8D-217A        JT8D-217C       JT8D-219
+TYPE                                     Dual, axial 14-stage compressor / four-stage turbine / nine can-annular
+                                         combustion chambers / exhaust mixer
+RATINGS
+
+Sea Level Static Thrust (lbs)
+
+ Maximum continuous                      16,000        18,000          --             --              18,900
+ Normal takeoff (5 min.) (See            18,500        20,000          --             --              21,000
+ NOTE 19 and NOTE 21)
+ Maximum takeoff (5 min.) (See           19,250        20,850          --             --              21,700
+ NOTES 19, 20 and 21)
+FUEL CONTROL                             Hamilton     --           --            --              --

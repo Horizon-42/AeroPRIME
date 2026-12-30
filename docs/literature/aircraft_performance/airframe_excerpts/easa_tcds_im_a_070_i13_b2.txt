@@ -1,0 +1,70 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_070_Gulfstream_GII-GV_Issue13.pdf  sha256: 45e502417e6a30f8450e4f75a6d4341e19d857650db88861ce5d2edd8d4fbdce
+# id: easa_tcds_im_a_070_i13_b2 | EASA | TCDS EASA.IM.A.070 - Gulfstream GII, GIII, GIV, GV (batch-2 lines: G-III, G-IV weights, GV) | Issue 13, 06 August 2026
+# url: https://www.easa.europa.eu/en/downloads/7384/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+# note: same file as the earlier pack's easa_tcds_im_a_070_i13 (re-hashed 2026-11-01, unchanged); that excerpt file is left untouched
+
+--- PDF p28, lines 1180-1182  (match: /^SECTION 4: G-1159A \(G-III\)$/)
+SECTION 4: G-1159A (G-III)
+
+
+
+--- PDF p28, lines 1214-1214  (match: /Maximum takeoff weight increased to 68,200 lb./69,700 lb./)
+                             (c) Maximum takeoff weight increased to 68,200 lb./69,700 lb.
+
+--- PDF p28, lines 1221-1221  (match: /2 Rolls Royce Spey RB \(163-25\) 511-8/)
+                             2 Rolls Royce Spey RB (163-25) 511-8 (Type Certificate EASA.E.064)
+
+--- PDF p29, lines 1275-1276  (match: /Takeoff \(5 min.\) +11,400 lb./)
+                                 Static Thrust (std. day) S.L.
+                                 Takeoff (5 min.)              11,400 lb.
+
+--- PDF p31, lines 1350-1364  (match: /249, 252, 300 +-- +\(42,000\)/)
+7. Maximum Certified Weights in kg (lbs)
+
+Maximum               Aircraft S/N        With    Max. Zero        Max.         Max.         Max.
+Weight (lb.)                             ASC *       Fuel         Ramp        Take-Off      Landing
+                     249, 252, 300         --      (42,000)       68,700       68,200       58,500
+                     thru 426, and                19051 Kg       31162 Kg     30935 Kg     26535 Kg
+                     875
+                     249, 252, 300        70       (44,000)       70,200       69,700       58,500
+                     thru 426, and                19958 Kg       31842 Kg     31615 Kg     26535 Kg
+                     875
+                     427 thru 495         --       (44,000)       70,200       69,700       58,500
+                                                  19958 Kg       31842 Kg     31615 Kg     26535 Kg
+
+
+                   *Aircraft Service Change (ASC) 70, “Increased Gross Weights, G-1159A.”
+
+--- PDF p37, lines 1659-1669  (match: /1000 thru 1213 +21,092/)
+10. Maximum Certified Weights in kg (lbs)
+                    Aircraft S/N                Max. Zero        Max.         Max.         Max.
+                                                  Fuel          Ramp        Take-Off     Landing
+     1000 thru 1213                              21,092         33,384       33,203       26,535
+                                                (46,500)       (73,600)     (73,200)     (58,500)
+     1000 thru 1213 with ASC 61                  22,226         33,384       33,203       26,535
+                                                (49,000)       (73,600)     (73,200)     (58,500)
+     1000 thru 1213 with ASC 261                 22,226,        33,384       33,203       26,535
+                                                (49,000)       (73,600)     (73,200)     (58,500)
+     1000 thru 1213 with ASC 190 (GIV-SP)        22,226         34,019       33,838       29,937
+                                                (49,000)       (75,000)     (74,600)     (66,000)
+
+--- PDF p52, lines 2383-2383  (match: /^SECTION 7: GV$/)
+SECTION 7: GV
+
+--- PDF p54, lines 2509-2517  (match: /Two Rolls Royce Deutschland BR700-710A1-10 turbofan engines/)
+   Two Rolls Royce Deutschland BR700-710A1-10 turbofan engines.
+
+3. 2.1 Engine Limits
+
+           DATA SHEET: E00057EN (FAA)
+                             EASA.E.018
+           Static thrust at sea level:
+                takeoff (5 minutes)*       65,611 N (14,750 lbs)
+                maximum continuous         64,277 N (14,450 lbs)
+
+--- PDF p56, lines 2627-2630  (match: /541\* & Subs/)
+         Aircraft S/N           Max.          Max.       Max.       Max.
+                              Zero Fuel      Ramp      Take-Off   Landing
+    541* & Subs                23,587        41,231     41,050     34,155
+    *see para 1 above.        (52,000)      (90,900)   (90,500)   (75,300)

@@ -1,0 +1,81 @@
+# source: data/aircraft_performance/airframes/archive_org/donald_1999_encyclopedia_of_civil_aircraft_text.pdf  sha256: 8b9f1c378dcd118f0f84b7030d4a96b4b9d9770128be87d88c41a6eb1acfc76d
+# id: donald_eca_1999 | Thunder Bay Press (US edition); Copyright Orbis Publishing Ltd. and Aerospace Publishing; produced by Amber Books | The Encyclopedia of Civil Aircraft, general editor David Donald (Internet Archive scan) | (c) 1999, ISBN 1-57145-183-8 (based on material published by Orbis in 1993 in the set "Airplane")
+# url: https://archive.org/download/the-encyclopedia-of-civil-aircraft_202609/The%20Encyclopedia%20of%20Civil%20Aircraft_text.pdf
+# retrieved: 2026-11-01. Verbatim lines of the OCR text layer of the scanned PDF (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file. OCR errors are kept as they are; each "image check" line gives what the page image shows.
+# The OCR text of the same scan (archive.org djvu.txt) is archived next to the PDF as donald_1999_encyclopedia_of_civil_aircraft_djvu.txt.
+
+--- PDF p1, lines 13-14  (match: /^DAVID DONALD/)
+GENERAL EDITOR
+DAVID DONALD
+
+--- PDF p8, lines 73-74  (match: /^Copyright © 1999 Orbis Publishing Ltd\./)
+Copyright © 1999 Orbis Publishing Ltd.
+Copyright © 1999 Aerospace Publishing
+
+--- PDF p8, lines 85-85  (match: /^ISBN 1-57145-183-8/)
+ISBN 1-57145-183-8
+
+--- PDF p797, lines 36269-36281  (match: /MYSTERE/FALCON +10$/)
+Maximum cruising speed: 875km/h                  Prototype maiden flight: 19 January 1960.                           MYSTERE/FALCON                10
+  (bA6mph) ot 10,700m (35,0001)                    (with Allison 501 engines)                          Model/variant: Model 100
+Service coiling: 15,550m (51,000f1)              POWERPLANT                                            Manufacturer: Dassault Aviation
+Maximum range: 4350km (2700 miles)               Manufacturer: Holls-Hoyce                             Country of Origin: France
+WEIGHTS:                                         Model:    Dart 542                                    Typo: Short/medium-range light passenger
+Empty: 5350kg (11,B001b)                         Typo:     Turboprop                                     transport
+Maximum t             off; 10,000kg (22,0001b)   Number: 2                                             Accommodation (typical): 6
+DIMENSIONS                                       Output: 2256kW (30255hp)                              Flight deck crew: 7
+Span; 16.36m (53.61)                             PERFORMANCE                                           Prototype maiden flight: 1 December
+Length: 16.9m (55.6)                             Maximum cruising speed:               485km/h           1970
+            5.15m (16.8ft)                         (300mph) at 6100m (20,00011)                        POWERPLANT
+              1 29m? (31304 ft)                  Service ceiling: 7590m (24,90011)                     Manufacturer: Garrett (AlliedSignal)
+                                                 Maximum range: 3140km (1950 miles)                    Model: TFE731-2
+
+--- PDF p798, lines 36288-36301  (match: /Maximum cruising speed: 912km/h/)
+      Maximum cruising speed: 912km/h            Type: Turbofan                              Manufacturer: Rolls-Royce
+        ('566mph) at 7620m (25,000ft)            Number: 3                                   Model: Avon 524
+      Service ceiling: 13,715m (45,000ft)        Output: 18.4kN (2040kg; 4500lb) thrust      Type: Turbojet
+      Maximum range: 3550km (2200 miles)         PERFORMANCE                                 Number: 4
+      WEIGHTS                                    Maximum cruising speed: 925km/h             Output: 51kN (5215kg; 11,500Ib) thrust
+      Empty: 4880kg (10,760lb)                     (575mph) at 7620m (25,000ft)              PERFORMANCE
+      Maximum take-off: 8500kg (18,740lb)        Service ceiling: 15,550m (51,0001)          Maximum      cruising speed:    855km/h
+      DIMENSIONS                                 Maximum range: 7840km (4235 miles)            (530mph) at 12,800m (42, 000ft)
+      Span: 13.1m (43ft)                         WEIGHTS                                     Service ceiling: 14,325m (47,000ft)
+      Length: 13.9m (45.5ft)                     Empty: 10,240kg (22,575lb]                  Maximum      range: 5190km (3225 miles)
+      Height: 4.6m (15.111)                      Maximum take-off: 20,640kg (45,500Ib)       WEIGHTS
+      Wing area: 24m? (259.5sq ft)               DIMENSIONS                                  Empty: 33,480kg (73,810lb)
+                                                 Span: 19.3m (63.5ft)                        Maximum take-off: 70,760kg (156,0001b)
+                MYSTERE/FALCON 20                Length: 20.2 (66.3ft)                       DIMENSIONS
+# image check: PDF p798 (Falcon 10 / Model 100 block, continued from p797): "Span: 13.1m (43ft) Length: 13.9m (45.5ft) Height: 4.6m (15.1ft) Wing area: 24m² (259.5sq ft)"; maximum take-off 8500kg (18,740lb).
+
+--- PDF p798, lines 36301-36302  (match: /MYSTERE/FALCON 20 /)
+                MYSTERE/FALCON 20                Length: 20.2 (66.3ft)                       DIMENSIONS
+      Model/variant: Model 200 (Falcon 20H)      Height: 7.55m (24.7511)                     Span: 32.9m (108ft)
+
+--- PDF p798, lines 36327-36330  (match: /Wing area: 41m\? \(441\.5sq ft\)/)
+      Span: 16.3m (53.5ft)                       Maximum take-off; 2720kg (6000Ib)           Empty: 3610kg (79601b)
+      Length: 17.15m (56.25ft)                   DIMENSIONS                                  Maximum take-off: 5900kg (13,0001b)
+      Height: 5.3m (17.3ft)                      Span: 14.65m (48ft)                         DIMENSIONS
+      Wing area: 41m? (441.5sq ft)               Length: 10.5m (34.5ft)                      Span: 21.8m (71.5ft)
+# image check: PDF p798 (Falcon 20 / Model 200 (Falcon 20H) block): "Wing area: 41m² (441.5sq ft)".
+
+--- PDF p798, lines 36332-36332  (match: /MYSTERE/FALCON +50/)
+               MYSTERE/FALCON           50       Wing  area: 31.2m? (336sq ft) (biplane)     Height: 4.75m (15.5ft)
+
+--- PDF p798, lines 36343-36343  (match: /Model: TFE731-3-1C/)
+      Model: TFE731-3-1C                           1945                                      Prototype maiden flight: n/a
+
+--- PDF p798, lines 36356-36359  (match: /Wing area: 46\.8m2 \(504sq ft\)/)
+      Span: 18.9m (62ft)                         Empty: 2570kg (5655lb)                      Empty: 3175kg (70001b)
+      Length: 18.5 (60.75ft)                     Maximum take-off: 3855kg (8500lb)           Maximum take-off: 6590kg (14,500
+      Height: 7m (22.9ft)                        DIMENSIONS                                  DIMENSIONS
+      Wing area: 46.8m2 (504sq ft)               Span: 17.4m (57ft)                          Span: 21.8m (71.5ft)
+# image check: PDF p798: "Span: 18.9m (62ft) Length: 18.5 (60.75ft) Height: 7m (22.9ft) Wing area: 46.8m² (504sq ft)".
+
+--- PDF p798, lines 36361-36361  (match: /^ +FALCON 900 /)
+                    FALCON 900                   Height: 4.1m (13.3ft)                       Height: 4.75m (15.5ft)
+
+--- PDF p798, lines 36301-36303  (match: /Wing area: 49m\? \(528sq ft\)/)
+                MYSTERE/FALCON 20                Length: 20.2 (66.3ft)                       DIMENSIONS
+      Model/variant: Model 200 (Falcon 20H)      Height: 7.55m (24.7511)                     Span: 32.9m (108ft)
+      Manufacturer: Dassault Aviation            Wing area: 49m? (528sq ft)                  Length: 36m (118ft)
+# image check: PDF p798: "Length: 20.2m (66.3ft) Height: 7.55m (24.75ft) Wing area: 49m² (528sq ft)"; the Falcon 900 block names "Model: TFE731-5AR-1C" and maximum take-off 20,640kg (45,500lb).

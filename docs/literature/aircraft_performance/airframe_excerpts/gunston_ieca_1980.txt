@@ -1,0 +1,82 @@
+# source: data/aircraft_performance/airframes/archive_org/gunston_1980_illustrated_encyclopedia_of_commercial_aircraft_text.pdf  sha256: 24d0a767c7a82e95d91280452339b52b7425f4320e08e058d9349264a4d08047
+# id: gunston_ieca_1980 | Phoebus Publishing Company / BPC Publishing (Windward imprint, W H Smith) | The Illustrated Encyclopedia of Commercial Aircraft, editor-in-chief Bill Gunston (Internet Archive scan) | (c) 1980, ISBN 0 7112 0060 2
+# url: https://archive.org/download/the-illustrated-encyclopedia-of-commercial-aircraft_202609/The%20Illustrated%20Encyclopedia%20of%20Commercial%20Aircraft_text.pdf
+# retrieved: 2026-11-01. Verbatim lines of the OCR text layer of the scanned PDF (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file. OCR errors are kept as they are; each "image check" line gives what the page image shows.
+# The OCR text of the same scan (archive.org djvu.txt) is archived next to the PDF as gunston_1980_illustrated_encyclopedia_of_commercial_aircraft_djvu.txt.
+
+--- PDF p1, lines 6-6  (match: /Editor-in-chief BILL GUNSTON/)
+    Editor-in-chief BILL GUNSTON
+
+--- PDF p12, lines 244-244  (match: /© 1980 Phoebus Publishing/)
+© 1980 Phoebus Publishing
+
+--- PDF p12, lines 276-276  (match: /^ISBN +0 7112 0060 2/)
+ISBN   0 7112 0060 2
+
+--- PDF p229, lines 10474-10492  (match: /Falcon 20F *$/)
+    al were granted in June of that year.                                                 Four aircraft, designated   Falcon   STs, have had    Falcon 20F
+
+        The Business Jets division of Pan American                                        Mirage combat radar and navigation installations
+                                                                                                                                                Type: executive transport
+    placed a first order for 54 soon after early flights in                               for the French air force. A cargo version was         Maker: Avions Marcel
+     1963, and the Mystére 20 was marketed in the                                         developed by Little Rock Airmotive, the prototype     Dassault-Breguet Aviation
+     USA as the Fan Jet Falcon. By late 1977 orders                                       flying in. May 1972. The Federal Express Corpor-      Span: 16.3 m (53 ft 6 in)
+                           427 ,    inc  lud  ing     239     for    the    Uni  ted      ation ordered 33 of these, which became known as      Length: 17.15m (56ft3 in)
+    had     rea  che d                                                                                                                          Height: 5.32 m (17 ft 5in)
+     States .   So  me      hav e    see   n    air lin e   use ,   par  tic ula  rly     Falcon D Cargo Jets. They have an upward-             Wing area: 41 m? (440 sq ft)
+    with Pacific-based Air Nauru.                                                         opening cargo door in the left side and a strength-   Weight: maximum 13 000 kg
+        The production version in 1979 was the Falcon                                     ened freight floor, and fly frequent night services   (28 660 lb); empty 7530 kg
+     20F, with more powerful turbofans in place of the                                    delivering freight and mail. —                        (16 600 Ib)
+                                                                       an d     mo re        Another prolific version is the Falcon 20G Guar-   Powerplant: two 2041-kg
+    or ig in al   en gi ne s,     bi gg  er    fue l   ca  pa ci ty                                                                             (4500-lb) General Electric
+     high-lif t   de vi ce  s   for     ta ke -o ff   an  d    la nd in g.    Th es  e    dian for maritime surveillance, 41 of which have      CF700-2D-2 turbofans
+     consist    of  sl ot te d  sla ts   ou  tb oa rd     of  th e  wi ng    fe nc es ,   been ordered by the US Coast Guard. These have        Performance: maximum
+     an d  si mp le    sla ts   in bo ar  d    of  th em  .                               2290-kg (5050-lb) Garrett-AiResearch ATF3-6           cruising speed 862 km/h
+                                                                                                                                                (536 mph) at 7620 m
+# image check: PDF p229: "Falcon 20F ... Span: 16.3 m (53 ft 6 in) Length: 17.15 m (56 ft 3 in) Height: 5.32 m (17 ft 5 in) Wing area: 41 m² (440 sq ft) Weight: maximum 13 000 kg (28 660 lb); empty 7530 kg ... Powerplant: two 2041-kg (4500-lb) General Electric CF700-2D-2 turbofans".
+
+--- PDF p230, lines 10520-10536  (match: /^ +Falcon 10 *$/)
+                                                             Falcon 10
+     HE Falcon 10 ‘Mini Falcon’ is the smallest in
+      the range of business jets manufactured by             Type: business and corporate
+France’s Avions Marcel Dassault-Breguet Aviation             transport
+and first flew on December 1, 1970 — seven years             Maker: Avions Marcel
+after the first flight of its larger brother the             Dassault-Breguet Aviation
+Mystere/Falcon 20.                                           Span: 13.08 m (42 ft 11 in)
+                                                             Length: 13.85m (45 ft 5in)
+   The aircraft was first announced in June 1969             Height: 4.61 m (15 ft 12in)
+and was conceived as a scaled-down version of the            Wing area: 24.1 m° (259 sq ft)
+Falcon 20 of about three-quarters the power and              Weight: maximum 8500 kg
+two-thirds the weight, providing accommodation               (18 740 lb); empty 4880 kg
+                                                             (10 760 Ib)
+for two crew and four to seven passengers. The               Powerplant: two 1466-kg
+prototype was powered by a pair of 1340-kg (2954-            (3230-lb) st Garrett-
+lb) thrust General Electric CJ610-6 turbojet en-             AiResearch TFE731-2
+gines pending delivery of the Garrett-AiResearch             turbofans
+# image check: PDF p230: "Falcon 10 ... Span: 13.08 m (42 ft 11 in) Length: 13.85 m (45 ft 5 in) Height: 4.61 m (15 ft 1½ in) Wing area: 24.1 m² (259 sq ft) Weight: maximum 8500 kg (18 740 lb)".
+
+--- PDF p231, lines 10616-10638  (match: /Wing area: 46\.83 m/)
+initial flight testing, Falcon 50 No 01 returned to                                                Falcon 50
+
+the factory for the installation of a production-
+                                                                                                   Type: business and corporate
+standard supercritical-airfoil wing based on the                                                   transport
+advanced aerodynamics of the Dassault Mercure                                                      Maker: Avions Marcel
+jet airliner, and the modified prototype Falcon 50                                                 Dassault-Breguet Aviation
+was flown again on May 6, 1977, making its public                                                  Span: 18.86m (61 ft 10⁄2 in)
+                                                                                                   Length: 18.3 m (60 ft 0⁄2 in)
+debut at the Paris Air Show during the following                                                   Height: 6.9 m (22 ft 7⁄2 in)
+month.                                                                        í                    Wing area: 46.83 m?
+    On October 9, 1977 the first prototype appeared                                                (504 sq ft)
+                                                                                                   Weight: maximum 17 000 kg
+at the US National Business Aircraft Association’s                                                 (37 480 1b); empty 9000 kg
+con  ven tio n   in   the    Uni  ted      Sta  tes    and     set    two    wor ld                (19 840 Ib)
+record  s    for    non  -st  op      str  aig  ht-  lin e     dis  tan  ce     and                Powerplant: three 1680-kg
+speed in its class, on the return transatlantic flight                                             (3700-lb) st Garrett-
+                                                                                                   AiResearch TFE731-3-1C
+from Teterboro, New Jersey to Le Bourget, Paris.                                                   turbofans
+Th e    Fal con       50     is    po  we  re d      by      thr  ee     Gar ret t-                Performance: maximum
+AiRese   ar ch     tur  bof ans  ,     two     of    the  m     po  d- mo  un  te d                cruising speed 870 km/h
+on either     sid e   of  the    rea r   fus  ela  ge    and      the   thi rd   fed               (540 mph); range 6950 km
+                                                                                                   (4318 miles)
+# image check: PDF p231: "Falcon 50 ... Span: 18.86 m (61 ft 10½ in) Length: 18.3 m (60 ft 0½ in) Height: 6.9 m (22 ft 7½ in) Wing area: 46.83 m² (504 sq ft) Weight: maximum 17 000 kg ... Powerplant: three 1680-kg (3700-lb) st Garrett-AiResearch TFE731-3-1C turbofans".

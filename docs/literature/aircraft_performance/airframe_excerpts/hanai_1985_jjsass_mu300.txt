@@ -1,0 +1,18 @@
+# source: data/aircraft_performance/airframes/jsass/Hanai_1985_MU-300_DeepStall_JJSASS33-377.pdf  sha256: 507f2fa9b169bc14cda3ce9009caa5aedec7e53121a3ce8aa14dd3bdd54f4e47
+# id: hanai_1985_jjsass_mu300 | Japan Society for Aeronautical and Space Sciences (J-STAGE) | Hanai Toshio (Mitsubishi Heavy Industries, Nagoya Aircraft Works), "MU-300 no Deep Stall tokusei" (Deep stall characteristics of the MU-300), Journal of the JSASS Vol. 33 No. 377, pp. 322-325, DOI 10.2322/jjsass1969.33.322 | June 1985
+# url: https://www.jstage.jst.go.jp/article/jjsass1969/33/377/33_377_322/_pdf/-char/ja
+# retrieved: 2026-11-01. The PDF is a scan whose text layer does not carry the table; the lines below were READ FROM THE RENDERED PAGE (pdftoppm, PDF p2 = journal page 323, 250 dpi crop saved as
+#   data/aircraft_performance/airframes/jsass/Hanai_1985_MU-300_p2_spec_table_render250dpi.png, sha256 601a8457f9af399802d4cf965d18ca3594ce0fb7a64d327ff19f8ec02267236d), transcribed verbatim.
+# The table stands beside the caption "第4図 MU-300 三面図" (Fig. 4, MU-300 three-view). An English translation of the paper is NASA TM-88592 (not used as a second source).
+
+--- PDF p2 (journal p. 323), table beside Fig. 4 (read from the rendered page)
+Dimension
+  Overall width            13.23m
+  Overall length           14.73m
+  Overall height            4.19m
+  Wing area                22.43m2
+  ...
+Weight
+  Max. takeoff weight      6,550kg
+Engine
+  Thrust                   1,135kg x 2

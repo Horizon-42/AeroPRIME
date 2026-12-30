@@ -1,0 +1,25 @@
+# source: data/aircraft_performance/airframes/archive_org/francillon_mcdonnell_douglas_aircraft_since_1920_vol1_text.pdf  sha256: 19ab0ad3661a9fbfd17a3944807bef7c5778c68e26e4c5149c2b0b298dd2cfde
+# id: francillon_mdd_vol1 | Putnam Aeronautical Books | McDonnell Douglas Aircraft since 1920: Volume I (new edition), Rene J. Francillon (Internet Archive scan) | ISBN 0-85177-828-3 (production figures to early 1990 in the text)
+# url: https://archive.org/download/mc-donnell-douglas-1/Mc%20Donnell%20Douglas_1_text.pdf
+# retrieved: 2026-11-01. Verbatim lines of the OCR text layer of the scanned PDF (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file. OCR errors are kept as they are; each "image check" line gives what the page image shows.
+# The OCR text of the same scan (archive.org djvu.txt) is archived next to the PDF as francillon_mcdonnell_douglas_aircraft_since_1920_vol1_djvu.txt.
+
+--- PDF p2, lines 35-35  (match: /^ +ISBN +0-85177-828-3/)
+                   ISBN   0-85177-828-3
+
+--- PDF p200, lines 10550-10563  (match: /DC-9-81 +DC-9-83 +DC-9-87$/)
+                                              DC-9-81         DC-9-83          DC-9-87
+
+            i                                   107 10          107 10           107 10
+eye 7                                          (32.87)         (32.87)          (32.87)
+                                                147 10          147 10            1191
+Length, ft in
+   (m) ,                                       (45.06)         (45.06)          (36.30)
+                                                   298             298              306
+Height, ft in                                                                    (9.30)
+   an ;                                         (9.04)          (9.04)
+
+    om),ing wei                                  re E                            ee
+                                                 1,270           1,270             1,270
+Wing    area, sq ft
+# image check: the specification table has columns DC-9-81, DC-9-83 and DC-9-87 only (no DC-9-82, no MD-88); its row "Wing area, sq ft" reads 1,270 in all three columns (djvu.txt line 23814: "Wing area, sq ft 1,270 1,270 1,270").

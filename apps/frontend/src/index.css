@@ -1,0 +1,7174 @@
+/* Global styles shared across all components */
+
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ONE typeface for the app, set at the root: text a panel does not style itself is never the browser's serif default
+ * (display audit DA19). Form controls do not inherit a font by default; they take the panel's family here, each keeping
+ * its own size. A monospace block sets its own family. */
+body {
+  font-family: "Inter", "Segoe UI", sans-serif;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+/* ── Scrollbars, everywhere ───────────────────────────────────────────────── */
+/* ONE style for every scrolling box in the app (every surface is dark): a thin rounded thumb in the app's blue on a
+ * transparent track, cyan while hovered or dragged; no arrow buttons. A component never styles its own scrollbar —
+ * it changes these tokens, if anything.
+ * Chromium and Safari draw the ::-webkit-scrollbar parts, which allow the inset pill; Firefox has only the standard
+ * properties — and Chromium (121+) would let those override the parts, so they apply only where the parts do not exist. */
+:root {
+  --scrollbar-size: 10px;
+  --scrollbar-thumb: rgba(126, 184, 247, 0.28);
+  --scrollbar-thumb-hover: rgba(103, 232, 249, 0.55);
+  --scrollbar-track: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+}
+
+::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: var(--scrollbar-track);
+}
+
+/* the transparent border insets the pill from the box's edge; the background stops at the border */
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--scrollbar-thumb) padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  border-width: 2px;
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+/* ── Airport local terrain demo page ──────────────────────────────────────── */
+.local-terrain-page {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #0b1117;
+  color: #ecfdf5;
+  font-family: "Inter", "Segoe UI", sans-serif;
+}
+
+.local-terrain-viewer {
+  position: absolute;
+  inset: 0;
+}
+
+.local-terrain-panel {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  z-index: 10;
+  width: min(320px, calc(100vw - 36px));
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.84);
+  backdrop-filter: blur(8px);
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 36px));
+}
+
+.local-terrain-panel h1 {
+  margin: 10px 0 6px;
+  font-size: 22px;
+  line-height: 1.1;
+}
+
+.local-terrain-panel p {
+  margin: 0 0 14px;
+  color: #a7f3d0;
+  font-size: 13px;
+}
+
+.local-terrain-panel dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.local-terrain-panel dl div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.local-terrain-panel dt {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.local-terrain-panel dd {
+  margin: 0;
+  color: #f8fafc;
+  font-family: "Courier New", monospace;
+  font-size: 12px;
+  text-align: right;
+}
+
+.local-terrain-link {
+  color: #67e8f9;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.local-terrain-link:hover {
+  text-decoration: underline;
+}
+
+.local-terrain-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.local-terrain-panel .local-terrain-note {
+  margin-top: 14px;
+  margin-bottom: 0;
+  color: #bae6fd;
+  line-height: 1.45;
+}
+
+.local-terrain-layer-toggles {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.local-terrain-layer-toggles h2 {
+  margin: 0 0 2px;
+  color: #e2e8f0;
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.local-terrain-layer-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #dbeafe;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.local-terrain-layer-toggle input {
+  width: 14px;
+  height: 14px;
+  accent-color: #22d3ee;
+}
+
+.local-terrain-legend {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: auto minmax(160px, 22vw) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.84);
+  color: #d1fae5;
+  font-size: 12px;
+}
+
+.local-terrain-legend div {
+  height: 10px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #1e56a8 0%, #22ad7e 35%, #f5c447 66%, #c63734 100%);
+}
+
+/* On the root, as Cesium's credits sit outside the workbench and read them in Training: the left dock's width (they
+   stand clear of it) and how far the sentence bar sits from the bottom edge (they stand above it). */
+:root {
+  --overlay-left-width: clamp(220px, 17vw, 280px);
+  --training-bar-bottom: 8px;
+}
+
+/* ── Overlay grid container ───────────────────────────────────────────────── */
+/*
+ *  Stretches over the Cesium canvas; panels sit in named grid areas.
+ *  pointer-events: none lets clicks fall through to the globe;
+ *  each panel re-enables them individually.
+ */
+.cesium-overlay-container {
+  --overlay-panel-gap: 8px;
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  display: grid;
+  box-sizing: border-box;
+  overflow: hidden;
+  gap: var(--overlay-panel-gap) 16px;
+  padding: 8px 16px 44px;    /* Bottom padding clears Cesium's timeline bar */
+  grid-template-areas:
+    "leftStack  pilotState  hud"
+    "leftStack  .           ops";
+  grid-template-columns: var(--overlay-left-width) minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+/* ── Workbench shell ───────────────────────────────────────────────────────── */
+/* The globe-first layout: a top context bar over the full-bleed globe, with the
+ * overlay docks below it. pointer-events fall through to the globe; bar + docks
+ * re-enable. The original `.cesium-overlay-container` is kept as the overlay/portal
+ * host and is re-flowed below the top bar via the scoped override below. */
+.workbench {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.workbench > .cesium-overlay-container {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.workbench-topbar {
+  flex: 0 0 auto;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  box-sizing: border-box;
+  background: rgba(15, 19, 30, 0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid rgba(103, 232, 249, 0.22);
+  color: #e0e6f0;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 13px;
+}
+
+.workbench-topbar-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #7eb8f7;
+  white-space: nowrap;
+}
+
+.workbench-topbar-context {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.workbench-topbar-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.workbench-topbar-field > span {
+  color: #9fb3c8;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.workbench-topbar-field select {
+  border: 1px solid #3a4a6a;
+  border-radius: 4px;
+  background: #10182a;
+  color: #e0e6f0;
+  padding: 4px 7px;
+  font-size: 12px;
+}
+
+.workbench-task-switcher {
+  display: flex;
+  gap: 4px;
+  margin: 0 auto;
+}
+
+.workbench-task-tab {
+  background: #1e2840;
+  border: 1px solid #3a4a6a;
+  color: #c8d8ec;
+  border-radius: 4px;
+  padding: 5px 12px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: background 0.15s;
+}
+
+.workbench-task-tab:hover {
+  background: #2a3f6a;
+}
+
+.workbench-task-tab.active {
+  background: #1a5fb4;
+  border-color: #4a8fe8;
+  color: #fff;
+}
+
+/* Procedures is an independent toggle, not an exclusive task — set it apart with a
+   gap and a distinct (teal) active state matching the Layers/Present toggles. */
+/* The gap that sets a group of tabs apart: each task group after the first, and the Procedures toggle. */
+.workbench-task-group-start {
+  margin-left: 14px;
+}
+
+.workbench-task-tab-toggle.active {
+  background: #14532d;
+  border-color: #34d399;
+  color: #ecfdf5;
+}
+
+.workbench-topbar-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.workbench-topbar-button {
+  background: #2a3550;
+  border: 1px solid #3a4a6a;
+  color: #c8d8ec;
+  border-radius: 4px;
+  padding: 5px 10px;
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+
+.workbench-topbar-button:hover {
+  background: #3a4f78;
+}
+
+.workbench-topbar-button.active {
+  background: #14532d;
+  border-color: #34d399;
+  color: #ecfdf5;
+}
+
+/* Presentation mode: hide all chrome, leaving the clean globe (state survives). */
+.workbench--presentation .workbench-topbar {
+  display: none;
+}
+
+/* ── Layers (collapsible sub-control under the Camera panel) ──────────────── */
+.hud-layers {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid #2a3550;
+}
+.hud-layers-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  background: none;
+  border: none;
+  color: #7eb8f7;
+  cursor: pointer;
+  font: inherit;
+}
+.hud-layers-title {
+  flex: 1;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.hud-layers-count {
+  font-family: "Courier New", monospace;
+  font-size: 11px;
+  color: #8898aa;
+}
+.hud-layers-caret { font-size: 11px; color: #8898aa; }
+.hud-layers-head:hover .hud-layers-caret,
+.hud-layers-head:hover .hud-layers-count { color: #c8d8ec; }
+
+.hud-layer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+/* A real checkbox (keyboard + screen reader) drawn as a pill: the input covers the chip, the span is the look. */
+.hud-layer-chip {
+  position: relative;
+  cursor: pointer;
+}
+.hud-layer-chip input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.hud-layer-chip span {
+  display: block;
+  padding: 2px 8px;
+  border: 1px solid #3a4a6a;
+  border-radius: 10px;
+  background: #1a2236;
+  color: #8898aa;
+  font-size: 11px;
+  line-height: 14px;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+/* A child chip (Labels under Obstacles) is smaller and marked with a hook, so it reads as part of the chip before it. */
+.hud-layer-chip-child span { font-size: 10px; padding: 2px 7px 2px 6px; }
+.hud-layer-chip-child span::before { content: "↳ "; opacity: 0.7; }
+.hud-layer-chip:hover span { border-color: #5a7ab8; color: #c8d8ec; }
+.hud-layer-chip input:checked + span {
+  background: #1a4a8a;
+  border-color: #5a9be8;
+  color: #d8f3ff;
+}
+.hud-layer-chip input:focus-visible + span { outline: 2px solid #7eb8f7; outline-offset: 1px; }
+
+.hud-layer-ring {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+}
+.hud-layer-ring-number {
+  width: 46px;
+  box-sizing: border-box;
+  padding: 1px 3px;
+  background: #1a2236;
+  border: 1px solid #3a4a6a;
+  border-radius: 4px;
+  color: #c8d8ec;
+  font: 11px "Courier New", monospace;
+}
+.hud-layer-terrain-note {
+  margin-top: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "Courier New", monospace;
+  font-size: 10px;
+  color: #8898aa;
+}
+
+/* ── Right inspector (collapsible HUD / selected-flight detail) ─────────────── */
+.workbench-right-inspector {
+  grid-area: hud;
+  align-self: start;
+  justify-self: end;
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 0;
+  max-height: 100%;
+}
+
+.workbench-inspector-toggle {
+  flex: 0 0 auto;
+  margin-top: 8px;
+  padding: 6px 7px;
+  border: 1px solid rgba(103, 232, 249, 0.24);
+  border-radius: 4px;
+  background: rgba(20, 24, 35, 0.9);
+  color: #c8d8ec;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.workbench-inspector-toggle:hover {
+  background: #2a3f6a;
+}
+
+.workbench-inspector-body {
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+/* Playback uses Cesium's native console (animation widget bottom-left + timeline),
+   plus this transport bar of extras (discrete speeds / reset / loop), kept in sync. */
+
+/* ── Bottom transport bar — docked bottom-center, above the timeline, clear of the
+   native dial at bottom-left. ───────────────────────────────────────────────────── */
+.workbench-bottom-bar {
+  position: absolute;
+  bottom: 36px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 110;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  box-sizing: border-box;
+  border: 1px solid rgba(103, 232, 249, 0.24);
+  border-radius: 8px;
+  background: rgba(15, 19, 30, 0.92);
+  backdrop-filter: blur(8px);
+  color: #e0e6f0;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 12px;
+  box-shadow: 0 12px 30px rgba(2, 8, 23, 0.34);
+}
+
+/* "Scene time (UTC)" of a traffic scene, just above the transport bar (docs/apps/frontend/35-viewer-reference.md AV48) */
+.scene-time-readout {
+  position: absolute;
+  bottom: 86px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 110;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 10px;
+  border: 1px solid rgba(103, 232, 249, 0.24);
+  border-radius: 6px;
+  background: rgba(15, 19, 30, 0.92);
+  color: #aebbd0;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.scene-time-readout time {
+  color: #e0f2fe;
+  font-family: "Courier New", monospace;
+  font-size: 12px;
+}
+
+.workbench-bottom-bar button {
+  background: #2a3550;
+  border: 1px solid #3a4a6a;
+  color: #c8d8ec;
+  border-radius: 4px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: background 0.15s;
+}
+
+.workbench-bottom-bar button:hover {
+  background: #3a4f78;
+}
+
+.workbench-bottom-bar button.active {
+  background: #1a5fb4;
+  border-color: #4a8fe8;
+  color: #fff;
+}
+
+.workbench-bottom-bar button:disabled,
+.workbench-bottom-bar button:disabled:hover {
+  background: #2a3550;
+  border-color: #33405a;
+  color: #66748c;
+  cursor: not-allowed;
+}
+
+.workbench-bottom-bar button.active:disabled { background: #22345a; color: #8aa0bd; }
+.workbench-bottom-bar-replay:has(input:disabled) { opacity: 0.45; }
+
+.workbench-bottom-bar-speeds {
+  display: flex;
+  gap: 4px;
+}
+
+.workbench-bottom-bar-replay {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: #aebbd0;
+}
+
+/* Presentation mode hides all docks + the native console, leaving a clean globe. */
+.workbench--presentation .left-overlay-panel-stack,
+.workbench--presentation .workbench-right-inspector,
+.workbench--presentation .workbench-bottom-bar,
+.workbench--presentation .procedure-panel {
+  display: none;
+}
+
+/* Cesium's timeline + animation widget are siblings of .workbench, reached via the body
+   class so presentation mode can hide the native console too. */
+body.workbench-presentation-active .cesium-viewer-timelineContainer,
+body.workbench-presentation-active .cesium-viewer-animationContainer {
+  display: none;
+}
+
+/* Training runs no clock: the native console and the full-screen button are hidden (WorkbenchShell) and the sentence bar
+   takes the bottom edge. `visibility`, which the viewer's forced resize reads, so the credits are laid out without them. */
+body.workbench-training-active .cesium-viewer-timelineContainer,
+body.workbench-training-active .cesium-viewer-animationContainer,
+body.workbench-training-active .cesium-viewer-fullscreenContainer {
+  visibility: hidden;
+}
+
+/* ... and Cesium's credits, which the viewer lays out at the bottom edge then, stand just above the sentence bar, right of
+   the left dock (the viewer writes their position inline, on every resize); in presentation mode, with no bar and no
+   dock, they stay where the viewer puts them. */
+body.workbench-training-active:not(.workbench-presentation-active) .cesium-viewer-bottom {
+  left: calc(16px + var(--overlay-left-width) + 16px) !important;
+  bottom: calc(var(--training-bar-bottom) + var(--training-bar-height, 0px) + 4px) !important;
+}
+
+/* The way out of presentation mode (the top-bar toggle is hidden in this mode). */
+.workbench-presentation-exit {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 130;
+  pointer-events: auto;
+  padding: 7px 12px;
+  border: 1px solid rgba(103, 232, 249, 0.4);
+  border-radius: 6px;
+  background: rgba(15, 19, 30, 0.78);
+  backdrop-filter: blur(6px);
+  color: #c8d8ec;
+  cursor: pointer;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 12px;
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+
+.workbench-presentation-exit:hover {
+  opacity: 1;
+}
+
+.left-overlay-panel-stack {
+  grid-area: leftStack;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--overlay-panel-gap);
+  width: var(--overlay-left-width);
+  min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+  /* Clear the bottom-left so Cesium's native animation widget (clock dial) shows through. */
+  padding-bottom: 92px;
+}
+
+/* The per-task left dock fills the stack and scrolls; it is a card, and the panels it
+   hosts (ControlPanel / PilotPanel) render flat inside it. The Procedures panel is a
+   separate card stacked below it (capped, scrollable) when proceduresOpen. */
+.left-overlay-panel-stack > .workbench-left-dock {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid rgba(103, 232, 249, 0.2);
+  border-radius: 8px;
+  background: rgba(16, 22, 33, 0.9);
+  backdrop-filter: blur(7px);
+}
+
+.workbench-left-dock > .control-panel {
+  width: auto;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  backdrop-filter: none;
+}
+
+/* Training task (docs/apps/frontend/36-2026-09-20-training-module.zh.md): the panel, the sentence bar, the read-back
+   window, the 3D legend. The panel renders flat inside the dock card, like ControlPanel above. */
+.training-panel {
+  /* it fills the dock (the list takes what is left) and never shrinks below its content: the dock scrolls instead */
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #e0e6f0;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 13px;
+}
+
+/* While the sentence bar is up, the docks end ABOVE it — the bar spans the full width, so they would otherwise run under
+   it. Its height is its own measure (`--training-bar-height`, set on the page's root by the bar as it resizes); it sits
+   at the bottom edge, as far from it as the docks are from the top bar (Training hides Cesium's clock dial and
+   timeline). */
+.workbench:has(> .training-sentence-bar) > .cesium-overlay-container {
+  padding-bottom: calc(var(--training-bar-bottom) + var(--training-bar-height, 200px) + 8px);
+}
+
+.workbench:has(> .training-sentence-bar) .left-overlay-panel-stack {
+  padding-bottom: 0;
+}
+
+/* kept mounted in the other tasks (WorkbenchLeftDock): the display above would otherwise override `hidden` */
+.training-panel[hidden] {
+  display: none;
+}
+
+.training-panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+/* the ⓘ at the right end (the title's margin); the notes it opens take the full width below, each term above its text */
+.training-panel-header .training-notes-list { grid-template-columns: minmax(0, 1fr); gap: 0; }
+
+.training-panel-header .training-notes-list > div + div dt { margin-top: 5px; }
+
+/* the list's heading: the item level under the set */
+.training-list-heading {
+  margin: 4px 0 -4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(103, 232, 249, 0.14);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(224, 230, 240, 0.6);
+}
+
+.training-panel-header h2 {
+  margin: 0 auto 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.training-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid rgba(103, 232, 249, 0.22);
+  border-left-width: 3px;
+  border-radius: 6px;
+  background: rgba(103, 232, 249, 0.05);
+}
+
+.training-empty-title {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+
+.training-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: rgba(224, 230, 240, 0.65);
+}
+
+.training-problem {
+  padding: 8px 10px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  border-left-width: 3px;
+  border-radius: 6px;
+  background: rgba(248, 113, 113, 0.08);
+}
+
+/* The field that failed is the whole point of the message (AV6 in reverse), so it
+   wraps rather than being clipped, and stays selectable for a bug report. */
+.training-problem-detail {
+  margin: 4px 0 0;
+  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #fecaca;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.training-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: rgba(224, 230, 240, 0.65);
+}
+
+.training-set-name {
+  margin: -4px 0 0;
+  color: #c8d8ec;
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.training-field select {
+  background: #17203a;
+  border: 1px solid #2f3f63;
+  border-radius: 4px;
+  color: #e0e6f0;
+  font-size: 12px;
+  padding: 4px 6px;
+}
+
+/* The Draw switches and the live executor's section. The observed track has no switch: it is what every envelope is
+   read against. */
+.training-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border: 1px solid #2a3552;
+  border-radius: 4px;
+}
+
+.training-layers legend {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(224, 230, 240, 0.45);
+  padding: 0 4px;
+}
+
+.training-layers label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.training-layers label:has(input[disabled]) {
+  color: rgba(224, 230, 240, 0.35);
+  cursor: default;
+}
+
+/* The trajectory comparison's switch in the sentence bar's head, right of the tabs (AV69) */
+.training-compare-switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: rgba(224, 230, 240, 0.8);
+  cursor: pointer;
+}
+
+.training-flight-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 2px 0 0;
+  /* the height left over in the dock, never under about five two-line rows (the dock scrolls below that) */
+  flex: 1 1 0;
+  min-height: 176px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.training-flight-list button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto auto auto auto;
+  gap: 6px;
+  align-items: baseline;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: rgba(23, 32, 58, 0.55);
+  color: #c8d8ec;
+  cursor: pointer;
+  font-size: 11.5px;
+  text-align: left;
+}
+
+.training-flight-list button:hover {
+  background: #2a3550;
+}
+
+.training-flight-list button.active {
+  border-color: #4a8fe8;
+  background: #1a5fb4;
+  color: #fff;
+}
+
+.training-flight-callsign {
+  font-weight: 600;
+}
+
+.training-flight-stratum,
+.training-flight-events {
+  font-size: 10.5px;
+  color: rgba(224, 230, 240, 0.6);
+}
+
+.training-flight-list button.active .training-flight-stratum,
+.training-flight-list button.active .training-flight-events {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* A window set (multi-aircraft windows): the windows share the dock's leftover height with the window's aircraft. */
+
+/* the aircraft the model does not command: listed, not clickable */
+
+/* The executor's outcome under each flight: a line of its own, in its verdict's colour. */
+.training-flight-executor {
+  grid-column: 1 / -1;
+  font-size: 10.5px;
+  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+/* The details page's tables. */
+.training-flown-table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.training-flown-table th,
+.training-flown-table td {
+  padding: 3px 10px 3px 0;
+  text-align: left;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.training-flown-table thead th {
+  font-weight: 600;
+}
+
+/* The sentence bar's Fly button: the live executor's start, in its own blue. */
+.training-autopilot-fly {
+  background: #2563eb;
+  border: 1px solid #3b82f6;
+  border-radius: 4px;
+  color: #ffffff;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 10px;
+}
+
+.training-autopilot-fly:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.training-autopilot-fly:disabled {
+  background: #1e2a44;
+  border-color: #2f3f63;
+  color: rgba(224, 230, 240, 0.55);
+  cursor: default;
+}
+
+/* The readouts in the panel: one line each (a name, its conclusion), opening the details page on its section. */
+.training-details-links {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.training-details-link {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  padding: 5px 8px;
+  border: 1px solid #2a3552;
+  border-radius: 6px;
+  background: rgba(23, 32, 58, 0.55);
+  color: #c8d8ec;
+  cursor: pointer;
+  font-size: 11px;
+  text-align: left;
+}
+
+.training-details-link:hover {
+  border-color: rgba(103, 232, 249, 0.4);
+  background: #1e2a44;
+}
+
+/* a readout's one line that opens no page (B's "At the selected time", C's "The window"): its name and its summary side by
+   side, as a readout's link lays them out */
+.training-readout-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  padding: 5px 8px;
+  border: 1px solid #2a3552;
+  border-radius: 6px;
+  color: #c8d8ec;
+  font-size: 11px;
+  list-style: none;
+}
+
+.training-details-link-name {
+  font-weight: 600;
+  color: #e0e6f0;
+}
+
+.training-details-link-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(224, 230, 240, 0.6);
+}
+
+/* the set's one line is its headline: it wraps rather than hide a number */
+.training-set-landed .training-details-link-summary { white-space: normal; }
+
+.training-details-link-open {
+  color: rgba(103, 232, 249, 0.85);
+}
+
+/* ── The details page (`TrainingDetails`) ──────────────────────────────────── */
+/* Portalled into document.body (AV7) and modal: a dimmed scene behind, one sheet — tabs down the left, the section
+   scrolling on the right. */
+.training-details-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 450;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  box-sizing: border-box;
+  /* dimmed, not blurred: a blur would be recomputed over the live globe every frame */
+  background: rgba(2, 6, 16, 0.6);
+}
+
+.training-details {
+  width: min(1180px, 100%);
+  height: min(860px, 100%);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border: 1px solid rgba(103, 232, 249, 0.3);
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.98);
+  color: #e0e6f0;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  box-shadow: 0 24px 60px rgba(2, 8, 23, 0.6);
+  outline: none;
+}
+
+.training-details-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid #1f2a44;
+}
+
+.training-details-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.training-details-context {
+  font-size: 12px;
+  color: rgba(224, 230, 240, 0.6);
+}
+
+.training-details-close {
+  margin-left: auto;
+  padding: 0 6px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: #c8d8ec;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.training-details-close:hover {
+  background: rgba(103, 232, 249, 0.12);
+}
+
+.training-details-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+}
+
+.training-details-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 8px;
+  border-right: 1px solid #1f2a44;
+  overflow-y: auto;
+}
+
+.training-details-tabs button {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 10px;
+  border: none;
+  border-left: 2px solid transparent;
+  border-radius: 0 6px 6px 0;
+  background: none;
+  color: #c8d8ec;
+  cursor: pointer;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.training-details-tabs button:hover:not(:disabled) {
+  background: rgba(103, 232, 249, 0.07);
+}
+
+.training-details-tabs button[aria-selected="true"] {
+  border-left-color: #67e8f9;
+  background: rgba(103, 232, 249, 0.1);
+  color: #fff;
+  font-weight: 600;
+}
+
+.training-details-tabs button:disabled {
+  cursor: default;
+  color: rgba(224, 230, 240, 0.35);
+}
+
+.training-details-tab-absent {
+  font-size: 10.5px;
+  font-weight: 400;
+}
+
+.training-details-main {
+  min-width: 0;
+  overflow: auto;
+  padding: 16px 24px 24px;
+  font-size: 13px;
+  line-height: 1.55;
+  outline: none;
+}
+
+.training-details-main h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.training-details-lede {
+  max-width: 78ch;
+  margin: 0 0 12px;
+  color: rgba(224, 230, 240, 0.78);
+}
+
+.training-details-main code {
+  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  color: #c8d8ec;
+}
+
+/* the readings of each switch: a name column and its text */
+.training-details-main .training-notes-list {
+  display: grid;
+  grid-template-columns: minmax(140px, max-content) minmax(0, 1fr);
+  gap: 0;
+  margin: 0 0 8px;
+  max-width: 1000px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.training-details-main .training-notes-list > div {
+  display: contents;
+}
+
+.training-details-main .training-notes-list dt {
+  display: block;
+  padding: 7px 16px 7px 0;
+  border-bottom: 1px solid #1c2640;
+  color: rgba(224, 230, 240, 0.6);
+  white-space: nowrap;
+}
+
+.training-details-main .training-notes-list dd {
+  margin: 0;
+  padding: 7px 0;
+  border-bottom: 1px solid #1c2640;
+  color: #e0e6f0;
+  text-align: left;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.training-details-main .training-notes-list dt {
+  color: #e0e6f0;
+}
+
+/* ── The readouts' tables (on the details page) ── */
+
+/* The bar spans the whole width at the bottom edge: the sentence is read left to
+   right against real time, so a narrow dock would compress the long gaps that are
+   the most informative thing in it. */
+.training-sentence-bar {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: var(--training-bar-bottom);
+  z-index: 109;
+  pointer-events: auto;
+  box-sizing: border-box;
+  padding: 6px 12px 5px;
+  border: 1px solid rgba(103, 232, 249, 0.24);
+  border-radius: 8px;
+  background: rgba(15, 19, 30, 0.94);
+  backdrop-filter: blur(8px);
+  color: #e0e6f0;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  box-shadow: 0 12px 30px rgba(2, 8, 23, 0.34);
+}
+
+/* One line, never two: the tabs (which wrap among themselves), the facts, then the controls at a fixed place (the user,
+   2026-10-24: a long fact must never move a control to a second line). */
+.training-sentence-head {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 12px;
+  align-items: center;
+  font-size: 11.5px;
+  color: rgba(224, 230, 240, 0.7);
+}
+
+.training-sentence-head > * {
+  flex: none;
+}
+
+/* the tabs give way by wrapping among themselves, never by pushing the controls; they take at most 40 % of the line, so
+   the facts keep a share when many tabs wrap (a flex basis of 0 alone would leave the facts no width) */
+.training-sentence-head > .training-source-tabs {
+  flex: 0 1 auto;
+  max-width: 40%;
+}
+
+/* The facts take the room the tabs and the controls leave, on one line; what does not fit is cut at the end, faded out
+   (each fact's full reading is its tooltip). */
+.training-sentence-head > .training-sentence-facts {
+  display: flex;
+  flex: 1 1 0;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+}
+
+.training-sentence-facts > * {
+  flex: none;
+}
+
+.training-sentence-head strong {
+  font-size: 13px;
+  color: #e0e6f0;
+}
+
+/* One fact in the header: its full reading is its tooltip. Every chip has one height, whatever glyphs it holds (the
+   user, 2026-10-24). */
+.training-chip {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 18px;
+  line-height: 1;
+  padding: 0 6px;
+  border: 1px solid rgba(224, 230, 240, 0.14);
+  border-radius: 9px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.training-sentence-cursor-readout {
+  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  color: #67e8f9;
+}
+
+/* One SVG unit is one pixel, so a narrow dock scrolls the bar rather than
+   squeezing the words into an unreadable strip. */
+.training-sentence-frame {
+  margin-top: 4px;
+  overflow-x: auto;
+}
+
+.training-sentence-svg {
+  display: block;
+}
+
+.training-sentence-row-bg {
+  fill: rgba(255, 255, 255, 0.02);
+}
+
+.training-sentence-row-bg.odd {
+  fill: rgba(255, 255, 255, 0.045);
+}
+
+.training-sentence-row-label {
+  fill: rgba(224, 230, 240, 0.6);
+  font-size: 11px;
+}
+
+/* A row's tally at its end: muted when every word held (red, inline, when one did not); the counts line up on the slash. */
+.training-sentence-tally {
+  fill: rgba(224, 230, 240, 0.55);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+
+.training-sentence-word {
+  font-size: 11px;
+  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  pointer-events: none;
+}
+
+.training-sentence-band {
+  cursor: pointer;
+}
+
+.training-sentence-band:hover .training-sentence-band-fill {
+  fill-opacity: 0.3;
+}
+
+.training-sentence-axis {
+  stroke: rgba(224, 230, 240, 0.25);
+  stroke-width: 1;
+}
+
+.training-sentence-tick {
+  fill: rgba(224, 230, 240, 0.5);
+  font-size: 10px;
+  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+/* The cursor (TrainingSentenceBar's TimeCursor): a thin cyan line with a soft halo and a small cap — prominent, never a
+   block over the bands. */
+.training-sentence-cursor {
+  stroke: #67e8f9;
+  stroke-width: 1.5;
+}
+
+.training-sentence-cursor-halo {
+  stroke: rgba(103, 232, 249, 0.18);
+  stroke-width: 6;
+}
+
+.training-sentence-cursor-cap {
+  fill: #67e8f9;
+}
+
+/* The time scrubber under the rows (TimeScrubber): press or drag; its track fills up to the cursor. */
+.training-sentence-scrubber {
+  cursor: ew-resize;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+}
+
+.training-sentence-scrub-track {
+  fill: rgba(224, 230, 240, 0.14);
+}
+
+.training-sentence-scrub-played {
+  fill: rgba(103, 232, 249, 0.45);
+}
+
+.training-sentence-scrub-knob {
+  fill: #67e8f9;
+  stroke: #0f131e;
+  stroke-width: 2;
+  transition: r 0.1s ease;
+}
+
+.training-sentence-scrubber:hover .training-sentence-scrub-knob,
+.training-sentence-scrubber:active .training-sentence-scrub-knob {
+  r: 7.5px;
+}
+
+.training-sentence-scrubber:focus-visible .training-sentence-scrub-knob {
+  stroke: #facc15;
+}
+
+/* The live executor on its word's row (TrainingSentenceBar's AutopilotCursor): pulsing while the backend flies it. */
+.training-sentence-autopilot-cursor {
+  stroke: #ffffff;
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.training-sentence-autopilot-cursor.waiting {
+  animation: training-autopilot-waiting 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes training-autopilot-waiting {
+  from { opacity: 1; }
+  to { opacity: 0.25; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .training-sentence-autopilot-cursor.waiting {
+    animation: none;
+  }
+}
+
+.training-sentence-marker {
+  pointer-events: none;
+}
+
+.training-sentence-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-top: 3px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: rgba(224, 230, 240, 0.55);
+}
+
+.training-sentence-notes-toggle {
+  padding: 0 4px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: rgba(103, 232, 249, 0.85);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.training-sentence-notes-toggle:hover {
+  background: rgba(103, 232, 249, 0.12);
+}
+
+.workbench--presentation .training-sentence-bar {
+  display: none;
+}
+
+/* The sentence read (the bar's tabs) and a model's samples: a segmented control each. */
+.training-source-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;            /* many tabs wrap onto a second line: the bar measures its own height (outline §6.2 item 2) */
+  row-gap: 3px;
+  align-self: center;
+}
+
+/* a flown sentence's tab: a dot in its outcome's colour */
+.training-source-tab-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* a tab's sentence kind (frontend §3 item 11): a square swatch of its colour, beside the outcome's round dot */
+.training-source-tab-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  flex: none;
+}
+
+/* the models' statistics (frontend §3 item 3): a share over its count, the kind's swatch beside its name */
+.training-stats-table td {
+  text-align: right;
+  vertical-align: top;
+}
+
+.training-stats-share {
+  display: block;
+}
+
+.training-stats-count {
+  display: block;
+  font-size: 0.85em;
+  color: rgba(224, 230, 240, 0.55);
+}
+
+.training-stats-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+
+.training-set-smoke {
+  flex: none;
+  margin-right: 5px;
+  padding: 0 4px;
+  border: 1px solid #f59e0b;
+  border-radius: 3px;
+  color: #f59e0b;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+/* stage D's aircraft strip (frontend §5.2): a square for each commanded aircraft, then the selected one's name */
+.training-aircraft-strip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  font-size: 10.5px;
+}
+
+.training-aircraft-square {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.training-aircraft-square svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.training-aircraft-strip-name {
+  margin-left: 4px;
+  white-space: nowrap;
+}
+
+/* the cursor slider (frontend §6.1): one line, the time at the cursor and the track with the stage's marks */
+.training-cursor-slider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 4px;
+  font-size: 10.5px;
+}
+
+.training-cursor-slider-time {
+  flex: 0 0 auto;
+  min-width: 52px;
+  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  color: #67e8f9;
+}
+
+.training-cursor-slider-track {
+  flex: 1 1 auto;
+  height: 12px;
+  cursor: pointer;
+  touch-action: none;
+  border-radius: 2px;
+}
+
+.training-cursor-slider-track[aria-disabled="true"] {
+  cursor: default;
+  color: #64748b;
+  line-height: 12px;
+}
+
+.training-cursor-slider-track:focus-visible {
+  outline: 1px solid #67e8f9;
+  outline-offset: 1px;
+}
+
+.training-cursor-slider-track svg {
+  display: block;
+  width: 100%;
+  height: 12px;
+}
+
+/* the playback: Play / Pause at the line's left, the speed at its right */
+.training-cursor-slider-play {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid #334155;
+  border-radius: 3px;
+  background: transparent;
+  color: #67e8f9;
+  font-size: 9px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.training-cursor-slider-play:disabled {
+  color: #64748b;
+  cursor: default;
+}
+
+.training-cursor-slider-play[aria-pressed="true"] {
+  background: rgba(103, 232, 249, 0.15);
+}
+
+.training-cursor-slider-speed {
+  flex: 0 0 auto;
+  height: 18px;
+  padding: 0 2px;
+  border: 1px solid #334155;
+  border-radius: 3px;
+  background: #0f172a;
+  color: #cbd5e1;
+  font-size: 10px;
+}
+
+.training-cursor-slider-rail {
+  stroke: #334155;
+  stroke-width: 1;
+}
+
+.training-cursor-slider-thumb {
+  stroke: #67e8f9;
+  stroke-width: 3;
+}
+
+/* the sentence bar's notes: the set, linked to the details page */
+.training-details-link-inline {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #67e8f9;
+  cursor: pointer;
+  font-size: inherit;
+  text-decoration: underline;
+}
+
+.training-source-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: -1px;
+  padding: 2px 9px;
+  border: 1px solid #3a4a6a;
+  background: #17203a;
+  color: rgba(224, 230, 240, 0.75);
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.training-source-tab:first-child {
+  margin-left: 0;
+  border-radius: 4px 0 0 4px;
+}
+
+.training-source-tab:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.training-source-tab:only-child {
+  border-radius: 4px;
+}
+
+.training-source-tab:hover {
+  background: #2a3550;
+}
+
+.training-source-tab[aria-pressed="true"] {
+  position: relative;
+  background: #243152;
+  border-color: #e2e8f0;
+  color: #f1f5f9;
+  font-weight: 600;
+}
+
+/* a model's rounds, beside the tabs when it is published at several */
+
+/* the span only the observed flight supplies is read, not clicked */
+.training-sentence-observed {
+  pointer-events: none;
+}
+
+.training-sentence-observed-label {
+  fill: rgba(203, 213, 225, 0.7);
+  font-size: 10px;
+  font-style: italic;
+}
+
+/* The switch "Words | p": what the word bands say. Two halves of one control, styled as the Read-back button. */
+.training-sentence-label-switch {
+  display: inline-flex;
+}
+
+.training-sentence-label-option {
+  background: #2a3550;
+  border: 1px solid #3a4a6a;
+  color: #c8d8ec;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 3px 8px;
+}
+
+.training-sentence-label-option:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.training-sentence-label-option:last-child {
+  border-left: none;
+  border-radius: 0 4px 4px 0;
+}
+
+.training-sentence-label-option[aria-pressed="true"] {
+  background: #3a4f78;
+  color: #ffffff;
+}
+
+.training-sentence-label-option:hover:not(:disabled) {
+  background: #3a4f78;
+}
+
+.training-sentence-label-option:disabled {
+  color: rgba(224, 230, 240, 0.4);
+  cursor: default;
+}
+
+.training-sentence-readback-button {
+  background: #2a3550;
+  border: 1px solid #3a4a6a;
+  border-radius: 4px;
+  color: #c8d8ec;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 3px 8px;
+}
+
+.training-sentence-readback-button:hover,
+.training-sentence-readback-button[aria-pressed="true"] {
+  background: #3a4f78;
+}
+
+/* The Training window (the read-back check). Portalled into document.body (AV7), so they are positioned
+   against the viewport rather than against `.flight-ops-panel`'s backdrop-filtered box. NOT modal: the sentence bar
+   and the flight list stay usable behind, because reading one against the other is the point. */
+.training-readback-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 16px;
+  pointer-events: none;
+}
+
+.training-readback-window {
+  width: min(1120px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  pointer-events: auto;
+  box-sizing: border-box;
+  padding: 10px 12px 8px;
+  border: 1px solid rgba(103, 232, 249, 0.3);
+  border-radius: 8px;
+  background: rgba(12, 16, 26, 0.97);
+  color: #e0e6f0;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  box-shadow: 0 24px 60px rgba(2, 8, 23, 0.5);
+}
+
+.training-readback-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 11.5px;
+  color: rgba(224, 230, 240, 0.7);
+}
+
+.training-readback-head strong {
+  font-size: 13px;
+  color: #e0e6f0;
+}
+
+.training-readback-cursor {
+  margin-left: auto;
+  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  color: #67e8f9;
+}
+
+.training-readback-head button {
+  background: none;
+  border: none;
+  color: #c8d8ec;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.training-readback-frame {
+  margin-top: 6px;
+}
+
+.training-readback-svg {
+  display: block;
+  cursor: crosshair;
+}
+
+/* A chart's caption: HTML above its SVG, so a long reading wraps instead of being clipped. */
+.training-readback-caption {
+  margin: 6px 0 1px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: rgba(224, 230, 240, 0.62);
+}
+
+.training-readback-candidate-label {
+  font-size: 10px;
+  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+/* Names on the plan (where the executor's flight ended): a dark halo keeps the text readable over the
+   envelopes. */
+.training-readback-path-label {
+  font-size: 10px;
+  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  paint-order: stroke;
+  stroke: rgba(10, 14, 24, 0.9);
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+.training-readback-cursor-dot {
+  fill: #67e8f9;
+}
+
+.training-readback-cursor-line {
+  stroke: #67e8f9;
+  stroke-width: 1.2;
+}
+
+.training-readback-axis {
+  stroke: rgba(224, 230, 240, 0.25);
+}
+
+.training-readback-tick {
+  fill: rgba(224, 230, 240, 0.5);
+  font-size: 10px;
+  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+/* The executor's lines, said in one line each below the charts — only when they are drawn; what they are is the
+   line's tooltip. */
+.training-readback-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 2px;
+}
+
+.training-readback-slot {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(224, 230, 240, 0.7);
+  cursor: default;
+}
+
+/* The live executor's line: short, and never broken — the header wraps around it whole. */
+.training-sentence-autopilot {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* A window's footer: one row of swatches, each explained in its tooltip. */
+.training-readback-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin-top: 6px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: rgba(224, 230, 240, 0.6);
+}
+
+.training-readback-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: default;
+}
+
+.training-readback-hint {
+  margin-left: auto;
+  color: rgba(224, 230, 240, 0.45);
+}
+
+/* What a view otherwise says only in tooltips, shown as text behind an ⓘ (reachable from the keyboard). */
+.training-notes-toggle {
+  padding: 0 4px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: rgba(103, 232, 249, 0.85);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.training-notes-toggle:hover,
+.training-notes-toggle[aria-expanded="true"] {
+  background: rgba(103, 232, 249, 0.12);
+}
+
+.training-notes {
+  flex-basis: 100%;
+  margin-top: 4px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: rgba(224, 230, 240, 0.72);
+}
+
+.training-notes p {
+  margin: 0 0 3px;
+}
+
+.training-notes-list {
+  display: grid;
+  grid-template-columns: fit-content(40%) 1fr;
+  gap: 2px 10px;
+  margin: 0;
+}
+
+.training-notes-list > div {
+  display: contents;
+}
+
+.training-notes-list dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: rgba(224, 230, 240, 0.9);
+}
+
+.training-notes-list dd {
+  margin: 0;
+}
+
+.czml-status {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: rgba(24, 28, 36, 0.92);
+  color: #f8fafc;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: auto;
+}
+
+.czml-status-warning {
+  border-color: rgba(250, 204, 21, 0.65);
+}
+
+.czml-status-error {
+  border-color: rgba(248, 113, 113, 0.7);
+}
+
+.airport-local-terrain-alert-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 180;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(8, 13, 24, 0.42);
+  pointer-events: auto;
+}
+
+.airport-local-terrain-alert {
+  width: min(520px, calc(100vw - 36px));
+  padding: 18px;
+  border: 1px solid rgba(248, 113, 113, 0.72);
+  border-radius: 8px;
+  background: rgba(17, 24, 39, 0.96);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.42);
+  color: #f8fafc;
+  font-family: "Inter", "Segoe UI", sans-serif;
+}
+
+.airport-local-terrain-alert h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.airport-local-terrain-alert p {
+  margin: 0;
+  color: #fecaca;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.airport-local-terrain-alert pre {
+  max-height: 140px;
+  overflow: auto;
+  margin: 12px 0 0;
+  padding: 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.28);
+  color: #e5e7eb;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.airport-local-terrain-alert button {
+  margin-top: 14px;
+  padding: 7px 12px;
+  border: 1px solid rgba(248, 250, 252, 0.32);
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #111827;
+  cursor: pointer;
+  font: inherit;
+}
+
+.airport-local-terrain-alert button:hover {
+  background: #dbeafe;
+}
+
+/* ── Control Panel overlay ────────────────────────────────────────────────── */
+.control-panel {
+  align-self: start;
+  pointer-events: auto;
+  background: rgba(20, 24, 35, 0.85);
+  backdrop-filter: blur(6px);
+  color: #e0e6f0;
+  border-radius: 8px;
+  padding: 14px 18px;
+  width: var(--overlay-left-width);
+  box-sizing: border-box;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 13px;
+  user-select: none;
+}
+
+.control-panel-approach-view {
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(126, 184, 247, 0.18);
+}
+
+.control-panel-approach-view-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #c8d8ec;
+  font-weight: 600;
+}
+
+.control-panel-approach-view-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: #8fa6c2;
+}
+
+.control-panel h3 {
+  margin-bottom: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #7eb8f7;
+}
+
+.control-panel h4 {
+  margin: 10px 0 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #8898aa;
+}
+
+/* ── Shared header (airport + landing-runway selectors) ───────────────────── */
+.left-panel-header {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.left-panel-header h3 {
+  margin: 0 0 4px;
+}
+
+/* ── Collapsible categories (Geometry & Constraints / Trajectories) ───────── */
+.panel-category {
+  border-top: 1px solid rgba(126, 184, 247, 0.18);
+  padding-top: 6px;
+}
+
+.panel-category > summary {
+  cursor: pointer;
+  list-style: none;
+  margin: 2px 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #8898aa;
+}
+
+.panel-category > summary::-webkit-details-marker {
+  display: none;
+}
+
+.panel-category > summary::before {
+  content: "▸ ";
+  color: #5f6f86;
+}
+
+.panel-category[open] > summary::before {
+  content: "▾ ";
+}
+
+.panel-category-body {
+  display: grid;
+  gap: 6px;
+}
+
+.control-panel-playback-buttons {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.control-panel button {
+  background: #2a3550;
+  border: 1px solid #3a4a6a;
+  color: #c8d8ec;
+  border-radius: 4px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: background 0.15s;
+}
+
+.control-panel button:hover  { background: #3a4f78; }
+.control-panel button.active { background: #1a5fb4; color: #fff; border-color: #4a8fe8; }
+
+/* Disabled (e.g. the Approach-profile toggle with no landing runway selected): read as
+   clearly non-interactive — dimmed, not-allowed cursor, and no hover highlight. */
+.control-panel button:disabled { opacity: 0.4; cursor: not-allowed; }
+.control-panel button:disabled:hover { background: #2a3550; }
+
+.speed-buttons {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.control-panel-auto-replay {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #aebbd0;
+}
+
+.control-panel-comparison-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: #aebbd0;
+}
+
+.control-panel-comparison-kinds label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.comparison-legend-kind {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* the explanation of a colour, under the entry it explains */
+.comparison-legend-explains {
+  margin-left: 20px;
+  color: #8a97ab;
+}
+
+.control-panel-comparison-kinds i {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+.control-panel-comparison-statuses {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 4px;
+  padding-top: 5px;
+  border-top: 1px solid rgb(174 187 208 / 18%);
+}
+
+.control-panel-comparison-status-title {
+  color: #7f8da3;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.control-panel-comparison-status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.control-panel-comparison-empty {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: #8a97ab;
+  font-style: italic;
+}
+
+.control-panel-experiment-selectors {
+  display: grid;
+  gap: 2px;
+}
+
+/* ── Experiment picker: a trigger in the panel that opens the experiment browser ───────── */
+.experiment-picker {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.control-panel .experiment-picker-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 1px solid rgba(125, 211, 252, 0.34);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  text-align: left;
+  font: inherit;
+}
+
+.control-panel .experiment-picker-trigger:hover {
+  background: rgba(30, 58, 95, 0.78);
+}
+
+.control-panel .experiment-picker-trigger[aria-expanded="true"] {
+  border-color: #7dd3fc;
+  box-shadow: 0 0 0 1px rgba(125, 211, 252, 0.3);
+}
+
+.experiment-picker-trigger-text {
+  display: grid;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.experiment-picker-trigger-group {
+  overflow: hidden;
+  color: #7dd3fc;
+  font-size: 10px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.experiment-picker-trigger-run {
+  color: #f1f5f9;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.experiment-picker-trigger-variant,
+.experiment-picker-trigger-metric {
+  color: #94a3b8;
+  font-size: 10.5px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.experiment-picker-trigger-chevron {
+  flex: 0 0 auto;
+  color: #7dd3fc;
+  font-size: 18px;
+  line-height: 1;
+}
+
+/* ── Experiment details: names + named parameter rows (browser pane and panel card) ─────── */
+.experiment-details {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  color: #dbe4f0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.experiment-details-header h4 {
+  margin: 2px 0 0;
+  color: #f8fafc;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.experiment-details-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  color: #7dd3fc;
+  font-size: 11px;
+}
+
+.experiment-details code {
+  color: #94a3b8;
+  font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.experiment-details-variant {
+  margin: 3px 0 0;
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.experiment-details-legacy {
+  margin: 0;
+  color: #8a97ab;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.experiment-details-missing {
+  margin: 0;
+  padding: 6px 8px;
+  border-left: 2px solid rgba(250, 204, 21, 0.7);
+  background: rgba(250, 204, 21, 0.07);
+  color: #e8d9a0;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.experiment-details-parameters {
+  display: grid;
+  gap: 8px;
+}
+
+.experiment-details-section h5 {
+  margin: 0 0 3px;
+  color: #7f8da3;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.experiment-details-section dl {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+}
+
+.experiment-details-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 2px 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+}
+
+.experiment-details-row dt {
+  color: #94a3b8;
+  font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.experiment-details-row dd {
+  margin: 0;
+  color: #e2e8f0;
+  overflow-wrap: anywhere;
+}
+
+/* ── Experiment browser: campaigns + runs on the left, the previewed run on the right ────── */
+.experiment-browser {
+  position: fixed;
+  z-index: 170;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border: 1px solid rgba(125, 211, 252, 0.32);
+  border-radius: 12px;
+  background: rgba(8, 15, 30, 0.97);
+  box-shadow: 0 24px 64px rgba(2, 6, 23, 0.72);
+  color: #e2e8f0;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 12px;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.experiment-browser-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(15, 23, 42, 0.62);
+}
+
+.experiment-browser-titles {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.experiment-browser-titles h3 {
+  margin: 0;
+  color: #7dd3fc;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.experiment-browser-titles p {
+  margin: 3px 0 0;
+  color: #94a3b8;
+  font-size: 10.5px;
+}
+
+.experiment-browser-search {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 6px;
+  background: rgba(2, 6, 23, 0.6);
+  color: #e2e8f0;
+  font: inherit;
+}
+
+.experiment-browser-search:focus {
+  border-color: #7dd3fc;
+  outline: none;
+}
+
+.experiment-browser-close {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border: 1px solid #3a4a6a;
+  border-radius: 4px;
+  background: #2a3550;
+  color: #c8d8ec;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.experiment-browser-close:hover {
+  background: #3a4f78;
+}
+
+.experiment-browser-body {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(250px, 0.9fr) minmax(0, 1.1fr);
+  min-height: 0;
+}
+
+.experiment-browser-list,
+.experiment-browser-detail {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.experiment-browser-list {
+  /* the offsetParent of its runs, so the open-on-active scroll can measure them */
+  position: relative;
+  padding: 6px 6px 12px;
+  border-right: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.experiment-browser-detail {
+  padding: 14px 16px 18px;
+}
+
+.experiment-browser-empty {
+  margin: 12px 8px;
+  color: #8a97ab;
+  font-style: italic;
+}
+
+.experiment-browser-group + .experiment-browser-group {
+  margin-top: 2px;
+}
+
+.experiment-browser-group-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #dbeafe;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.experiment-browser-group-header:hover {
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.experiment-browser-chevron {
+  flex: 0 0 auto;
+  color: #7dd3fc;
+  font-size: 14px;
+  line-height: 1;
+  transition: transform 0.15s;
+}
+
+.experiment-browser-group.is-open .experiment-browser-chevron {
+  transform: rotate(90deg);
+}
+
+.experiment-browser-group-title {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  /* the campaign's name (`data/experimentCampaigns`), the heading itself */
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.experiment-browser-group-count {
+  flex: 0 0 auto;
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: rgba(148, 163, 184, 0.16);
+  color: #aebbd0;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.experiment-browser-runs {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 8px 21px;
+  padding: 0;
+  list-style: none;
+}
+
+.experiment-browser-run {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.experiment-browser-run:hover,
+.experiment-browser-run.is-preview {
+  border-color: rgba(125, 211, 252, 0.22);
+  background: rgba(30, 58, 95, 0.45);
+}
+
+.experiment-browser-run:focus-visible {
+  outline: 2px solid #7dd3fc;
+  outline-offset: -1px;
+}
+
+.experiment-browser-run.is-active {
+  border-color: rgba(125, 211, 252, 0.55);
+  background: rgba(14, 116, 144, 0.28);
+}
+
+.experiment-browser-run-name {
+  color: #f1f5f9;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.experiment-browser-run.is-active .experiment-browser-run-name::before {
+  content: "● ";
+  color: #7dd3fc;
+}
+
+.experiment-browser-run-variant {
+  color: #94a3b8;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.experiment-browser-run-metric {
+  justify-self: start;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Narrow viewports: one column, the list above the previewed run. */
+@media (max-width: 640px) {
+  .experiment-browser-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .experiment-browser-list {
+    border-right: 0;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  }
+}
+
+.control-panel label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  cursor: pointer;
+}
+
+/* label.… : as specific as `.control-panel label` (a flex row) and after it, so the title stays above its select, which
+   takes the full width (display audit DA20: the row form cut the select to two thirds). */
+label.control-panel-airport-selector {
+  display: grid;
+  gap: 4px;
+  align-items: start;
+  width: 100%;
+  margin-bottom: 8px;
+  cursor: default;
+}
+
+.control-panel-airport-selector-input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding-right: 2.25rem;
+}
+
+/* a field whose value is a draft not yet applied (the sample count: it plans the trajectory loads) */
+.control-panel-pending-hint {
+  margin: -6px 0 8px;
+  font-size: 11px;
+  color: rgba(250, 204, 21, 0.85);
+}
+
+/* ── Procedure Panel overlay ─────────────────────────────────────────────── */
+/* The procedures panel is an independent card docked bottom-right (grid-area ops),
+   coexisting with whichever task is active in the left dock. */
+.procedure-panel {
+  grid-area: ops;
+  align-self: stretch;
+  justify-self: end;
+  width: var(--overlay-left-width);
+  max-width: min(100%, calc(100vw - 36px));
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  pointer-events: auto;
+  background: rgba(16, 22, 33, 0.9);
+  backdrop-filter: blur(7px);
+  border: 1px solid rgba(103, 232, 249, 0.2);
+  color: #e0e6f0;
+  border-radius: 8px;
+  padding: 12px;
+  box-sizing: border-box;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 12px;
+  user-select: none;
+}
+
+.procedure-panel-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.procedure-panel-toggle-grid {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: end;
+  gap: 6px 12px;
+  flex-shrink: 0;
+}
+
+.procedure-width-toggle {
+  grid-column: 2;
+}
+
+.procedure-panel h3 {
+  margin: 0;
+  font-size: 14px;
+  color: #67e8f9;
+}
+
+.procedure-panel p {
+  margin: 3px 0 0;
+  color: #9fb3c8;
+  font-size: 11px;
+}
+
+.procedure-master-toggle,
+.procedure-runway-row label,
+.procedure-item-title,
+.procedure-branch-list label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.procedure-panel input {
+  accent-color: #22d3ee;
+}
+
+.procedure-display-level-select {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: #c8d8ec;
+}
+
+.procedure-display-level-select span {
+  color: #9fb3c8;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.procedure-display-level-select select {
+  min-width: 0;
+  border: 1px solid #3a4a6a;
+  border-radius: 4px;
+  background: #10182a;
+  color: #e0e6f0;
+  padding: 4px 7px;
+  font-size: 11px;
+}
+
+.procedure-panel button {
+  border: 1px solid #3a4a6a;
+  border-radius: 4px;
+  background: #1e2840;
+  color: #c8d8ec;
+  padding: 3px 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.procedure-panel button:hover {
+  background: #2a3f6a;
+}
+
+.procedure-panel button:disabled,
+.procedure-panel input:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.procedure-panel-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.procedure-panel-summary span {
+  border: 1px solid #2a405f;
+  border-radius: 4px;
+  padding: 3px 6px;
+  color: #bdd7f0;
+}
+
+.procedure-panel-geometry-status {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 10px;
+  padding: 8px;
+  border: 1px solid rgba(45, 212, 191, 0.24);
+  border-radius: 6px;
+  background: rgba(8, 13, 26, 0.42);
+}
+
+.procedure-panel-geometry-status strong {
+  grid-column: 1 / -1;
+  color: #67e8f9;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.procedure-panel-geometry-status span {
+  color: #d4e7f8;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.procedure-panel-display-notice {
+  margin: -2px 0 10px;
+  padding: 6px 8px;
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  border-radius: 6px;
+  background: rgba(120, 53, 15, 0.18);
+  color: #fde68a;
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.procedure-panel-error {
+  padding: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.7);
+  border-radius: 6px;
+  color: #fecaca;
+}
+
+.procedure-annotation-popup {
+  position: absolute;
+  right: 16px;
+  bottom: 148px;
+  z-index: 120;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(52vh, 560px);
+  overflow: auto;
+  pointer-events: auto;
+  padding: 12px;
+  border: 1px solid rgba(103, 232, 249, 0.34);
+  border-radius: 8px;
+  background: rgba(12, 18, 32, 0.94);
+  color: #e5eef8;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.38);
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 12px;
+}
+
+.procedure-annotation-popup header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.procedure-annotation-popup header p {
+  margin: 0 0 4px;
+  color: #5eead4;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.procedure-annotation-popup h3 {
+  margin: 0;
+  color: #f8fafc;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.procedure-annotation-popup button {
+  flex: 0 0 auto;
+  border: 1px solid #3a4a6a;
+  border-radius: 4px;
+  background: #1e2840;
+  color: #dbeafe;
+  padding: 4px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.procedure-annotation-popup button:hover {
+  background: #2a3f6a;
+}
+
+.procedure-annotation-meaning {
+  margin: 0 0 10px;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+
+.procedure-annotation-details {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+
+.procedure-annotation-details div {
+  display: grid;
+  grid-template-columns: minmax(86px, 0.42fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.procedure-annotation-details dt {
+  color: #93a4b8;
+}
+
+.procedure-annotation-details dd {
+  min-width: 0;
+  margin: 0;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+}
+
+.procedure-annotation-section {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.procedure-annotation-section strong {
+  color: #fde68a;
+  font-size: 11px;
+}
+
+.procedure-annotation-section ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  color: #f8d8a8;
+}
+
+.procedure-annotation-section li + li {
+  margin-top: 4px;
+}
+
+.procedure-annotation-terms > div {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.procedure-annotation-terms article {
+  padding: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.48);
+}
+
+.procedure-annotation-terms h4 {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 5px;
+}
+
+.procedure-annotation-terms h4 span {
+  color: #e0f2fe;
+  font-size: 12px;
+}
+
+.procedure-annotation-terms h4 small {
+  color: #9fb3c8;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.procedure-annotation-terms p {
+  margin: 0;
+  color: #d9e6f5;
+  line-height: 1.4;
+}
+
+.procedure-annotation-term-references {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.procedure-annotation-term-references a {
+  color: #67e8f9;
+  font-size: 10.5px;
+  text-decoration: none;
+}
+
+.procedure-annotation-term-references a:hover {
+  text-decoration: underline;
+}
+
+.procedure-annotation-source {
+  margin-top: 10px;
+  color: #9fb3c8;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.procedure-annotation-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.procedure-panel-footer {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(126, 184, 247, 0.14);
+}
+
+.procedure-panel-details-button {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.procedure-runway-list,
+.procedure-list,
+.procedure-branch-list {
+  display: grid;
+  gap: 7px;
+}
+
+/* Cap the runway list so a long procedure list scrolls within the sub-card
+   instead of stretching the whole control panel. */
+.procedure-runway-list {
+  max-height: min(36vh, 360px);
+  overflow-y: auto;
+}
+
+.procedure-runway-group {
+  border-top: 1px solid rgba(126, 184, 247, 0.18);
+  padding-top: 8px;
+}
+
+.procedure-runway-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #f8fafc;
+  font-weight: 600;
+}
+
+.approach-view-toggle-button.active {
+  background: #14532d;
+  border-color: #34d399;
+  color: #ecfdf5;
+}
+
+.procedure-list {
+  margin-top: 8px;
+  padding-left: 10px;
+}
+
+.procedure-item {
+  display: grid;
+  gap: 5px;
+}
+
+.procedure-item-title {
+  justify-content: flex-start;
+}
+
+.procedure-item-title span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.procedure-item-title strong {
+  min-width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: rgba(250, 204, 21, 0.18);
+  color: #fde68a;
+  text-align: center;
+  line-height: 18px;
+  font-size: 11px;
+}
+
+.procedure-branch-list {
+  padding-left: 24px;
+  color: #bcd0e4;
+}
+
+.procedure-branch-list label {
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.procedure-branch-list span {
+  flex: 0 0 auto;
+}
+
+.procedure-branch-list code {
+  color: #67e8f9;
+  font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Runway profile panel ────────────────────────────────────────────────── */
+.approach-view-panel {
+  position: absolute;
+  top: 42px;
+  left: calc(var(--overlay-left-width) + 34px);
+  right: clamp(240px, 18vw, 292px);
+  bottom: 92px;
+  z-index: 110;
+  pointer-events: auto;
+  display: grid;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(103, 232, 249, 0.22);
+  background: rgba(9, 16, 28, 0.86);
+  backdrop-filter: blur(10px);
+  color: #dbeafe;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  box-shadow: 0 22px 48px rgba(2, 8, 23, 0.38);
+  overflow: hidden;
+}
+
+.approach-view-panel-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.approach-view-panel-header h3 {
+  margin: 0;
+  font-size: 16px;
+  color: #ccfbf1;
+}
+
+.approach-view-panel-header p {
+  margin: 4px 0 0;
+  color: #93c5fd;
+  font-size: 12px;
+}
+
+.approach-view-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.approach-view-modes,
+.approach-view-unit-switch {
+  display: flex;
+  gap: 6px;
+}
+
+.approach-view-panel button {
+  border: 1px solid #284266;
+  border-radius: 6px;
+  background: #132238;
+  color: #dbeafe;
+  padding: 6px 10px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.approach-view-panel button:hover {
+  background: #1d3352;
+}
+
+.approach-view-panel button.active {
+  background: #0f766e;
+  border-color: #5eead4;
+  color: #f0fdfa;
+}
+
+.approach-view-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.approach-view-summary span {
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(96, 165, 250, 0.24);
+  background: rgba(15, 23, 42, 0.55);
+  color: #dbeafe;
+  font-size: 12px;
+}
+
+.approach-view-procedure-list,
+.approach-view-status,
+.approach-view-empty,
+.approach-view-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.approach-view-procedure-list {
+  color: #a7f3d0;
+  min-height: 17px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.approach-view-status {
+  min-height: 17px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.approach-view-empty {
+  color: #cbd5e1;
+}
+
+.approach-view-error {
+  color: #fecaca;
+}
+
+.approach-view-plots {
+  min-height: 0;
+  display: grid;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.approach-view-plots-split {
+  grid-template-columns: 1fr;
+  grid-template-rows: repeat(2, minmax(300px, 1fr));
+}
+
+.approach-view-plots-side-xz,
+.approach-view-plots-top-xy {
+  grid-template-columns: 1fr;
+}
+
+.approach-view-plot {
+  min-height: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.approach-view-plot header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.approach-view-plot h4 {
+  margin: 0;
+  color: #e0f2fe;
+  font-size: 13px;
+}
+
+.approach-view-plot p {
+  margin: 0;
+  color: #93c5fd;
+  font-size: 11px;
+  text-align: right;
+}
+
+.approach-view-svg {
+  width: 100%;
+  height: 100%;
+  min-height: 300px;
+}
+
+.approach-view-plot-frame {
+  fill: rgba(15, 23, 42, 0.72);
+  stroke: rgba(96, 165, 250, 0.2);
+  stroke-width: 1.2;
+}
+
+.approach-view-axis,
+.approach-view-threshold-line,
+.approach-view-centerline,
+.approach-view-ground-line,
+.approach-view-route-line,
+.approach-view-route-band,
+.approach-view-assessment-primary-band,
+.approach-view-assessment-secondary-band,
+.approach-view-final-vertical-reference-band,
+.approach-view-final-vertical-reference-line,
+.approach-view-final-vertical-reference-plan-line,
+.approach-view-lnav-vnav-ocs-primary-band,
+.approach-view-lnav-vnav-ocs-secondary-band,
+.approach-view-lnav-vnav-ocs-line,
+.approach-view-precision-surface-line,
+.approach-view-grid-line,
+.approach-view-reference-line,
+.approach-view-reference-tick {
+  fill: none;
+}
+
+.approach-view-axis {
+  stroke: rgba(148, 163, 184, 0.45);
+  stroke-width: 1.2;
+}
+
+.approach-view-grid-line {
+  stroke: rgba(148, 163, 184, 0.13);
+  stroke-width: 1;
+}
+
+.approach-view-threshold-line {
+  stroke: rgba(250, 204, 21, 0.78);
+  stroke-width: 1.4;
+  stroke-dasharray: 6 5;
+}
+
+.approach-view-ground-line,
+.approach-view-centerline {
+  stroke: rgba(148, 163, 184, 0.3);
+  stroke-width: 1.1;
+  stroke-dasharray: 4 6;
+}
+
+.approach-view-route-band {
+  stroke: rgba(34, 211, 238, 0.12);
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+}
+
+.approach-view-assessment-secondary-band {
+  stroke: rgba(125, 211, 252, 0.08);
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+}
+
+.approach-view-assessment-primary-band {
+  stroke: rgba(34, 211, 238, 0.16);
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+}
+
+.approach-view-final-vertical-reference-band {
+  stroke: rgba(250, 204, 21, 0.18);
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+}
+
+.approach-view-final-vertical-reference-line {
+  stroke: rgba(250, 204, 21, 0.84);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.86;
+}
+
+.approach-view-final-vertical-reference-plan-line {
+  stroke: rgba(250, 204, 21, 0.68);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 7 5;
+}
+
+.approach-view-lnav-vnav-ocs-secondary-band {
+  stroke: rgba(244, 114, 182, 0.14);
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+}
+
+.approach-view-lnav-vnav-ocs-primary-band {
+  stroke: rgba(244, 114, 182, 0.28);
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+}
+
+.approach-view-lnav-vnav-ocs-line {
+  stroke: rgba(244, 114, 182, 0.92);
+  stroke-width: 4.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 10 4;
+}
+
+.approach-view-precision-surface-line {
+  stroke: rgba(248, 113, 113, 0.72);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 3 4;
+}
+
+.approach-view-route-line {
+  stroke: rgba(34, 211, 238, 0.82);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.approach-view-route-line.is-transition {
+  stroke: rgba(246, 183, 77, 0.78);
+}
+
+.approach-view-route-label {
+  fill: #dbeafe;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.9);
+  stroke-width: 3px;
+}
+
+.approach-view-route-label.is-transition {
+  fill: #ffd38a;
+}
+
+.approach-view-final-vertical-reference-label {
+  fill: #fde68a;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.94);
+  stroke-width: 3px;
+}
+
+.approach-view-segment-debug-label {
+  fill: #fca5a5;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.92);
+  stroke-width: 3px;
+}
+
+.approach-view-reference-line {
+  stroke: rgba(167, 243, 208, 0.22);
+  stroke-width: 1;
+  stroke-dasharray: 3 6;
+}
+
+.approach-view-reference-tick {
+  stroke: rgba(167, 243, 208, 0.9);
+  stroke-width: 1.4;
+}
+
+.approach-view-reference-point {
+  fill: #d1fae5;
+  stroke: rgba(15, 23, 42, 0.92);
+  stroke-width: 1.4;
+}
+
+.approach-view-altitude-constraint-point {
+  fill: #bef264;
+  stroke: rgba(15, 23, 42, 0.94);
+  stroke-width: 1.8;
+}
+
+.approach-view-altitude-constraint-point.is-at {
+  fill: #bef264;
+}
+
+.approach-view-altitude-constraint-point.is-at-or-above {
+  fill: #67e8f9;
+}
+
+.approach-view-altitude-constraint-point.is-at-or-below {
+  fill: #fbbf24;
+}
+
+.approach-view-altitude-constraint-point.is-window {
+  fill: #c4b5fd;
+}
+
+.approach-view-altitude-constraint-point.is-unknown {
+  fill: #cbd5e1;
+}
+
+.approach-view-altitude-constraint-station-line {
+  stroke: rgba(190, 242, 100, 0.22);
+  stroke-width: 1;
+  stroke-dasharray: 3 5;
+}
+
+.approach-view-altitude-constraint-station-line.is-at-or-above {
+  stroke: rgba(103, 232, 249, 0.24);
+}
+
+.approach-view-altitude-constraint-station-line.is-at-or-below {
+  stroke: rgba(251, 191, 36, 0.26);
+}
+
+.approach-view-altitude-constraint-station-line.is-window {
+  stroke: rgba(196, 181, 253, 0.26);
+}
+
+.approach-view-altitude-constraint-station-line.is-unknown {
+  stroke: rgba(203, 213, 225, 0.22);
+}
+
+.approach-view-altitude-constraint-link {
+  stroke: rgba(190, 242, 100, 0.48);
+  stroke-width: 1.4;
+  stroke-dasharray: 5 4;
+}
+
+.approach-view-altitude-constraint-link.is-at-or-above {
+  stroke: rgba(103, 232, 249, 0.54);
+}
+
+.approach-view-altitude-constraint-link.is-at-or-below {
+  stroke: rgba(251, 191, 36, 0.56);
+}
+
+.approach-view-altitude-constraint-link.is-window {
+  stroke: rgba(196, 181, 253, 0.56);
+}
+
+.approach-view-altitude-constraint-link.is-unknown {
+  stroke: rgba(203, 213, 225, 0.48);
+}
+
+.approach-view-altitude-constraint-label {
+  fill: #ecfccb;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.94);
+  stroke-width: 3px;
+}
+
+.approach-view-altitude-constraint-label.is-at-or-above {
+  fill: #cffafe;
+}
+
+.approach-view-altitude-constraint-label.is-at-or-below {
+  fill: #fef3c7;
+}
+
+.approach-view-altitude-constraint-label.is-window {
+  fill: #ede9fe;
+}
+
+.approach-view-altitude-constraint-label.is-unknown {
+  fill: #e2e8f0;
+}
+
+.approach-view-axis-label,
+.approach-view-axis-tick,
+.approach-view-threshold-label,
+.approach-view-centerline-label,
+.approach-view-flight-label,
+.approach-view-reference-label {
+  font-family: "Inter", "Segoe UI", sans-serif;
+}
+
+.approach-view-axis-label {
+  fill: #cbd5e1;
+  font-size: 12px;
+}
+
+.approach-view-axis-tick {
+  fill: #94a3b8;
+  font-size: 11px;
+}
+
+.approach-view-threshold-label,
+.approach-view-centerline-label {
+  fill: #fef3c7;
+  font-size: 11px;
+}
+
+.approach-view-flight-label {
+  fill: #f8fafc;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.approach-view-reference-label {
+  fill: #d1fae5;
+  font-size: 10px;
+}
+
+@media (max-width: 1320px) {
+  .approach-view-panel {
+    top: 56px;
+    right: 16px;
+    left: calc(var(--overlay-left-width) + 24px);
+    bottom: 96px;
+  }
+}
+
+@media (max-width: 980px) {
+  .approach-view-panel {
+    left: 16px;
+    right: 16px;
+    top: 150px;
+    bottom: 132px;
+  }
+
+  .approach-view-plots {
+    overflow: auto;
+  }
+
+  .approach-view-panel-header,
+  .approach-view-plot header {
+    flex-direction: column;
+    align-items: start;
+  }
+
+  .approach-view-plot p {
+    text-align: left;
+  }
+}
+
+/* ── Right-bottom flight operations panel ────────────────────────────────── */
+.flight-ops-panel {
+  grid-area: ops;
+  align-self: stretch;
+  justify-self: end;
+  pointer-events: auto;
+  display: grid;
+  gap: 6px;
+  width: clamp(190px, 15vw, 230px);
+  max-width: min(100%, calc(100vw - 36px));
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  padding: 6px;
+  border: 1px solid rgba(103, 232, 249, 0.24);
+  border-radius: 8px;
+  background: rgba(16, 22, 33, 0.9);
+  backdrop-filter: blur(7px);
+  color: #dbeafe;
+  box-shadow: 0 18px 42px rgba(2, 8, 23, 0.34);
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* The panel's text colour is set once here (like .training-panel's): a label without a rule of its own
+   inherits it, never the page's dark default over the dark dock. */
+.pilot-panel {
+  color: #e0e6f0;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 12px;
+  min-width: 0;
+  user-select: none;
+}
+
+.pilot-panel-header {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.pilot-panel-header-main {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pilot-panel-title-block {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pilot-panel[hidden] {
+  display: none;
+}
+
+.pilot-panel h3 {
+  margin: 0 0 3px;
+  color: #7dd3fc;
+  font-size: 12px;
+  letter-spacing: 0;
+  line-height: 1.1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pilot-status {
+  flex: 0 0 auto;
+  min-width: 64px;
+  padding: 4px 5px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-family: "Courier New", monospace;
+  font-size: 10.5px;
+  text-align: center;
+}
+
+.pilot-status-flying {
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #bbf7d0;
+}
+
+.pilot-status-playing {
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #bbf7d0;
+}
+
+.pilot-status-ready {
+  border-color: rgba(96, 165, 250, 0.5);
+  color: #bfdbfe;
+}
+
+.pilot-status-computing {
+  border-color: rgba(250, 204, 21, 0.52);
+  color: #fde68a;
+}
+
+.pilot-status-placing {
+  border-color: rgba(250, 204, 21, 0.52);
+  color: #fde68a;
+}
+
+.pilot-placement-button.active {
+  border-color: rgba(250, 204, 21, 0.72);
+  background: rgba(113, 63, 18, 0.78);
+  color: #fef3c7;
+}
+
+.pilot-initial-summary {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 5px;
+  padding: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.46);
+}
+
+.pilot-initial-summary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pilot-initial-summary h4 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: #c7d2fe;
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pilot-initial-summary-header button {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+}
+
+.pilot-initial-summary-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.pilot-initial-summary-header .pilot-select-input {
+  flex: 0 1 96px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+.pilot-initial-position,
+.pilot-initial-readouts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 4px;
+  margin: 0;
+}
+
+.pilot-initial-position div,
+.pilot-initial-readouts div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px;
+  min-width: 0;
+  padding: 1px 2px;
+  border-radius: 4px;
+  background: rgba(2, 6, 23, 0.2);
+}
+
+.pilot-initial-summary dt {
+  flex: 0 0 auto;
+  color: #93a4b8;
+  font-size: 9px;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.pilot-initial-summary dd {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  color: #f8fafc;
+  font-family: "Courier New", monospace;
+  font-size: 10px;
+  line-height: 1.25;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pilot-initial-position dd {
+  color: #bae6fd;
+}
+
+.pilot-initial-overlay {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  z-index: 170;
+  width: min(820px, calc(100vw - 32px));
+  padding: 10px;
+  border: 1px solid rgba(103, 232, 249, 0.32);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.93);
+  box-shadow: 0 20px 54px rgba(2, 8, 23, 0.46);
+  box-sizing: border-box;
+  color: #dbeafe;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 12px;
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+
+.pilot-initial-overlay button {
+  border: 1px solid #3a4a6a;
+  border-radius: 4px;
+  background: #1e2840;
+  color: #c8d8ec;
+  padding: 4px 8px;
+  cursor: pointer;
+  font: inherit;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.pilot-initial-overlay button:hover {
+  background: #2a3f6a;
+  border-color: #5a7ab8;
+}
+
+.pilot-initial-overlay button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.pilot-initial-overlay-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.pilot-initial-overlay-header h3 {
+  margin: 0 0 3px;
+  color: #7dd3fc;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pilot-initial-overlay-header span {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.pilot-initial-overlay-body {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.9fr) minmax(0, 1.6fr);
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.pilot-initial-place-card {
+  display: grid;
+  gap: 7px;
+  align-content: start;
+}
+
+.pilot-initial-place-card .pilot-placement-button {
+  width: 100%;
+  min-height: 30px;
+}
+
+.pilot-target-gate-card label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pilot-target-gate-card span {
+  color: #93a4b8;
+  font-size: 10.5px;
+}
+
+.pilot-initial-coordinates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.pilot-initial-coordinates output,
+.pilot-target-gate-readouts output {
+  min-width: 0;
+  overflow: hidden;
+  padding: 5px 6px;
+  border-radius: 4px;
+  background: rgba(2, 6, 23, 0.42);
+  color: #bae6fd;
+  font-family: "Courier New", monospace;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pilot-target-gate-readouts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.pilot-initial-fields {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.pilot-initial-fields label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pilot-initial-fields span {
+  color: #93a4b8;
+  font-size: 10.5px;
+}
+
+.pilot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.pilot-panel button {
+  border: 1px solid #3a4a6a;
+  border-radius: 4px;
+  background: #1e2840;
+  color: #c8d8ec;
+  padding: 3px 5px;
+  cursor: pointer;
+  font: inherit;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.pilot-panel button:hover {
+  background: #2a3f6a;
+  border-color: #5a7ab8;
+}
+
+.pilot-panel button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.pilot-primary-button {
+  background: #0f766e !important;
+  border-color: #5eead4 !important;
+  color: #ecfeff !important;
+  font-weight: 700;
+}
+
+.pilot-control-zone {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+/* Fly's sections (Controls / Live flight / Compare dynamics): the summary blocks' h4 look. */
+.pilot-panel-section-title {
+  margin: 0;
+  color: #c7d2fe;
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.pilot-optimization-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  gap: 5px;
+  margin-bottom: 5px;
+}
+
+.pilot-optimization-row label {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pilot-optimization-row label span {
+  font-size: 9px;
+  line-height: 1.1;
+}
+
+/* Field names, one colour in every row kind (settings, steppers, options). */
+.pilot-optimization-row label span,
+.pilot-stepper-row label span,
+.pilot-options-row label span {
+  color: #cbd5e1;
+}
+
+.pilot-stepper-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 22px;
+  align-items: center;
+  gap: 3px;
+}
+
+.pilot-stepper-row button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.pilot-stepper-row label,
+.pilot-options-row label {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pilot-options-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+}
+
+.pilot-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #cbd5e1;
+}
+
+.pilot-multiphase-hint {
+  align-self: center;
+  font-size: 11px;
+  color: #7dd3fc;
+  cursor: help;
+}
+
+.pilot-number-input,
+.pilot-select-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid #3a4a6a;
+  border-radius: 4px;
+  background: #0f172a;
+  color: #e0f2fe;
+  padding: 3px 4px;
+  font: 11px "Courier New", monospace;
+}
+
+.pilot-select-input:disabled {
+  opacity: 0.5;
+}
+
+.pilot-panel input[type="checkbox"] {
+  accent-color: #22d3ee;
+}
+
+.pilot-panel output {
+  min-width: 0;
+  color: #bae6fd;
+  font-family: "Courier New", monospace;
+  font-size: 11px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.pilot-plan-readouts {
+  display: grid;
+  grid-template-columns: 1fr;   /* stacked vertically — full-width rows show the whole value */
+  gap: 4px;
+  margin: 0;
+}
+
+.pilot-plan-readouts div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: rgba(2, 6, 23, 0.28);
+}
+
+.pilot-plan-readouts dt {
+  flex: none;
+  color: #93a4b8;
+  font-size: 9px;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.pilot-plan-readouts dd {
+  min-width: 0;
+  margin: 0;
+  color: #f8fafc;
+  font-family: "Courier New", monospace;
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.pilot-realtime-panel {
+  grid-area: pilotState;
+  align-self: start;
+  justify-self: center;
+  pointer-events: auto;
+  z-index: 120;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  width: min(820px, 100%);
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 1px solid rgba(103, 232, 249, 0.28);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(7px);
+  box-shadow: 0 18px 42px rgba(2, 8, 23, 0.34);
+  color: #dbeafe;
+  font-family: "Inter", "Segoe UI", sans-serif;
+}
+
+.pilot-realtime-title {
+  color: #7dd3fc;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pilot-realtime-readouts {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px 12px;
+  min-width: 0;
+  margin: 0;
+}
+
+.pilot-realtime-readout {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pilot-realtime-readout-wide {
+  grid-column: 1 / -1;
+}
+
+.pilot-realtime-readout dt {
+  min-width: 0;
+  overflow: hidden;
+  color: #93a4b8;
+  font-size: 9.8px;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pilot-realtime-readout dd {
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  color: #f8fafc;
+  font-family: "Courier New", monospace;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.22;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Dynamics comparison: colored A/C/D deviation chips appended under the B value. */
+.pilot-realtime-deltas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 7px;
+  min-width: 0;
+  margin-top: 1px;
+}
+
+.pilot-realtime-delta {
+  font-family: "Courier New", monospace;
+  font-size: 9.3px;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.pilot-error {
+  margin-top: 9px;
+  padding: 7px 8px;
+  border: 1px solid rgba(248, 113, 113, 0.58);
+  border-radius: 6px;
+  background: rgba(127, 29, 29, 0.28);
+  color: #fecaca;
+  line-height: 1.35;
+}
+
+@media (max-width: 980px) {
+  .flight-ops-panel {
+    width: clamp(190px, 15vw, 230px);
+  }
+}
+
+@media (max-width: 640px) {
+  .flight-ops-panel {
+    width: calc(100vw - 32px);
+  }
+
+  .pilot-stepper-row label,
+  .pilot-options-row label {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+
+  .pilot-initial-overlay {
+    bottom: 84px;
+  }
+
+  .pilot-initial-overlay-body,
+  .pilot-initial-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+.flight-ops-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  font-family: "Inter", "Segoe UI", sans-serif;
+}
+
+.flight-ops-header h3 {
+  margin: 0 0 3px;
+  color: #7eb8f7;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.flight-ops-header span {
+  color: #94a3b8;
+  font-size: 10.5px;
+}
+
+.flight-ops-header button {
+  flex: 0 0 auto;
+  border: 1px solid #3a4a6a;
+  border-radius: 4px;
+  background: #1e2840;
+  color: #c8d8ec;
+  padding: 4px 6px;
+  cursor: pointer;
+  font: 11px "Inter", "Segoe UI", sans-serif;
+}
+
+.flight-ops-header button:hover {
+  background: #2a3f6a;
+  border-color: #5a7ab8;
+}
+
+.flight-ops-header button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.flight-list-section {
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  font-family: "Inter", "Segoe UI", sans-serif;
+}
+
+/* ── HUD (camera info + controls overlay) ────────────────────────────────── */
+.hud {
+  grid-area: hud;
+  align-self: start;
+  justify-self: end;
+  pointer-events: auto;
+  background: rgba(20, 24, 35, 0.88);
+  backdrop-filter: blur(6px);
+  color: #c8d8ec;
+  border-radius: 8px;
+  padding: 7px 10px;
+  box-sizing: border-box;
+  width: var(--overlay-left-width);
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 12px;
+  user-select: none;
+}
+
+/* Title row: name left, Side / Reset chips right */
+.hud-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 5px;
+}
+.hud-title {
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  color: #7eb8f7;
+}
+.hud-chip-btn {
+  padding: 3px 7px;
+  font-size: 11px;
+  color: #d8f3ff;
+}
+
+/* Drag controller: [disc] [zoom strip] [HDG / PIT / ALT] */
+.hud-pad-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.hud-dial {
+  flex: 0 0 auto;
+  width: 104px;
+  height: 104px;
+  border-radius: 8px;
+  cursor: grab;
+  touch-action: none;
+}
+.hud-dial:active { cursor: grabbing; }
+.hud-dial-svg { display: block; width: 100%; height: 100%; }
+
+.hud-zoom {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: 18px;
+  height: 104px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.hud-zoom-sign {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 10px;
+  color: #8898aa;
+}
+.hud-zoom-track {
+  position: relative;
+  flex: 1;
+  width: 4px;
+  margin: 3px 0;
+  border-radius: 2px;
+  background: #2a3a5a;
+}
+.hud-zoom-thumb {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: #1e2840;
+  border: 2px solid #5a7ab8;
+  transition: transform 0.15s ease-out, border-color 0.15s;
+}
+.hud-zoom:hover .hud-zoom-thumb { border-color: #7eb8f7; }
+.hud-zoom-thumb.is-dragging { transition: none; border-color: #7eb8f7; background: #1a5fb4; }
+
+/* HDG / PIT / ALT readout, lat/lon line */
+.hud-readout {
+  flex: 0 1 60px;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  text-align: center;
+}
+.hud-readout-row   { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.hud-readout-label {
+  font-size: 9px;
+  line-height: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0;
+  color: #8898aa;
+}
+.hud-readout-val {
+  font-family: "Courier New", monospace;
+  font-size: 12px;
+  color: #a0b8d0;
+  white-space: nowrap;
+}
+.hud-readout-main { color: #7eb8f7; font-weight: 700; font-size: 13px; }
+.hud-position {
+  margin-top: 4px;
+  font-family: "Courier New", monospace;
+  font-size: 10px;
+  color: #8898aa;
+  white-space: pre;
+  text-align: center;
+}
+
+/* Scene: terrain slider + sun toggle, then one status line */
+.hud-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.hud-sun-toggle { flex: 0 0 auto; }
+.hud-toggle-label {
+  font-size: 11px;
+  color: #c8d8ec;
+}
+.hud-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.hud-slider {
+  flex: 1;
+  min-width: 36px;
+  height: 4px;
+  accent-color: #4a8fe8;
+  cursor: pointer;
+}
+.hud-slider-value {
+  font-family: "Courier New", monospace;
+  font-size: 11px;
+  color: #7eb8f7;
+  min-width: 26px;
+  text-align: right;
+}
+.hud-terrain-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  margin-top: 4px;
+}
+.hud-terrain-status-value {
+  font-family: "Courier New", monospace;
+  font-size: 10px;
+  color: #9fb2c9;
+  white-space: nowrap;
+}
+.hud-terrain-status-value.is-loading {
+  color: #ffd166;
+}
+.hud-terrain-status-value.is-ready {
+  color: #8bd48b;
+}
+.hud-terrain-status-value.is-error {
+  color: #ff8a8a;
+}
+
+/* Buttons */
+.hud-btn {
+  background: #1e2840;
+  border: 1px solid #3a4a6a;
+  color: #c8d8ec;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+  line-height: 1;
+  font-family: inherit;
+}
+.hud-btn:hover  { background: #2a3f6a; border-color: #5a7ab8; }
+.hud-btn:active { background: #1a5fb4; }
+
+/* Divider between the drag controller and the scene controls */
+.hud-divider {
+  border: none;
+  border-top: 1px solid #2a3550;
+  margin: 5px 0;
+}
+
+/* ── Flight table ─────────────────────────────────────────────────────────── */
+.flight-table {
+  color: #c8d8ec;
+  width: 100%;
+  overflow: visible;
+  box-sizing: border-box;
+  font-size: 11px;
+  min-width: 0;
+}
+
+.flight-table-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 4px 2px;
+  color: #c8d8ec;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.flight-table-toggle:hover { color: #ffffff; }
+
+.flight-table-caret {
+  display: inline-block;
+  width: 10px;
+  color: #7f95b0;
+  font-size: 10px;
+}
+
+/* The list can hold ~1000 rows and up to six columns — scroll it (both axes) inside the dock
+   instead of growing the layout or squeezing columns to nothing. */
+.flight-table-scroll {
+  max-height: 46vh;
+  overflow: auto;
+}
+
+/* Content-sized columns (not fixed) so the Flight ID keeps its width when the optimized
+   column appears; the wrapper scrolls horizontally on the rare overflow. */
+.flight-table table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.flight-table th, .flight-table td {
+  padding: 2px 4px;
+  text-align: left;
+  border-bottom: 1px solid #2a3550;
+  white-space: nowrap;
+}
+
+/* Compact unit suffix in numeric headers (keeps the values themselves unit-free and narrow). */
+.flight-table-unit {
+  margin-left: 2px;
+  font-size: 9px;
+  font-weight: 400;
+  color: #6f86a2;
+}
+
+/* Flight ID first (capped + ellipsis so long callsigns can't hog width), then right-aligned numerics. */
+.flight-table td.flight-table-id {
+  max-width: 62px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A flight whose optimization failed — its id is flagged red. */
+.flight-table td.flight-table-failed {
+  color: rgb(230, 70, 70);
+}
+
+/* Pass — exactly the Baseline pass colour. */
+.flight-table td.flight-table-pass {
+  color: rgb(60, 200, 90);
+}
+
+/* A loss scene's pass of an aircraft not responsible for a loss — MIRROR of LOSS_SCENE_OTHER_PASS_COLOR. */
+.flight-table td.flight-table-losspass {
+  color: rgb(165, 230, 165);
+}
+
+/* Solved but the final state failed the evaluation gates (off target) — matches the
+   scene's yellow OFF_TARGET_COLOR reference. */
+.flight-table td.flight-table-offtarget {
+  color: #ffcd28;
+}
+
+.flight-table td.flight-table-indeterminate {
+  color: #989da6;
+}
+
+/* Passed on ANOTHER runway than the observed flight's — MIRROR of PREDICTION_OTHER_RUNWAY_COLOR. */
+.flight-table td.flight-table-otherrunway {
+  color: rgb(110, 200, 235);
+}
+
+.flight-table th:nth-child(n + 2),
+.flight-table td:nth-child(n + 2) {
+  text-align: right;
+}
+
+.flight-table thead th {
+  position: sticky;
+  top: 0;
+  background: #0f1c30;
+  color: #91a7c2;
+  font-weight: 600;
+}
+
+.flight-table tr.selected td { background: #1a3a6a; }
+
+/* The evaluation card's head: its title, the ⓘ beside it, Details at the right. */
+.evaluation-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+/* the title on the left; Details and the ⓘ at the right end, as the Learning panel's header */
+.evaluation-summary-head h4 { margin: 0 auto 0 0; }
+
+/* The notes the ⓘ opens take the head's full width below it; in the narrow card each term stands above its text. */
+.evaluation-summary-head .training-notes-list { grid-template-columns: minmax(0, 1fr); gap: 0; }
+
+.evaluation-summary-head .training-notes-list > div + div dt { margin-top: 5px; }
+
+.evaluation-summary-details {
+  background: #1d2a44;
+  color: #9fc3ff;
+  border: 1px solid #33507e;
+  border-radius: 4px;
+  font-size: 10px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.evaluation-summary-details:hover:not(:disabled) {
+  background: #24365a;
+}
+
+.evaluation-summary-details:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.evaluation-summary-error {
+  color: #ff9d7a;
+  font-size: 10px;
+  margin: 4px 0 0;
+}
+
+/* ── Evaluation report window (reuses the dyncmp floating-window shell) ────── */
+.eval-report-window {
+  width: min(760px, 92vw);
+}
+
+.eval-report-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.eval-report-gate-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #b7c1d4;
+  cursor: pointer;
+  user-select: none;
+}
+
+.eval-report-card {
+  background: #16223a;
+  border: 1px solid #2a3550;
+  border-radius: 6px;
+  padding: 6px 12px;
+  min-width: 96px;
+}
+
+.eval-report-card-value {
+  font-size: 16px;
+  font-weight: 600;
+  color: #e8f1ff;
+}
+
+.eval-report-card-label {
+  font-size: 10px;
+  color: #8ea4c4;
+  margin-top: 2px;
+}
+
+.eval-chart-note {
+  font-size: 10px;
+  color: #8ea4c4;
+  margin: 2px 0 0;
+  text-align: center;
+}
+
+.eval-deviation-3d-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 320 / 186;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #09101c;
+  overscroll-behavior: contain;
+  touch-action: none;
+}
+
+.eval-deviation-3d-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.eval-deviation-3d-stage canvas.is-dragging {
+  cursor: grabbing;
+}
+
+.eval-deviation-3d-stage canvas:focus-visible {
+  outline: 1px solid #7dd3fc;
+  outline-offset: -2px;
+}
+
+.eval-deviation-3d-axes {
+  position: absolute;
+  top: 5px;
+  left: 6px;
+  display: flex;
+  gap: 7px;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: rgba(8, 15, 30, 0.72);
+  font-size: 8px;
+  pointer-events: none;
+}
+
+.eval-deviation-3d-axes .is-lateral { color: #61adff; }
+.eval-deviation-3d-axes .is-vertical { color: #ffb84c; }
+.eval-deviation-3d-axes .is-flight { color: #b88fff; }
+
+.eval-deviation-3d-reset {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  padding: 2px 5px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 3px;
+  background: rgba(8, 15, 30, 0.72);
+  color: #94a3b8;
+  font-size: 8px;
+  cursor: pointer;
+}
+
+.eval-deviation-3d-tooltip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 1px;
+  min-width: 96px;
+  padding: 4px 6px;
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  border-radius: 4px;
+  background: rgba(8, 15, 30, 0.94);
+  color: #cbd5e1;
+  font-size: 8.5px;
+  line-height: 1.3;
+  pointer-events: none;
+  transform: translate(8px, -50%);
+}
+
+.eval-deviation-3d-tooltip strong {
+  color: #e8f1ff;
+}
+
+.eval-deviation-3d-unavailable {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #ffb3a1;
+  font-size: 10px;
+  background: #09101c;
+}
+
+.eval-report-gates {
+  font-size: 10.5px;
+  color: #8ea4c4;
+  line-height: 1.45;
+  margin: 0 0 10px;
+}
+
+.eval-report-deviation-warning {
+  margin: 0 0 10px;
+  padding: 7px 9px;
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  border-radius: 5px;
+  background: rgba(245, 158, 11, 0.09);
+  color: #f6c76b;
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.eval-report-aggregates {
+  margin-bottom: 12px;
+}
+
+/* Not every metric carries every statistic (the backend emits p95 only for the
+   deviation spreads, min only for the time spreads). One column per statistic
+   beats overloading a "p95 / min" column, so absent cells are marked explicitly
+   — a muted dash reads as "not reported", an empty cell reads as a bug. */
+.eval-report-aggregates .eval-report-na {
+  color: #5a6a88;
+}
+
+.eval-report-empty {
+  color: #8ea4c4;
+  font-size: 11px;
+}
+
+.eval-report-rows {
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid #2a3550;
+  border-radius: 6px;
+}
+
+.eval-report-table {
+  width: 100%;
+}
+
+.eval-report-table thead th {
+  position: sticky;
+  top: 0;
+  background: #16223a;
+}
+
+.eval-report-table tr.eval-row-fail {
+  color: #ffb3a1;
+}
+
+.eval-report-table tr.eval-row-unsolved {
+  color: #6d7d96;
+}
+
+.eval-report-table td.eval-row-why {
+  text-align: left;
+  white-space: normal;
+  max-width: 260px;
+  font-size: 10px;
+}
+
+.eval-report-table td.eval-deviation-status {
+  white-space: nowrap;
+  font-size: 10px;
+}
+
+.eval-report-table td.eval-deviation-status.is-measured {
+  color: #72d99a;
+}
+
+.eval-report-table td.eval-deviation-status.is-unavailable {
+  color: #f6c76b;
+}
+
+.eval-report-table td.eval-deviation-status.is-invalid {
+  color: #ff8f78;
+  font-weight: 600;
+}
+
+/* ── Evaluation summary (below the flight list) ───────────────────────────── */
+.evaluation-summary {
+  color: #c8d8ec;
+  font-size: 11px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #2a3550;
+}
+
+.evaluation-summary h4 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.evaluation-summary dl { margin: 0; }
+
+.evaluation-summary-section {
+  margin-top: 3px;
+  border-top: 1px solid rgba(42, 53, 80, 0.72);
+}
+
+.evaluation-summary-section > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.evaluation-summary-section > summary::-webkit-details-marker {
+  display: none;
+}
+
+.evaluation-summary-section > summary {
+  padding: 5px 4px 3px;
+  color: #9fc3ff;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.evaluation-summary-section > summary::after {
+  content: "+";
+  color: #6f86a2;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.evaluation-summary-section[open] > summary::after {
+  content: "−";
+}
+
+.evaluation-summary-section > dl {
+  padding: 1px 0 4px;
+}
+
+.evaluation-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 2px 4px;
+}
+
+.evaluation-summary-row dt {
+  color: #91a7c2;
+  padding-right: 10px;
+}
+
+.evaluation-summary-row dd {
+  margin: 0;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.evaluation-summary-pending { color: #6f86a2; }
+
+/* ── Procedure details page ──────────────────────────────────────────────── */
+.procedure-details-page {
+  height: 100dvh;
+  min-height: 100vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 18px clamp(20px, 3vw, 42px) 32px;
+  background:
+    radial-gradient(circle at top left, rgba(88, 162, 255, 0.12), transparent 28%),
+    radial-gradient(circle at top right, rgba(70, 210, 190, 0.12), transparent 26%),
+    linear-gradient(180deg, #0a1321 0%, #111d2e 42%, #0f1725 100%);
+  color: #e5edf7;
+  box-sizing: border-box;
+  font-family: "Inter", "Segoe UI", sans-serif;
+}
+
+.procedure-details-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 14px;
+}
+
+.procedure-details-header-title {
+  min-width: 0;
+}
+
+.procedure-details-header-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.procedure-details-footer {
+  margin-top: 28px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: rgba(15, 26, 39, 0.6);
+  border: 1px solid rgba(135, 163, 196, 0.14);
+  color: #94a6bf;
+  font-size: 12px;
+  text-align: center;
+}
+
+.procedure-details-procedure-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 22px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: rgba(12, 21, 34, 0.78);
+  border: 1px solid rgba(135, 163, 196, 0.16);
+}
+
+.procedure-details-procedure-bar-title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.procedure-details-procedure-bar-title .procedure-details-overview-label {
+  margin-bottom: 0;
+}
+
+.procedure-details-procedure-bar-title h2 {
+  margin: 0;
+  font-size: clamp(17px, 1.6vw, 20px);
+  line-height: 1.15;
+  color: #f3f8ff;
+}
+
+.procedure-details-procedure-bar-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: center;
+}
+
+.procedure-details-procedure-bar-facts span {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  color: #e4ecf7;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.procedure-details-procedure-bar-facts em {
+  font-style: normal;
+  color: #8ea5c2;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.procedure-details-unit-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(121, 192, 255, 0.18);
+  background: rgba(15, 28, 45, 0.72);
+}
+
+.procedure-details-unit-switch button {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #b8c8dd;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 7px 10px;
+}
+
+.procedure-details-unit-switch button:hover {
+  border-color: rgba(121, 192, 255, 0.24);
+  color: #f3f8ff;
+}
+
+.procedure-details-unit-switch button.is-active {
+  background: #0f766e;
+  border-color: #5eead4;
+  color: #f0fdfa;
+}
+
+.procedure-details-eyebrow {
+  margin: 0 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #79c0ff;
+}
+
+.procedure-details-header h1 {
+  margin: 0;
+  font-size: clamp(26px, 3.4vw, 36px);
+  line-height: 1.05;
+}
+
+.procedure-details-intro {
+  max-width: 760px;
+  margin: 0;
+  color: #b9c7da;
+  line-height: 1.6;
+}
+
+.procedure-details-nav-button,
+.procedure-details-link-button {
+  border: 1px solid rgba(135, 163, 196, 0.35);
+  border-radius: 999px;
+  background: rgba(22, 36, 56, 0.88);
+  color: #edf4ff;
+  padding: 10px 16px;
+  text-decoration: none;
+  cursor: pointer;
+  font: inherit;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.procedure-details-nav-button:hover,
+.procedure-details-link-button:hover {
+  transform: translateY(-1px);
+  border-color: rgba(121, 192, 255, 0.68);
+  background: rgba(31, 53, 81, 0.92);
+}
+
+.procedure-details-link-button.is-secondary {
+  background: rgba(13, 23, 36, 0.84);
+}
+
+.procedure-details-airport-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  justify-self: center;
+}
+
+.procedure-details-airport-select span {
+  font-size: 12px;
+  color: #9eb0c8;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.procedure-details-airport-select select {
+  min-width: 260px;
+  border-radius: 12px;
+  border: 1px solid rgba(135, 163, 196, 0.25);
+  background: rgba(12, 24, 39, 0.9);
+  color: #edf4ff;
+  padding: 9px 12px;
+  font: inherit;
+}
+
+.procedure-details-note,
+.procedure-details-loading,
+.procedure-details-error,
+.procedure-details-empty-state {
+  border-radius: 18px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  background: rgba(15, 26, 39, 0.82);
+  border: 1px solid rgba(135, 163, 196, 0.18);
+}
+
+.procedure-details-error {
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #ffd5d5;
+}
+
+.procedure-details-empty-state h2 {
+  margin: 0 0 8px;
+}
+
+.procedure-details-workspace {
+  display: grid;
+  grid-template-columns:
+    minmax(240px, 280px)
+    minmax(0, 1fr)
+    minmax(300px, 340px);
+  gap: 20px;
+  align-items: start;
+}
+
+.procedure-details-sidebar,
+.procedure-details-inspector {
+  display: grid;
+  gap: 14px;
+  position: sticky;
+  top: 16px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.procedure-details-main,
+.procedure-details-chart-stack {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.procedure-details-sidebar .procedure-details-card,
+.procedure-details-inspector .procedure-details-card {
+  padding: 14px 16px;
+  border-radius: 18px;
+}
+
+.procedure-details-sidebar .procedure-details-selector-card h2 {
+  font-size: 18px;
+  margin: 0 0 4px;
+}
+
+.procedure-details-sidebar .procedure-details-selector-card h3,
+.procedure-details-inspector .procedure-details-card h3 {
+  font-size: 15px;
+}
+
+.procedure-details-sidebar .procedure-details-reference-list {
+  gap: 8px;
+}
+
+.procedure-details-inspector .procedure-details-section-intro {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.procedure-details-fix-inspector .procedure-details-term-chip-row {
+  margin-top: 6px;
+  margin-bottom: 14px;
+}
+
+.procedure-details-inspector .procedure-details-explorer-card {
+  display: grid;
+  gap: 10px;
+}
+
+.procedure-details-inspector .procedure-details-explorer-head {
+  margin-bottom: 2px;
+}
+
+.procedure-details-inspector .procedure-details-branch-pills,
+.procedure-details-inspector .procedure-details-fix-strip {
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 6px;
+}
+
+.procedure-details-inspector .procedure-details-branch-pill,
+.procedure-details-inspector .procedure-details-fix-chip {
+  padding: 8px 10px;
+  border-radius: 12px;
+}
+
+.procedure-details-inspector .procedure-details-branch-pill strong,
+.procedure-details-inspector .procedure-details-fix-chip strong {
+  font-size: 13px;
+}
+
+.procedure-details-inspector .procedure-details-branch-pill span,
+.procedure-details-inspector .procedure-details-fix-chip span {
+  font-size: 11px;
+}
+
+.procedure-details-card {
+  background: rgba(12, 21, 34, 0.84);
+  border: 1px solid rgba(135, 163, 196, 0.18);
+  border-radius: 22px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.22);
+  padding: 18px;
+}
+
+.procedure-details-card-head,
+.procedure-details-chart-frame-head,
+.procedure-details-explorer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 16px;
+}
+
+.procedure-details-card-head {
+  margin-bottom: 12px;
+}
+
+.procedure-details-selector-card h2,
+.procedure-details-selector-card h3,
+.procedure-details-card h3 {
+  margin: 0 0 10px;
+}
+
+.procedure-details-sidebar-meta,
+.procedure-details-section-intro,
+.procedure-details-muted {
+  margin: 0;
+  color: #aebed2;
+  line-height: 1.55;
+}
+
+.procedure-details-meta-pill,
+.procedure-details-focus-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(121, 192, 255, 0.24);
+  background: rgba(20, 38, 58, 0.9);
+  color: #dbe9f8;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.procedure-details-focus-pill-wrap {
+  display: flex;
+  align-items: flex-start;
+}
+
+.procedure-details-surface-status-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.procedure-details-surface-status {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(34, 211, 238, 0.22);
+  background: rgba(14, 165, 233, 0.08);
+  border-radius: 8px;
+}
+
+.procedure-details-surface-status.has-missing {
+  border-color: rgba(250, 204, 21, 0.38);
+  background: rgba(250, 204, 21, 0.08);
+}
+
+.procedure-details-surface-status strong {
+  color: #e5f3ff;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.procedure-details-surface-status span {
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.procedure-details-runway-list,
+.procedure-details-procedure-list,
+.procedure-details-reference-list,
+.procedure-details-branch-pills,
+.procedure-details-fix-strip,
+.procedure-details-term-chip-row {
+  display: grid;
+  gap: 10px;
+}
+
+.procedure-details-branch-pills,
+.procedure-details-fix-strip,
+.procedure-details-term-chip-row {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  align-items: start;
+}
+
+.procedure-details-term-groups {
+  display: grid;
+  gap: 16px;
+}
+
+.procedure-details-term-group {
+  display: grid;
+  gap: 8px;
+}
+
+.procedure-details-term-group h4 {
+  margin: 0;
+  color: #8ea5c2;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.procedure-details-term-card {
+  overflow: hidden;
+  border: 1px solid rgba(135, 163, 196, 0.16);
+  border-radius: 16px;
+  background: rgba(20, 33, 50, 0.72);
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+.procedure-details-term-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(121, 192, 255, 0.52);
+}
+
+.procedure-details-term-card.is-active {
+  grid-column: 1 / -1;
+  border-color: rgba(121, 192, 255, 0.8);
+  background: rgba(24, 65, 112, 0.56);
+}
+
+.procedure-details-term-card.is-identifier {
+  border-color: rgba(255, 224, 166, 0.28);
+  background: rgba(255, 224, 166, 0.08);
+}
+
+.procedure-details-term-card.is-identifier.is-active {
+  border-color: rgba(255, 224, 166, 0.74);
+  background: rgba(166, 113, 24, 0.3);
+}
+
+.procedure-details-runway-button,
+.procedure-details-procedure-button,
+.procedure-details-branch-pill,
+.procedure-details-fix-chip,
+.procedure-details-term-chip,
+.procedure-details-leg-card {
+  width: 100%;
+  text-align: left;
+  border-radius: 16px;
+  border: 1px solid rgba(135, 163, 196, 0.16);
+  background: rgba(20, 33, 50, 0.72);
+  color: #edf4ff;
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.procedure-details-runway-button:hover,
+.procedure-details-procedure-button:hover,
+.procedure-details-branch-pill:hover,
+.procedure-details-fix-chip:hover,
+.procedure-details-term-chip:hover,
+.procedure-details-leg-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(121, 192, 255, 0.52);
+}
+
+.procedure-details-runway-button.is-active,
+.procedure-details-procedure-button.is-active,
+.procedure-details-branch-pill.is-active,
+.procedure-details-fix-chip.is-active,
+.procedure-details-term-chip.is-active,
+.procedure-details-leg-card.is-active {
+  background: rgba(24, 65, 112, 0.72);
+  border-color: rgba(121, 192, 255, 0.8);
+}
+
+.procedure-details-term-chip {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.procedure-details-term-card .procedure-details-term-chip {
+  display: grid;
+  gap: 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 11px 12px;
+  transform: none;
+}
+
+.procedure-details-term-card .procedure-details-term-chip:hover {
+  border-color: transparent;
+  transform: none;
+}
+
+.procedure-details-term-chip span {
+  color: #f8fbff;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.procedure-details-term-chip small {
+  color: #aebed2;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.procedure-details-term-card.is-identifier .procedure-details-term-chip span,
+.procedure-details-term-card.is-identifier .procedure-details-term-chip small {
+  color: #ffe0a6;
+}
+
+.procedure-details-term-chip.is-identifier {
+  color: #ffe0a6;
+  border-color: rgba(255, 224, 166, 0.28);
+  background: rgba(255, 224, 166, 0.08);
+}
+
+.procedure-details-term-chip.is-identifier.is-active {
+  color: #fff4d2;
+  border-color: rgba(255, 224, 166, 0.74);
+  background: rgba(166, 113, 24, 0.36);
+}
+
+.procedure-details-runway-button span,
+.procedure-details-procedure-button span {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.procedure-details-runway-button small,
+.procedure-details-procedure-button small {
+  color: #a8bad0;
+}
+
+.procedure-details-branch-pill strong,
+.procedure-details-fix-chip strong {
+  display: block;
+  font-size: 14px;
+  color: #f8fbff;
+}
+
+.procedure-details-branch-pill span,
+.procedure-details-fix-chip span {
+  display: block;
+  font-size: 12px;
+  color: #a8bad0;
+}
+
+.procedure-details-overview {
+  display: grid;
+  gap: 18px;
+}
+
+.procedure-details-overview-label,
+.procedure-details-key {
+  display: block;
+  margin-bottom: 6px;
+  color: #8ea5c2;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.procedure-details-overview h2 {
+  margin: 0 0 6px;
+  font-size: clamp(24px, 3vw, 34px);
+}
+
+.procedure-details-overview-meta {
+  margin: 0;
+  color: #c1d0e1;
+}
+
+.procedure-details-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+}
+
+.procedure-details-overview-grid strong {
+  display: block;
+  color: #f8fbff;
+}
+
+.procedure-details-explorer-card {
+  gap: 16px;
+}
+
+.procedure-details-explorer-card .procedure-details-section-intro {
+  max-width: 720px;
+}
+
+.procedure-details-chart-card {
+  padding: 20px 20px 22px;
+}
+
+.procedure-details-chart-frame-head {
+  margin-bottom: 14px;
+}
+
+.procedure-details-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px 14px;
+}
+
+.procedure-details-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #aebed2;
+  font-size: 12px;
+}
+
+.procedure-details-legend-item i {
+  width: 20px;
+  height: 3px;
+  border-radius: 999px;
+  background: #e8f3ff;
+}
+
+.procedure-details-legend-item i.is-transition {
+  background: #f6b74d;
+}
+
+.procedure-details-legend-item i.is-missed {
+  background: repeating-linear-gradient(
+    90deg,
+    #ffffff 0 7px,
+    transparent 7px 12px
+  );
+}
+
+.procedure-details-legend-item i.is-runway {
+  height: 8px;
+  background: linear-gradient(#ffffff 0 25%, #111827 25% 75%, #ffffff 75%);
+}
+
+.procedure-details-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.procedure-details-grid-line {
+  stroke: rgba(141, 165, 193, 0.18);
+  stroke-width: 1;
+}
+
+.procedure-details-plot-frame {
+  fill: none;
+  stroke: rgba(141, 165, 193, 0.28);
+  stroke-width: 1;
+}
+
+.procedure-details-axis-line {
+  stroke: rgba(219, 233, 248, 0.55);
+  stroke-width: 1.4;
+}
+
+.procedure-details-profile-threshold-line {
+  stroke: rgba(255, 255, 255, 0.82);
+  stroke-dasharray: 5 5;
+}
+
+.procedure-details-axis-tick {
+  stroke: rgba(219, 233, 248, 0.55);
+  stroke-width: 1.2;
+}
+
+.procedure-details-axis-label {
+  fill: #93a8c2;
+  font-size: 11px;
+  text-anchor: end;
+}
+
+.procedure-details-axis-label.is-centered {
+  text-anchor: middle;
+}
+
+.procedure-details-axis-title {
+  fill: #aebed2;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-anchor: end;
+  text-transform: uppercase;
+}
+
+.procedure-details-axis-title.is-vertical {
+  text-anchor: start;
+}
+
+.procedure-details-branch-line {
+  fill: none;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 0.16s ease, stroke-width 0.16s ease;
+  cursor: pointer;
+}
+
+.procedure-details-branch-final {
+  stroke: #e8f3ff;
+}
+
+.procedure-details-branch-transition {
+  stroke: #f6b74d;
+}
+
+.procedure-details-branch-missed,
+.procedure-details-missed-line {
+  stroke: #ffffff;
+  stroke-dasharray: 14 10;
+}
+
+.procedure-details-final-vertical-overlay {
+  transition: opacity 0.16s ease;
+}
+
+.procedure-details-final-glidepath-reference {
+  fill: none;
+  stroke: #38bdf8;
+  stroke-width: 2.4;
+  stroke-dasharray: 8 6;
+  stroke-linecap: round;
+}
+
+.procedure-details-final-glidepath-label {
+  fill: #bae6fd;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.94);
+  stroke-width: 3px;
+}
+
+.procedure-details-final-constraint-marker {
+  cursor: pointer;
+  transition: opacity 0.16s ease;
+}
+
+.procedure-details-final-constraint-marker path {
+  fill: rgba(56, 189, 248, 0.94);
+  stroke: rgba(15, 23, 42, 0.92);
+  stroke-width: 1.6;
+}
+
+.procedure-details-final-constraint-marker.is-selected path {
+  fill: #f8fafc;
+  stroke: #38bdf8;
+  stroke-width: 2.2;
+}
+
+.procedure-details-final-constraint-marker text {
+  fill: #e0f2fe;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.94);
+  stroke-width: 3px;
+}
+
+.procedure-details-missed-line.is-outbound {
+  stroke-width: 5;
+  stroke-dasharray: 18 11;
+}
+
+.procedure-details-missed-section-marker {
+  cursor: pointer;
+  transition: opacity 0.16s ease;
+}
+
+.procedure-details-missed-section-marker circle {
+  fill: #0f172a;
+  stroke: #ffffff;
+  stroke-width: 2.4;
+  stroke-dasharray: 3 3;
+}
+
+.procedure-details-missed-section-marker text {
+  fill: #f8fafc;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.94);
+  stroke-width: 3px;
+}
+
+.procedure-details-missed-leg-marker {
+  cursor: pointer;
+  transition: opacity 0.16s ease;
+}
+
+.procedure-details-missed-leg-marker rect {
+  fill: rgba(248, 250, 252, 0.94);
+  stroke: rgba(15, 23, 42, 0.88);
+  stroke-width: 1.3;
+}
+
+.procedure-details-missed-leg-marker text {
+  fill: #0f172a;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.procedure-details-ca-course-ray {
+  stroke: rgba(248, 250, 252, 0.86);
+  stroke-width: 2.2;
+  stroke-dasharray: 8 7;
+}
+
+.procedure-details-ca-endpoint-marker {
+  cursor: pointer;
+  transition: opacity 0.16s ease;
+}
+
+.procedure-details-ca-endpoint-marker circle {
+  fill: rgba(251, 146, 60, 0.94);
+  stroke: rgba(15, 23, 42, 0.92);
+  stroke-width: 1.8;
+  stroke-dasharray: 3 3;
+}
+
+.procedure-details-ca-endpoint-marker text {
+  fill: #fed7aa;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.94);
+  stroke-width: 3px;
+}
+
+.procedure-details-turning-missed-marker {
+  cursor: pointer;
+  transition: opacity 0.16s ease;
+}
+
+.procedure-details-turning-missed-marker circle {
+  fill: rgba(250, 204, 21, 0.92);
+  stroke: rgba(15, 23, 42, 0.9);
+  stroke-width: 1.8;
+}
+
+.procedure-details-turning-missed-marker path {
+  fill: none;
+  stroke: rgba(15, 23, 42, 0.92);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.procedure-details-turning-missed-marker text {
+  fill: #facc15;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.94);
+  stroke-width: 3px;
+}
+
+.procedure-details-turning-missed-primitive {
+  cursor: pointer;
+  transition: opacity 0.16s ease;
+}
+
+.procedure-details-turning-missed-primitive path {
+  fill: none;
+  stroke: rgba(249, 115, 22, 0.78);
+  stroke-width: 2;
+  stroke-dasharray: 7 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.procedure-details-turning-missed-primitive text {
+  fill: #fb923c;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.94);
+  stroke-width: 3px;
+}
+
+.procedure-details-arrowhead {
+  fill: context-stroke;
+}
+
+.procedure-details-runway-bar {
+  stroke: #111827;
+  stroke-width: 10;
+  stroke-linecap: butt;
+}
+
+.procedure-details-runway-casing {
+  stroke: #ffffff;
+  stroke-width: 16;
+  stroke-linecap: round;
+}
+
+.procedure-details-runway-threshold {
+  fill: #ffffff;
+  stroke: #111827;
+  stroke-width: 2.5;
+}
+
+.procedure-details-rf-marker {
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+
+.procedure-details-rf-marker.is-muted {
+  opacity: 0.24;
+}
+
+.procedure-details-rf-radius {
+  fill: none;
+  stroke: rgba(56, 189, 248, 0.42);
+  stroke-width: 1.6;
+  stroke-dasharray: 7 6;
+}
+
+.procedure-details-rf-radius-line {
+  stroke: rgba(56, 189, 248, 0.7);
+  stroke-width: 1.8;
+  stroke-dasharray: 5 5;
+}
+
+.procedure-details-rf-center {
+  fill: #38bdf8;
+  stroke: #082f49;
+  stroke-width: 1.5;
+}
+
+.procedure-details-rf-label {
+  fill: #bae6fd;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.procedure-details-branch-line.is-focused {
+  opacity: 1;
+}
+
+.procedure-details-branch-line.is-muted {
+  opacity: 0.22;
+}
+
+.procedure-details-fix-point {
+  fill: transparent;
+  stroke: #ffffff;
+  stroke-width: 2;
+  cursor: pointer;
+  transition: opacity 0.16s ease, stroke 0.16s ease;
+}
+
+.procedure-details-fix-point.is-selected {
+  stroke: #f59e0b;
+}
+
+.procedure-details-fix-point.is-muted {
+  opacity: 0.28;
+}
+
+.procedure-details-fix-point.is-focused {
+  opacity: 1;
+}
+
+.procedure-details-fix-center {
+  fill: #ffffff;
+  stroke: rgba(12, 21, 34, 0.9);
+  stroke-width: 1.4;
+  cursor: pointer;
+  transition: opacity 0.16s ease, fill 0.16s ease, stroke 0.16s ease;
+}
+
+.procedure-details-fix-center.is-selected {
+  fill: #f59e0b;
+  stroke: #111827;
+}
+
+.procedure-details-fix-center.is-muted {
+  opacity: 0.28;
+}
+
+.procedure-details-fix-center.is-focused {
+  opacity: 1;
+}
+
+.procedure-details-fix-label {
+  fill: #dbe9f8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.16s ease, fill 0.16s ease;
+}
+
+.procedure-details-fix-label.is-centered {
+  text-anchor: middle;
+}
+
+.procedure-details-fix-label.is-selected {
+  fill: #ffe0a6;
+}
+
+.procedure-details-fix-label.is-muted {
+  opacity: 0.28;
+}
+
+.procedure-details-fix-label.is-focused {
+  opacity: 1;
+}
+
+.procedure-details-empty-chart {
+  min-height: 240px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  color: #aebed2;
+}
+
+.procedure-details-fix-inspector p {
+  margin: 0 0 14px;
+  color: #c5d4e4;
+}
+
+.procedure-details-fix-data-note {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 224, 166, 0.28);
+  border-radius: 12px;
+  background: rgba(255, 224, 166, 0.08);
+  color: #ffe0a6;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.procedure-details-leg-stack {
+  display: grid;
+  gap: 12px;
+}
+
+.procedure-details-sequence-card .procedure-details-leg-stack {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(135, 163, 196, 0.14);
+}
+
+.procedure-details-leg-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+  padding: 14px 16px;
+}
+
+.procedure-details-leg-seq {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 12px;
+  background: rgba(79, 121, 171, 0.18);
+  color: #f8fbff;
+  font-weight: 700;
+}
+
+.procedure-details-leg-main {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.procedure-details-leg-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.procedure-details-leg-title-row strong {
+  color: #f8fbff;
+}
+
+.procedure-details-leg-main p {
+  margin: 0;
+  color: #afc0d4;
+  line-height: 1.5;
+}
+
+.procedure-details-leg-role {
+  color: #ffe0a6;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.procedure-details-leg-meta {
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+  color: #9fb2c9;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.procedure-details-fix-inspector h4 {
+  margin: 0 0 8px;
+  font-size: 24px;
+}
+
+.procedure-details-definition-list {
+  display: grid;
+  gap: 10px;
+}
+
+.procedure-details-definition-list div {
+  display: grid;
+  gap: 4px;
+}
+
+.procedure-details-definition-list dt {
+  color: #8ea5c2;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.procedure-details-definition-list dd {
+  margin: 0;
+  color: #eef5ff;
+}
+
+.procedure-details-term-inline-definition,
+.procedure-details-data-notes {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(135, 163, 196, 0.14);
+  background: rgba(17, 30, 47, 0.72);
+}
+
+.procedure-details-term-inline-definition {
+  margin: 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  background: rgba(5, 12, 22, 0.22);
+}
+
+.procedure-details-term-inline-definition p {
+  margin: 0;
+  color: #b7c7da;
+  line-height: 1.6;
+}
+
+.procedure-details-term-references {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: #8ea5c2;
+  font-size: 12px;
+}
+
+.procedure-details-term-references span {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.procedure-details-term-references a {
+  color: #bfe3ff;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(191, 227, 255, 0.42);
+}
+
+.procedure-details-term-references a:hover {
+  color: #ffffff;
+  border-bottom-color: rgba(255, 255, 255, 0.72);
+}
+
+.procedure-details-note-list {
+  margin: 0;
+  padding-left: 18px;
+  color: #c3d0df;
+  display: grid;
+  gap: 8px;
+}
+
+@media (max-width: 1380px) {
+  .procedure-details-workspace {
+    grid-template-columns: minmax(240px, 260px) minmax(0, 1fr);
+  }
+
+  .procedure-details-inspector {
+    grid-column: 1 / -1;
+    position: static;
+    max-height: none;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    grid-auto-rows: minmax(0, auto);
+  }
+}
+
+@media (max-width: 1020px) {
+  .procedure-details-workspace,
+  .procedure-details-overview-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .procedure-details-sidebar,
+  .procedure-details-inspector {
+    position: static;
+    max-height: none;
+  }
+
+  .procedure-details-inspector {
+    grid-template-columns: 1fr;
+  }
+
+  .procedure-details-chart-frame-head,
+  .procedure-details-explorer-head,
+  .procedure-details-card-head {
+    display: grid;
+  }
+
+  .procedure-details-chart-legend {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 760px) {
+  .procedure-details-page {
+    padding: 18px 14px 26px;
+  }
+
+  .procedure-details-header {
+    grid-template-columns: 1fr;
+  }
+
+  .procedure-details-airport-select {
+    justify-self: stretch;
+    justify-content: space-between;
+  }
+
+  .procedure-details-airport-select select {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .procedure-details-header-actions {
+    justify-content: flex-start;
+  }
+
+  .procedure-details-leg-card {
+    grid-template-columns: 1fr;
+  }
+
+  .procedure-details-leg-meta {
+    justify-items: start;
+  }
+}
+
+/* ── Dynamics comparison: in-panel legend + hide toggles ─────────────────────── */
+.dyncmp-panel-legend {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.dyncmp-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #cbd5e1;
+  cursor: pointer;
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+
+.dyncmp-legend-item.is-hidden {
+  opacity: 0.45;
+}
+
+.dyncmp-legend-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(15, 23, 42, 0.85);
+  flex: 0 0 auto;
+}
+
+.dyncmp-legend-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dyncmp-hint {
+  margin: 6px 0 0;
+  color: #94a3b8;
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+/* ── Dynamics comparison: pop-up deviation charts overlay ────────────────────── */
+.dyncmp-charts-overlay {
+  position: fixed;
+  z-index: 160;
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 96px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(125, 211, 252, 0.32);
+  border-radius: 14px;
+  background: rgba(8, 15, 30, 0.96);
+  box-shadow: 0 24px 64px rgba(2, 6, 23, 0.72);
+  color: #e2e8f0;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+}
+
+/* Default placement: dead centre of the viewport (clear of the side panel). */
+.dyncmp-charts-overlay.is-centered {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+/* Title bar doubles as the drag handle. */
+.dyncmp-charts-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(15, 23, 42, 0.62);
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.dyncmp-charts-titles {
+  min-width: 0;
+}
+
+.dyncmp-charts-header h3 {
+  margin: 0;
+  font-size: 13px;
+  color: #7dd3fc;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.dyncmp-charts-header p {
+  margin: 3px 0 0;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.dyncmp-charts-close {
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+
+/* Scrollable body keeps the draggable title bar fixed in place. */
+.dyncmp-charts-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px 16px;
+}
+
+.dyncmp-charts-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-bottom: 10px;
+}
+
+.dyncmp-charts-legend .dyncmp-legend-item {
+  font-size: 10px;
+}
+
+.dyncmp-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dyncmp-chart {
+  margin: 0;
+  padding: 4px 6px 2px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.dyncmp-chart figcaption {
+  font-size: 10.5px;
+  color: #cbd5e1;
+  margin-bottom: 2px;
+}
+
+.dyncmp-chart-unit {
+  color: #64748b;
+}
+
+.dyncmp-chart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.dyncmp-chart-frame {
+  fill: none;
+  stroke: rgba(148, 163, 184, 0.3);
+  stroke-width: 1;
+}
+
+.dyncmp-chart-grid {
+  stroke: rgba(148, 163, 184, 0.12);
+  stroke-width: 1;
+}
+
+.dyncmp-chart-axis {
+  stroke: rgba(148, 163, 184, 0.4);
+  stroke-width: 1;
+}
+
+.dyncmp-chart-zero {
+  stroke: rgba(226, 232, 240, 0.4);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.dyncmp-chart-tick {
+  fill: #94a3b8;
+  font-size: 8px;
+}
+
+.dyncmp-chart-axis-label {
+  fill: #64748b;
+  font-size: 8.5px;
+}
+
+.dyncmp-final-table {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.dyncmp-final-table caption {
+  text-align: left;
+  color: #cbd5e1;
+  font-size: 10.5px;
+  margin-bottom: 4px;
+}
+
+.dyncmp-final-table th,
+.dyncmp-final-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.dyncmp-final-table thead th {
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.dyncmp-final-table tbody th[scope="row"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  color: #e2e8f0;
+}
+
+.dyncmp-final-table tbody tr.is-hidden {
+  opacity: 0.4;
+}
+
+@media (max-width: 640px) {
+  .dyncmp-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Dynamics comparison: history (average/clear) action row */
+.dyncmp-history-actions {
+  margin-top: 6px;
+}
+
+/* ── Landing-check key (recorded tracks): the filter and the three colours; the numbers are the card's ───────── */
+.control-panel-verdict-legend {
+  margin: 0 0 10px;
+}
+
+.control-panel-verdict-filter {
+  display: grid;
+  gap: 4px;
+  font-size: 10px;
+  color: #aebfd4;
+}
+
+.control-panel-verdict-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: #dbe6f5;
+}
+
+.control-panel-verdict-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.control-panel-verdict-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.control-panel-verdict-note {
+  margin-top: 6px;
+  font-size: 10px;
+  line-height: 1.35;
+  color: #e8b06a;
+}
+
+/* What each colour of the Training 3D scene is: above the sentence bar, in the scene's lower right
+   corner (the bar is positioned, so this sits just above it). */
+.training-legend {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  max-width: 260px;
+  padding: 5px 8px 6px;
+  border: 1px solid rgba(103, 232, 249, 0.2);
+  border-radius: 6px;
+  background: rgba(15, 19, 30, 0.9);
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: rgba(224, 230, 240, 0.78);
+}
+
+/* the legend grows upward from above the sentence bar: its notes scroll rather than run off the top */
+.training-legend .training-notes {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.training-legend-toggle {
+  display: block;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 10.5px;
+  color: rgba(103, 232, 249, 0.85);
+  cursor: pointer;
+}
+
+.training-legend ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.training-legend li {
+  margin-top: 2px;
+  cursor: default;
+}
+
+.training-legend-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.training-legend-group {
+  display: block;
+  margin-top: 6px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(103, 232, 249, 0.7);
+}
+
+.training-legend li:first-child .training-legend-group {
+  margin-top: 0;
+}
+
+.training-legend-swatch {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* ── Solve: the task header and the two-tier model's panel (docs/apps/frontend/38-solve-view.md §4) ─────────────────────────── */
+.solve-task-header {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-family: "Inter", "Segoe UI", sans-serif;
+}
+.solve-segmented { display: grid; gap: 3px; }
+.solve-segmented-label { font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; color: #8aa0bd; }
+.solve-segmented-buttons {
+  display: flex;
+  border: 1px solid #2f3d5a;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #111a2c;
+}
+.solve-segmented-buttons button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 5px 4px;
+  border: 0;
+  border-right: 1px solid #2f3d5a;
+  background: transparent;
+  color: #b9c7da;
+  font-size: 11px;
+  line-height: 1.15;
+  cursor: pointer;
+}
+.solve-segmented-buttons button:last-child { border-right: 0; }
+.solve-segmented-buttons button:hover { background: #1b2740; }
+.solve-segmented-buttons button.active { background: #1a5fb4; color: #fff; }
+
+.solve-panel { display: grid; gap: 8px; }
+.solve-panel[hidden] { display: none; }
+.solve-section { display: grid; gap: 5px; padding-top: 6px; border-top: 1px solid #22304a; }
+.solve-section-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.solve-section-head h4 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #e5edf8;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.solve-muted { color: #8aa0bd; font-weight: 400; }
+.solve-note, .solve-hint { margin: 0; font-size: 11px; line-height: 1.35; color: #a9b8cc; }
+.solve-hint { color: #8aa0bd; font-size: 10.5px; }
+.solve-opening { color: #fde68a; }
+.solve-row { display: flex; gap: 6px; align-items: end; }
+.solve-field { display: grid; gap: 2px; min-width: 0; flex: 1 1 0; }
+.solve-field > span { font-size: 9px; color: #8aa0bd; }
+.solve-field input { width: 100%; box-sizing: border-box; }
+.solve-field-grow { flex: 3 1 0; }
+.solve-field-seed { flex: 1 1 0; }
+.solve-field-wide { flex: 1 1 100%; }
+.solve-panel .solve-chip-button, .solve-panel .solve-wide-button {
+  background: #1b2740;
+  border: 1px solid #33445f;
+  color: #c8d8ec;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.solve-panel .solve-chip-button:disabled { opacity: 0.45; cursor: default; }
+.solve-wide-button { padding: 5px 8px; font-size: 11px; }
+.solve-panel .solve-chip-button:hover:not(:disabled), .solve-panel .solve-wide-button:hover { background: #26375a; }
+
+.solve-cards { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; }
+.solve-card {
+  display: grid;
+  gap: 1px;
+  padding: 4px 6px;
+  border-bottom: 1px solid #22304a;
+  font-size: 11px;
+  line-height: 1.3;
+  color: #c8d8ec;
+  cursor: pointer;
+}
+.solve-card:hover { background: #17223a; }
+.solve-card.selected { background: #1a3256; box-shadow: inset 2px 0 0 #4a8fe8; }
+.solve-card-line { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.solve-card-detail { color: #8aa0bd; font-size: 10.5px; }
+.solve-pager { display: flex; align-items: center; gap: 4px; font-size: 10.5px; color: #8aa0bd; }
+.solve-pager span { flex: 1 1 auto; }
+.solve-panel .solve-pager button {
+  background: #1b2740; border: 1px solid #33445f; color: #c8d8ec; border-radius: 4px; padding: 0 8px; cursor: pointer;
+}
+.solve-panel .solve-pager button:disabled { opacity: 0.4; cursor: default; }
+
+.solve-aircraft { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.solve-aircraft-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: #d6e1f0;
+  cursor: pointer;
+  min-width: 0;
+}
+.solve-aircraft-row:hover { background: #17223a; }
+.solve-aircraft-row.selected { background: #1a3256; }
+.solve-aircraft-row.dimmed { opacity: 0.45; }
+.solve-aircraft-name { font-weight: 600; }
+.solve-aircraft-type { color: #8aa0bd; }
+.solve-aircraft-role { margin-left: auto; color: #a9b8cc; font-variant-numeric: tabular-nums; }
+.solve-swatch { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; display: inline-block; }
+.solve-tag {
+  font-size: 9.5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid #33445f;
+  color: #b9c7da;
+  white-space: nowrap;
+}
+.solve-tag-controlled { border-color: rgba(74, 143, 232, 0.7); color: #9cc3f5; }
+.solve-tag-outside { border-color: rgba(250, 204, 21, 0.6); color: #fde68a; }
+
+.solve-switch { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #d6e1f0; cursor: pointer; }
+.solve-switch-small { gap: 4px; font-size: 10.5px; color: #a9b8cc; }
+.solve-sliders { display: grid; gap: 4px; }
+.solve-slider { display: grid; grid-template-columns: 44px minmax(0, 1fr) 54px; align-items: center; gap: 6px; font-size: 11px; }
+.solve-slider-label { color: #a9b8cc; }
+.solve-slider input { width: 100%; accent-color: #facc15; }
+.solve-slider-value { text-align: right; font-variant-numeric: tabular-nums; color: #e5edf8; }
+.solve-free-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 6px; }
+
+.solve-panel .solve-go {
+  width: 100%;
+  padding: 7px 0;
+  border-radius: 6px;
+  border: 1px solid #4a8fe8;
+  background: #1a5fb4;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.solve-panel .solve-go:hover:not(:disabled) { background: #2470cc; }
+.solve-panel .solve-go:disabled { opacity: 0.5; cursor: default; }
+.solve-summary { margin: 0; font-size: 11px; line-height: 1.35; color: #d6e1f0; }
+.solve-landed { color: #86efac; }
+.solve-failed { color: #ff2d2d; }
+
+/* the dock's steps */
+.solve-step {
+  display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%;
+  background: #1a5fb4; color: #fff; font-size: 9.5px; font-weight: 700; flex: 0 0 auto;
+}
+.solve-summary-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.solve-summary-text { flex: 1 1 auto; min-width: 0; display: grid; font-size: 11px; color: #c8d8ec; }
+.solve-summary-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.solve-summary-text strong { color: #e5edf8; }
+.solve-panel .solve-wide-button:disabled { opacity: 0.5; cursor: default; }
+
+/* the editor: the one place where the aircraft are set up, bottom centre above the bar */
+.solve-editor {
+  position: fixed;
+  bottom: 92px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 110;
+  width: min(780px, calc(100vw - 2 * (var(--overlay-left-width) + 32px)));
+  min-width: 520px;
+  max-height: 52vh;
+  overflow-y: auto;
+  display: grid;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  border: 1px solid rgba(103, 232, 249, 0.24);
+  border-radius: 8px;
+  background: rgba(11, 18, 32, 0.92);
+  backdrop-filter: blur(6px);
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 11px;
+  color: #d6e1f0;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.solve-editor.collapsed { width: auto; min-width: 0; padding: 4px 8px; }
+.solve-editor-head { display: flex; align-items: center; gap: 10px; }
+.solve-editor-head h4 { margin: 0; font-size: 12px; font-weight: 600; color: #e5edf8; }
+.solve-editor-warn { color: #fde68a; font-size: 10.5px; }
+.solve-editor-actions { margin-left: auto; display: flex; gap: 4px; }
+.solve-editor-actions button, .solve-editor .solve-chip-button, .solve-editor .solve-wide-button {
+  background: #1b2740; border: 1px solid #33445f; color: #c8d8ec; border-radius: 4px;
+  padding: 2px 8px; font-size: 10.5px; cursor: pointer;
+}
+.solve-editor-actions button:hover:not(:disabled), .solve-editor .solve-chip-button:hover,
+.solve-editor .solve-wide-button:hover { background: #26375a; }
+.solve-editor-actions button:disabled { opacity: 0.45; cursor: default; }
+.solve-editor .solve-wide-button { padding: 5px 8px; font-size: 11px; justify-self: start; }
+
+.solve-editor-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.solve-editor-tab {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px;
+  border: 1px solid #2f3d5a; border-radius: 12px; background: #111a2c; color: #c8d8ec;
+  font-size: 11px; font-weight: 600; cursor: pointer;
+}
+.solve-editor-tab:hover { background: #1b2740; }
+.solve-editor-tab.selected { border-color: #4a8fe8; background: #1a3256; color: #fff; }
+.solve-editor-tab.dimmed { opacity: 0.5; }
+.solve-dot { width: 6px; height: 6px; border-radius: 50%; background: #9cc3f5; }
+.solve-dot.outside { background: #facc15; }
+
+.solve-editor-body { display: grid; grid-template-columns: minmax(200px, 0.9fr) minmax(260px, 1.1fr); gap: 12px; }
+.solve-editor-state, .solve-editor-edit {
+  display: grid; align-content: start; gap: 6px; padding: 7px 9px;
+  background: rgba(17, 26, 44, 0.7); border: 1px solid #22304a; border-radius: 6px;
+}
+.solve-editor-col-head { display: flex; align-items: center; gap: 6px; font-weight: 600; color: #e5edf8; flex-wrap: wrap; }
+.solve-editor-state dl { margin: 0; display: grid; gap: 2px; }
+.solve-editor-state dl > div { display: grid; grid-template-columns: 72px 1fr; gap: 6px; }
+.solve-editor-state dt { color: #8aa0bd; }
+.solve-editor-state dd { margin: 0; color: #e5edf8; font-variant-numeric: tabular-nums; }
+
+/* when each aircraft enters (in the editor) */
+.solve-lanes { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid #22304a; }
+.solve-lanes-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 2px; }
+.solve-lanes-axis { position: relative; height: 14px; margin: 0 52px 0 76px; }
+.solve-lanes-tick { position: absolute; transform: translateX(-50%); font-size: 9px; color: #8aa0bd; white-space: nowrap; }
+.solve-lanes-row { display: grid; grid-template-columns: 70px minmax(0, 1fr) 46px; align-items: center; gap: 6px; height: 18px; }
+.solve-lanes-row.selected { background: rgba(26, 50, 86, 0.6); border-radius: 4px; }
+.solve-lanes-name {
+  text-align: left; background: none; border: 0; padding: 0;
+  font-size: 11px; font-weight: 600; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.solve-lanes-lane { position: relative; height: 10px; background: #141e33; border-radius: 3px; }
+.solve-lanes-window { position: absolute; top: 0; bottom: 0; background: #1d2b47; border-radius: 3px; }
+.solve-lanes-air { position: absolute; top: 3px; height: 4px; opacity: 0.45; border-radius: 2px; }
+.solve-lanes-anchor {
+  position: absolute; top: -3px; width: 10px; height: 10px; margin-left: -6px;
+  border: 3px solid; border-radius: 50%; background: #0b1220;
+}
+.solve-lanes-handle {
+  position: absolute; top: -3px; width: 10px; height: 16px; margin-left: -5px; padding: 0;
+  border: 2px solid #0b1220; border-radius: 3px; cursor: ew-resize; touch-action: none;
+}
+.solve-lanes-handle.fixed { cursor: default; opacity: 0.55; }
+.solve-lanes-handle.outside { box-shadow: 0 0 0 2px #facc15; }
+.solve-lanes-value { text-align: right; font-variant-numeric: tabular-nums; color: #a9b8cc; }
+
+/* The models in the sentence bar's notes (`ModelSettings`): a line, and the comparison under it when opened. */
+.training-models {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* it floats above the bar (the bar's own box is its containing block), as wide as its table: the line under the table
+   wraps to the table's width, so a click never moves the layout */
+.training-models-compare {
+  position: absolute;
+  left: 12px;
+  bottom: calc(100% + 6px);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min-content;
+  max-width: calc(100% - 24px);
+  max-height: 62vh;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 6px 10px 8px;
+  border: 1px solid rgba(103, 232, 249, 0.24);
+  border-radius: 8px;
+  background: rgb(15, 19, 30);
+  box-shadow: 0 12px 30px rgba(2, 8, 23, 0.4);
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: rgba(224, 230, 240, 0.55);
+}
+
+.training-models-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: rgba(224, 230, 240, 0.85);
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.training-models-compare .training-models-head button {
+  padding: 0 4px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: rgba(224, 230, 240, 0.6);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.training-models-compare .training-models-head button:hover {
+  background: rgba(103, 232, 249, 0.12);
+  color: rgba(103, 232, 249, 0.95);
+}
+
+.training-models-compare table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  border: 1px solid rgba(224, 230, 240, 0.1);
+  border-radius: 6px;
+  background: rgba(15, 19, 30, 0.55);
+}
+
+.training-models-compare th,
+.training-models-compare td {
+  padding: 1px 10px;
+  text-align: left;
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.training-models-compare td {
+  color: rgba(224, 230, 240, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.training-models-compare thead th {
+  padding-top: 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(224, 230, 240, 0.1);
+  vertical-align: bottom;
+}
+
+.training-models-compare button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.training-models-compare thead button {
+  display: flex;
+  flex-direction: column;
+  color: rgba(224, 230, 240, 0.85);
+}
+
+.training-models-kind {
+  font-size: 9.5px;
+  color: rgba(224, 230, 240, 0.5);
+}
+
+.training-models-compare tbody th button {
+  color: rgba(224, 230, 240, 0.7);
+  border-bottom: 1px dotted transparent;
+}
+
+.training-models-compare button:hover,
+.training-models-compare button[aria-pressed="true"] {
+  color: rgba(103, 232, 249, 0.95);
+}
+
+.training-models-compare tbody th button:hover,
+.training-models-compare tbody th button[aria-pressed="true"] {
+  border-bottom-color: rgba(103, 232, 249, 0.6);
+}
+
+.training-models-group th {
+  padding-top: 5px;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(224, 230, 240, 0.4);
+}
+
+/* only the table scrolls: the panel's head and the line under the table stay; the model headers stick to the top and
+   the row names to the left (opaque, so the values pass under them) */
+.training-models-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 6px;
+}
+
+.training-models-compare thead th,
+.training-models-compare tbody th {
+  position: sticky;
+  background-color: rgb(17, 22, 34);
+}
+
+.training-models-compare thead th {
+  top: 0;
+  z-index: 2;
+}
+
+/* the corner over the row names stays in both directions */
+.training-models-compare thead td {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  background-color: rgb(17, 22, 34);
+}
+
+.training-models-compare tbody th {
+  left: 0;
+  z-index: 1;
+}
+
+/* the set's own model: a tinted column */
+.training-models-compare .current {
+  background: rgba(103, 232, 249, 0.07);
+}
+
+.training-models-compare thead th.current {
+  background-color: rgb(17, 22, 34);
+  background-image: linear-gradient(rgba(103, 232, 249, 0.07), rgba(103, 232, 249, 0.07));
+  box-shadow: inset 0 2px 0 rgba(103, 232, 249, 0.7);
+}
+
+/* a row whose models differ: its values bright */
+.training-models-compare tr.differs td {
+  color: rgba(241, 245, 249, 0.98);
+  font-weight: 600;
+}
+
+.training-models-line {
+  margin: 0;
+  white-space: normal;
+}

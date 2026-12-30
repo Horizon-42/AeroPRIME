@@ -1,0 +1,16 @@
+# source: data/aircraft_performance/airframes/gulfstream/wayback_20060210120608_g150_spec_sht_2005.pdf  sha256: 931a276f846dd0b54eca71fee8416cffe6d8c034b835fd002d789d6960f9910d
+# id: gulfstream_g150_specs_2005 | Gulfstream Aerospace | G150 specification sheet (g150_spec_sht_2005.pdf), archived by the Internet Archive | 2005 sheet, Wayback capture 2006-02-10
+# url: https://web.archive.org/web/20060210120608id_/http://gulfstream.com:80/_forms/_brochures/g150_spec_sht_2005.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+# note: the text layer carries no type name (the logo is a graphic); attribution by file name and by MTOW 26,100 lb = EASA IM.A.228 G150 MTOW
+
+--- PDF p2, lines 21-22  (match: /Maximum Takeoff Weight \./)
+    Maximum Takeoff Weight .......................................................................................................................... 26,100 lb                  /    11,839 kg
+    Maximum Landing Weight ........................................................................................................................ 21,700 lb                    /     9,843 kg
+
+--- PDF p2, lines 30-31  (match: /Engines \(2\) \./)
+    Engines (2) ...................................................................................................................................................... Honeywell TFE 731-40AR
+    Rated Takeoff Thrust (each) ........................................................................................................................ 4,420 lb /                   19.66 kN
+
+--- PDF p2, lines 48-48  (match: /Wingspan \./)
+    Wingspan .................................................................................................................................................. 55 ft 7 in       /     16.94 m

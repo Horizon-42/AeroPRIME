@@ -1,0 +1,50 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_A_172_A300_A310_A300-600_Issue08.pdf  sha256: 7ebdba5aff764110158fae86e7152c68a9c40d7f523f3a4f933a126c2fa64eb3
+# id: easa_tcds_a_172_i8 | EASA | TCDS EASA.A.172 - Airbus A300, A310, A300-600 | Issue 08, 1 February 2026
+# url: https://www.easa.europa.eu/en/downloads/17110/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p46, lines 2249-2249  (match: /15\.1 +Certified models: A300 B4-620/)
+                   15.1           Certified models: A300 B4-620, A300 B4-601, A300 B4-603, A300 B4-622
+
+--- PDF p46, lines 2254-2259  (match: /^ *15\.2 +Engines/)
+                   15.2           Engines
+
+                                   Model A300 B4-620: two PRATT & WHITNEY JT9D-7R4H1 turbofan engines.
+                                   Model A300 B4-601: two GENERAL ELECTRIC CF6-80C2A1 turbofan engines.
+                                   Model A300 B4-603: two GENERAL ELECTRIC CF6-80C2A3 turbofan engines.
+                                   Model A300 B4-622: two PRATT & WHITNEY PW 4158 turbofan engines
+
+--- PDF p46, lines 2267-2277  (match: /^ *15\.3 +Maximum weights/)
+                   15.3           Maximum weights (kg)
+
+                                                                               A300 B4-620, A300 B4-601,
+                                               Applicability
+                                                                               A300 B4-603, A300 B4-622
+                                               Modification                  Basic               Mod. 10955
+                                               Service Bulletin               N/A              SB A300-00-6009
+                                               Weight Variant                WV 00                  WV 08
+                                               Taxi Weight                  165 900                153 900
+                                               Take-off Weight              165 000                153 000
+                                               Landing Weight               138 000                138 000
+
+--- PDF p62, lines 3051-3070  (match: /^ *20\.2 +Powerplant Limitations/)
+                   20.2           Powerplant Limitations
+
+                                      The engines indicated below can be installed on the different models in the basic version (See
+                                      definition of each model) or as replacements. For the operating conditions of the aircraft in this case,
+                                      see the Flight Manual (See Note 3).
+
+                           THRUST                                 GENERAL ELECTRIC                      PRATT & WHITNEY          PRATT & WHITNEY
+                                                                  DATA SHEET E13NE                      DATA SHEET E3N3          DATA SHEET E24NE
+                                                                 FICHE DGAC M.IM 13                    FICHE DGAC M.IM 6        FICHE DGAC M.IM 18
+                                                                                     CF6-80C2A5
+                                                    CF6-80C2A1      CF6-80C2A3                                   JT9D-7RH1                 PW 4158
+                                                                                     CF6-80C2A5F
+         Static thrust at sea level
+         (daN)*
+                                                    25 740 (57      26 220 (58         26 734 (60         24 920 (56 000)         25 800 (58 000)
+         - Take-off (5 mn)** (lbs)                     860)                950)               100)        22 250 (50 000)         22 054 (49 580)
+         - Max continuous                           23 750 (53      23 920 (53         25 003 (56
+         (lbs)                                         390)            780)               210)
+         - Approved oils                                See GENERAL ELECTRIC specification              See PRATT & WHITNEY specification 521C
+                                                          D50TF1 called in SB GE N° 79-1                        called in SB PWA N° 238

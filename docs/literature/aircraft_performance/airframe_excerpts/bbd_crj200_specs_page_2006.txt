@@ -1,0 +1,35 @@
+# source: data/aircraft_performance/airframes/bombardier/wayback_20060317041750_crj200_specifications.html  sha256: dbe182dc2cfa0b02b500f212dd5828e47a3f66b04961221772504fd3f031e571
+# id: bbd_crj200_specs_page_2006 | Bombardier Aerospace | Bombardier CRJ200 - Specifications (crj.bombardier.com, archived copy) | page footer (c) Bombardier 1997-2005, Internet Archive capture 2006-03-17
+# url: http://web.archive.org/web/20060317041750/http://www.crj.bombardier.com/CRJ/en/specifications.jsp?langId=en&crjId=200
+# retrieved: 2026-11-01. Verbatim lines of the visible text of the saved HTML (tags, scripts and comments stripped, one text node per line, blank lines dropped; the .txt next to the HTML), so "lines" are lines of that text.
+
+--- lines 1-1  (match: /^Bombardier CRJ200 - Specifications/)
+Bombardier CRJ200 - Specifications
+
+--- lines 35-44  (match: /^Engines$/)
+Engines
+Number
+Two General Electric
+CF34-3B1 turbofans
+Thrust
+8,729 pounds (38.83 kN) thrust at take-off
+Flat rating
+- standard
+- optional
+9,220 pounds (41.01 kN) thrust APR*
+
+--- lines 64-68  (match: /^Wing area \(net\)/)
+Wing area (net)
+520.4 ft
+2
+48.35 m
+2
+
+--- lines 159-165  (match: /^Maximum take-off weight/)
+Maximum take-off weight
+(CRJ200 ER)
+51,000 lb
+23,134 kg
+Maximum take-off weight
+(CRJ200 LR)
+53,000 lb

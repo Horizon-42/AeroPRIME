@@ -1,0 +1,19 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_A59CE_Rev12.pdf  sha256: 473ba8eab7fc4e4c04a21c97b15fb3e6453e225d8c751e9954e9260ac1c348c2
+# id: faa_tcds_a59ce_r12 | FAA | TCDS A59CE - Embraer EMB-500 (Phenom 100) | Revision 12, April 28, 2023
+# url: https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID125712237320230428134125.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 43-49  (match: /Static thrust limits, standard day, sea level:/)
+            Static thrust limits, standard day, sea level:
+
+               For the PW617F-E turbofan engine:
+                                                      Standard Version              Enhanced Version
+                                                      (See NOTE 7)                  (See NOTE 7)
+                        Takeoff (5 min.)                1,695 lb.                     1,695 lb.
+                        ATR (10 min.)                   1,720 lb.                     1,820 lb.
+
+--- PDF p8, lines 402-405  (match: /NOTE 7\. Aircraft serial numbers 50000005/)
+   NOTE 7. Aircraft serial numbers 50000005 thru 50000217 are considered to have “ENHANCED
+           TAKE-OFF THRUST”. For aircraft serial numbers 50000218 and up, the placard in the
+           cockpit must be checked to determine the correct version (i.e. “STANDARD TAKE-OFF
+           THRUST” or “ENHANCED TAKE-OFF THRUST”).

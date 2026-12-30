@@ -1,0 +1,17 @@
+# source: data/aircraft_performance/airframes/books/modern_civil_aircraft_guide_n79.jpg  sha256: 281df2d95c78490861606affd6657b6f6e8976167418c9d6487d8b3b89bcaa35
+# id: donald_mcag_1999 | Chartwell Books / Aerospace Publishing | The Modern Civil Aircraft Guide: From the 1950s to the Present Day, ed. David Donald, ISBN 0-7858-1091-9 (imprint as reported by the search; title page not checked) | 1999; Internet Archive item the-modern-civil-aircraft-guide-from-the-1950s-to-the-present-day_202610
+# url: https://archive.org/download/the-modern-civil-aircraft-guide-from-the-1950s-to-the-present-day_202610/page/n79_w1600.jpg
+# retrieved: 2026-11-01. Only the page image (archive.org page index n79, printed page 76) was kept (the full PDF was not downloaded); lines transcribed verbatim from the image.
+# Use: H25B candidate only (not used: the only other open source is the same publisher's encyclopedia family, so the two-independent-sources rule is not met).
+
+--- page image n79, printed p. 76, "Specification" box (read from the image)
+BAe 125-800
+Specification
+BAe 125-800
+Wing span: 15.66 m (51 ft 4½ in)
+Length: 15.59 m (51 ft 2 in)
+Height: 5.36 m (17 ft 7 in)
+Wing area: 34.74 m2 (374 sq ft)
+Powerplant: 2 × Garrett TFE731-5R, 19.13 kN (4,300 lb st) each
+...
+Maximum take-off weight: 12428 kg (27,400 lb)

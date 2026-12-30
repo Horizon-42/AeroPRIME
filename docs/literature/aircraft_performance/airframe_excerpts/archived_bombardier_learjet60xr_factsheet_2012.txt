@@ -1,0 +1,18 @@
+# source: data/reference_speeds/_archived/bombardier/wayback_20121021012715_L60XR_EN.pdf  sha256: 0bd4fa85acea4c3ae0301988c295b094cf7ba88326090c9b86d952b747018728
+# id: archived_bombardier_learjet60xr_factsheet_2012 | Bombardier Business Aircraft | Learjet 60 XR fact sheet L60XR_EN (archived copy) | (c)2012, Internet Archive capture 2012-10-21
+# url: http://web.archive.org/web/20121021012715/http://businessaircraft.bombardier.com:80/content/dam/bombardier/en/aircraft/learjet/Fact%20Sheets/L60XR_EN.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+# note: file reused from the reference-speeds pack (min-mass search 2026-09-23), re-read and re-hashed 2026-11-01.
+
+--- PDF p2, lines 9-9  (match: /Wing area:/)
+                                                                                                                                                      Speed                 Mach            kt mph km/h                    Wing area: 264.5 ft2 (24.57 m2)
+
+--- PDF p2, lines 14-14  (match: /Thrust: 4,600/)
+                                                                               Thrust: 4,600 lb (20.46 kN)
+
+--- PDF p2, lines 43-44  (match: /23,500 lb \(10,659 kg\)/)
+True to its thoroughbred form, the Bombardier * Learjet* 60 XR easily
+                                                                                                                                                      Approach: 87.7                                                          23,500 lb (10,659 kg)
+
+--- PDF p2, lines 74-74  (match: /©2012/)
+                                                                               ©2012 Bombardier Inc. All rights reserved. *Registered Trademark(s) or Trademark(s) of Bombardier Inc. or its subsidiaries.

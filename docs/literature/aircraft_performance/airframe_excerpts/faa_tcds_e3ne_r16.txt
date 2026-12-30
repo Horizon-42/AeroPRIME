@@ -1,0 +1,26 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_E3NE_Rev16.pdf  sha256: a6be6b7fa9ba7b0c155e8d28d6e2760e0dfe7c1bcb26d4c5109e50ad1263e87c
+# id: faa_tcds_e3ne_r16 | FAA | TCDS E3NE - Pratt & Whitney JT9D series engines | Revision 16, July 25, 2019
+# url: https://drs.faa.gov/browse/excelExternalWindow/4A0A9ABD64FCCE4F862586B800638847.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p2, lines 88-95  (match: /^II\. MODELS +JT9D-7Q3 +JT9D-7R4D/)
+II. MODELS                                 JT9D-7Q3             JT9D-7R4D       JT9D-7R4D1        JT9D-7R4E
+TYPE                                       Turbofan, dual axial 16 stage compressor, annular combustion chamber,
+                                           and 6 stage turbine.
+RATINGS (See NOTE 5)
+
+ Maximum continuous at sea level,          44,920            45,800            45,800             47,500
+  static thrust, lb.
+ Takeoff static thrust at sea level, lb.   51,900            48,000            48,000             50,000
+
+--- PDF p3, lines 147-156  (match: /^III\. MODELS +JT9D-7R4E1/)
+III. MODELS                                JT9D-7R4E1           JT9D-7R4G2       JT9D-7R4H1         JT9D-7R4E4
+TYPE                                       Turbofan, dual axial 16 stage compressor, annular combustion chamber,
+                                           and 6 stage turbine.
+RATINGS (See NOTE 5)
+
+ Maximum continuous at sea level,          47,500            50,200             50,000             47,500
+ static thrust, lb.
+ Takeoff static thrust at sea level, lb.
+ Dry (5 min.) (See NOTE 13)                50,000            54,750             56,000             50,000
+COMPONENTS

@@ -1,0 +1,34 @@
+# The thesis Python environment (Python 3.12): every third-party package the code imports, installed by
+# setup_env.sh. Floors are the versions the code runs with; the repo-local packages (geokit) and the
+# C++ modules (executor, vocabulary) are installed by the script, not listed here.
+#
+# torch: the default wheel. For a specific CUDA build install torch from its index FIRST, e.g.
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+# then run the setup script; pip keeps the satisfied requirement.
+
+# --- numerics, models, solver
+numpy>=2.0
+torch>=2.6
+casadi>=3.7          # the trajectory optimizer (IPOPT with MUMPS)
+openap==2.4.*        # aircraft performance; 2.5 removed openap.extra.aero (simulation/aircraft tests)
+pyproj>=3.7
+
+# --- data pipeline
+pandas>=2.3
+pyarrow>=22.0
+pyopensky>=2.16      # OpenSky history (brings trino, sqlalchemy)
+httpx>=0.28
+PyYAML>=6.0
+cifparse>=2.0.9      # needs Python 3.12
+arinc424>=0.3.0      # CIFP parser cross-check
+
+# --- plots
+matplotlib>=3.10
+
+# --- C++ module builds
+pybind11>=3.0
+cmake>=3.24
+
+# --- tests
+pytest>=8.0
+pytest-xdist>=3.8

@@ -1,0 +1,67 @@
+% Training hyperparameters of the two-tier model: prior (stage B), single-aircraft post-training (stage C),
+% multi-aircraft control (stage D).
+% Requires: \usepackage{booktabs,tabularx}
+% Sources and code index: hyperparameters.md (same folder). Values read from the code (prior/train.py TrainConfig,
+% post/loss.py, post/reward.py, post/branches.py) and from each run's campaign.json on the workstation:
+%   B: prior/prior_b21_20261014/base/run
+%   C: post/post_grpo_spread_r24_20261018
+%   D: multi/multi_d255_nodata_from_d252_20261028 (D252 is the same except lambda = 1.0;
+%      D235 used K = 8, 1,000 windows a round, no dual clip, no gradient clip, one pass a round, lambda = 1.0)
+
+\begin{table}[t]
+\centering
+\caption{Training hyperparameters. Stage B trains the prior by teacher forcing on closed-loop instruction
+sentences; stages C and D post-train it with GRPO in windows of real traffic, with one commanded aircraft (C) or
+every arrival commanded (D). The traffic attention modules are added in stage C with zero output at the start.
+$K$: sentences drawn per window (one group); $\varepsilon$: clip of the probability ratio; $\beta$: weight of
+the KL pull to the base prior; $\lambda$: weight of the teacher-forced data term. ---: not applicable.}
+\label{tab:training-hyperparameters}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+ & Stage B: prior & Stage C: single aircraft & Stage D: multi-aircraft \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Optimisation}} \\
+Optimiser & AdamW & AdamW & AdamW \\
+Learning rate, prior & $3\times10^{-4}$ & $1\times10^{-5}$ & $1\times10^{-5}$ \\
+Learning rate, traffic modules & --- & $1\times10^{-4}$ & $1\times10^{-4}$ \\
+Warm-up & 500 steps, linear & --- & --- \\
+Weight decay & 0.01 & 0.01 & 0.01 \\
+Gradient-norm clip & 1.0 & none & 20.0 \\
+Dropout & 0.1 & 0 in surrogate and KL; 0.1 in data term & 0 (no data term) \\
+\addlinespace
+\multicolumn{4}{@{}l}{\emph{Data and schedule}} \\
+Batch & 16{,}384 sentence rows & 64 windows & 64 / 32 / 24 aircraft\textsuperscript{a} \\
+Windows per round & --- & 4{,}000 (4 kinds $\times$ 1{,}000) & 2{,}000 (5 kinds $\times$ 400) \\
+Groups per update & --- & 4 & 4 \\
+Passes per round & --- & 1 & 2 \\
+Length & $\le 150$ epochs & 24 rounds & blocks of 6 rounds \\
+Stopping & 15 epochs without a lower select loss & best select round & best select round \\
+Seed & 1337 (second seed 2024) & 2028 & 2041 \\
+\addlinespace
+\multicolumn{4}{@{}l}{\emph{Objective}} \\
+Loss & cross-entropy, 5 columns, equal weight & GRPO & GRPO \\
+Reward & --- & $0.9^{n}$ if landed, else 0\textsuperscript{b} & $0.9^{n}$ if landed, else 0\textsuperscript{b} \\
+Credit & --- & own reward & own + conflict partners'\textsuperscript{c} \\
+Group size $K$ & --- & 8 & 4 \\
+Advantage scale & --- & $1/\mathrm{std}$ of the group's rewards & $1/\mathrm{std}$ of the group's rewards \\
+Clip $\varepsilon$ & --- & 0.2 & 0.2 \\
+Dual clip & --- & none & 3.0 \\
+KL weight $\beta$ & --- & 0.04 & 0.04 \\
+Data weight $\lambda$ & --- & 1.0 & 0.0\textsuperscript{d} \\
+Sentences of the data term & --- & 64 & --- \\
+Speaker temperature & 1 & 1 & 1 \\
+\bottomrule
+\end{tabularx}
+
+\vspace{2pt}
+\begin{minipage}{\linewidth}
+\footnotesize
+\textsuperscript{a}\,Commanded aircraft per batch for windows of 300, 600 and 1{,}200\,s.
+\textsuperscript{b}\,$n$: go-arounds of the flight (at most 2); 0 also after a loss of separation.
+\textsuperscript{c}\,The rewards of the aircraft that lost separation with it in the same draw are added.
+\textsuperscript{d}\,1.0 in the earlier stage D runs; a three-round run with $\lambda=0$ against a control with
+$\lambda=1$ showed no visible effect, so stage D trains without the term from then on.
+\end{minipage}
+\end{table}

@@ -1,0 +1,45 @@
+# source: data/reference_speeds/faa/FAA_TCDS_T00008WI_Rev34.pdf  sha256: 00317751673bb2ec3b346131ef133c115065ceb54b271341c1810ee740ae1bed
+# id: faa_tcds_t00008wi_r34 | FAA | TCDS T00008WI - Learjet Model 45 (Learjet 45, 40, 75) | Revision 34, June 8, 2026
+# url: https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID173477243220260610144929.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+# note: file reused from the reference-speeds pack (docs/reference_speeds/), re-read and re-hashed 2026-11-01.
+
+--- PDF p1, lines 20-24  (match: /^I\. +Model 45 \(Learjet 45\), S/N/)
+I.   Model 45 (Learjet 45), S/N 45-002 thru 45-455 (See NOTE 6), Learjet (Transport Category), Approved
+     September 22, 1997
+
+     Engines                              Two Honeywell (AlliedSignal Engines) TFE731-20R or TFE731-20AR or TFE731-
+                                          20BR-1B turbofan engines, TC E1NM. Eligible part numbers are listed below. Each
+
+--- PDF p2, lines 80-83  (match: /APR \(5 min\.\)\* +3650/)
+                                           Static thrust, standard day, sea level:
+                                           APR (5 min.)*                   3650 lbs.
+                                           Takeoff (5 min.)*               3500 lbs.
+                                             *5 minutes total at takeoff or above
+
+--- PDF p3, lines 191-196  (match: /Takeoff +20,500 lbs\. +21,500 lbs\./)
+                                                                                      A/C modified      A/C modified
+                                                                                      by SB 45-11-4     by SB 45-11-5
+                                                  Ramp               20,750 lbs.        21,750 lbs.       20,750 lbs.
+                                                  Takeoff            20,500 lbs.        21,500 lbs.       20,500 lbs.
+                                 Maximum          Landing            19,200 lbs.        19,200 lbs.       19,200 lbs.
+                                Weight (lbs.)     Zero Fuel          16,000 lbs.        16,000 lbs.       16,500 lbs.
+
+--- PDF p6, lines 356-359  (match: /^II\. Model 45 \(Learjet 40\), S/N/)
+II. Model 45 (Learjet 40), S/N 45-2001 through 45-2133 (see NOTE 6), Learjet (Transport Category), Approved
+    July 11, 2003
+
+     Engines                            Two Honeywell (AlliedSignal Engines) TFE731-20AR or TFE731-20BR-1B turbofan
+
+--- PDF p6, lines 387-390  (match: /APR \(5 min\.\)\* +3650/)
+                                        Static thrust, standard day, sea level:
+                                        APR (5 min.)*                           3650 lbs.
+                                        Takeoff (5 min.)*                       3500 lbs.
+                                          *5 Minutes total at Takeoff or above
+
+--- PDF p8, lines 497-501  (match: /Takeoff +20,350 lbs\. +21,000 lbs\./)
+                                                                                         A/C modified by SB 40-11-1
+
+    Maximum Weight (lbs.)            Ramp                            20,600 lbs.         21,250 lbs.
+                                     Takeoff                         20,350 lbs.         21,000 lbs.
+                                     Landing                         19,200 lbs.         19,200 lbs.

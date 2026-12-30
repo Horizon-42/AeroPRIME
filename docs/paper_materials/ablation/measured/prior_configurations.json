@@ -1,0 +1,112 @@
+{
+ "A": {
+  "run": "prior_base_20261006/B_full_s1337/KMSY",
+  "model": {
+   "d_model": 128,
+   "layers": 4,
+   "heads": 4,
+   "feedforward": 512,
+   "dropout": 0.1,
+   "rope_base": 10000.0
+  },
+  "train": {
+   "tokens_per_batch": 16384,
+   "learning_rate": 0.0003,
+   "weight_decay": 0.01,
+   "warmup_steps": 500,
+   "clip_norm": 1.0,
+   "max_epochs": 30,
+   "patience": 3,
+   "seed": 1337
+  },
+  "parameters_final_design": 985005
+ },
+ "B": {
+  "run": "prior_b21_20261014/C_full_s1337/KMSY with 2 layers",
+  "model": {
+   "d_model": 192,
+   "layers": 2,
+   "heads": 6,
+   "feedforward": 768,
+   "dropout": 0.1,
+   "rope_base": 10000.0
+  },
+  "train": {
+   "tokens_per_batch": 16384,
+   "learning_rate": 0.0003,
+   "weight_decay": 0.01,
+   "warmup_steps": 500,
+   "clip_norm": 1.0,
+   "max_epochs": 150,
+   "patience": 15,
+   "seed": 1337
+  },
+  "parameters_final_design": 1275821
+ },
+ "C": {
+  "run": "prior_b21_20261014/C_full_s1337/KMSY",
+  "model": {
+   "d_model": 192,
+   "layers": 4,
+   "heads": 6,
+   "feedforward": 768,
+   "dropout": 0.1,
+   "rope_base": 10000.0
+  },
+  "train": {
+   "tokens_per_batch": 16384,
+   "learning_rate": 0.0003,
+   "weight_decay": 0.01,
+   "warmup_steps": 500,
+   "clip_norm": 1.0,
+   "max_epochs": 150,
+   "patience": 15,
+   "seed": 1337
+  },
+  "parameters_final_design": 2165549
+ },
+ "D": {
+  "run": "prior_b21_20261014/C_full_s1337/KMSY with 8 layers",
+  "model": {
+   "d_model": 192,
+   "layers": 8,
+   "heads": 6,
+   "feedforward": 768,
+   "dropout": 0.1,
+   "rope_base": 10000.0
+  },
+  "train": {
+   "tokens_per_batch": 16384,
+   "learning_rate": 0.0003,
+   "weight_decay": 0.01,
+   "warmup_steps": 500,
+   "clip_norm": 1.0,
+   "max_epochs": 150,
+   "patience": 15,
+   "seed": 1337
+  },
+  "parameters_final_design": 3945005
+ },
+ "E": {
+  "run": "prior_b21_20261014/E_full_s1337/KMSY",
+  "model": {
+   "d_model": 256,
+   "layers": 4,
+   "heads": 8,
+   "feedforward": 1024,
+   "dropout": 0.1,
+   "rope_base": 10000.0
+  },
+  "train": {
+   "tokens_per_batch": 16384,
+   "learning_rate": 0.0003,
+   "weight_decay": 0.01,
+   "warmup_steps": 500,
+   "clip_norm": 1.0,
+   "max_epochs": 150,
+   "patience": 15,
+   "seed": 1337
+  },
+  "parameters_final_design": 3804845
+ }
+}

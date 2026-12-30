@@ -1,0 +1,3464 @@
+{
+ "schema": "aircraft-reference-speeds-v2",
+ "generated": "2026-09-07",
+ "speed_definition": "FAA Aircraft Characteristics Database Approach_Speed_knot: approach speed at Maximum Allowable Landing Weight, indicated airspeed; minimum/maximum where the FSB gives dual flap-configuration values",
+ "sources": {
+  "faa_acd_2024_10": {
+   "title": "Aircraft Characteristics Database",
+   "publisher": "FAA Office of Airports",
+   "document": "Aircraft Characteristics (October 2024); page last updated 2025-01-07",
+   "url": "https://www.faa.gov/airports/engineering/aircraft_char_database/aircraft_data",
+   "retrieved": "2026-09-07",
+   "sha256": "3e68848b6bb99f9700e25d33c080b993a80dc962d581a391f89aee94b6c8fcb3",
+   "local_path": "data/reference_speeds/faa/FAA-Aircraft-Characteristics-Database-2024-10.xlsx",
+   "readme": "docs/reference_speeds/README.md#faa_acd_2024_10"
+  },
+  "eurocontrol_apd": {
+   "title": "Aircraft Performance Database",
+   "publisher": "EUROCONTROL",
+   "document": "per-type web page, retrieved 2026-09-06",
+   "url": "https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=<TYPE>",
+   "retrieved": "2026-09-06",
+   "sha256": "per file, see docs/reference_speeds/excerpts/eurocontrol_apd_index.csv",
+   "local_path": "data/reference_speeds/eurocontrol/<TYPE>.html",
+   "readme": "docs/reference_speeds/README.md#eurocontrol_apd"
+  },
+  "boeing_737ng_acap_rev_c": {
+   "title": "737 Airplane Characteristics for Airport Planning",
+   "publisher": "Boeing",
+   "document": "D6-58325-7 Rev C, October 2025",
+   "url": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/737NG_REV_C.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "22b1746201262dc34bb3ea46ae710b8802aff5c7df45ee73106f6f5ce9eb65bf",
+   "local_path": "data/reference_speeds/boeing/737NG_REV_C.pdf",
+   "readme": "docs/reference_speeds/README.md#boeing_737ng_acap_rev_c"
+  },
+  "boeing_737cl_acap_rev_e": {
+   "title": "737 Classic Airplane Characteristics for Airport Planning",
+   "publisher": "Boeing",
+   "document": "D6-58325-6 Rev E, November 2023",
+   "url": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/737CL_REV_E.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "abe0baae09d582ecd63c5dd048117fd1ef3812b702c2e3096e0af10c4c8af360",
+   "local_path": "data/reference_speeds/boeing/737CL_REV_E.pdf",
+   "readme": "docs/reference_speeds/README.md#boeing_737cl_acap_rev_e"
+  },
+  "boeing_737max_acap_rev_k": {
+   "title": "737 MAX Airplane Characteristics for Airport Planning",
+   "publisher": "Boeing",
+   "document": "D6-38A004 Rev K, July 2025",
+   "url": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/737MAX_RevK.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "6ac41b3794c19e96ec7413fe45f2cc13f68d748561573a032d13ea2d6a9119ee",
+   "local_path": "data/reference_speeds/boeing/737MAX_RevK.pdf",
+   "readme": "docs/reference_speeds/README.md#boeing_737max_acap_rev_k"
+  },
+  "boeing_757_acap_rev_h": {
+   "title": "757 Airplane Characteristics for Airport Planning",
+   "publisher": "Boeing",
+   "document": "D6-58327 Rev H, December 2024",
+   "url": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/757_Rev_H.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "7f2dde89ecbdecbc8d3254cd4c028d8ece96aae4aa56f8a314406dd996dc4079",
+   "local_path": "data/reference_speeds/boeing/757_Rev_H.pdf",
+   "readme": "docs/reference_speeds/README.md#boeing_757_acap_rev_h"
+  },
+  "boeing_767_acap_rev_k": {
+   "title": "767 Airplane Characteristics for Airport Planning",
+   "publisher": "Boeing",
+   "document": "D6-58328 Rev K, December 2024",
+   "url": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/767_REV_K.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "af2a91f1cba372f09592aadf0b3f60fdc6cd8144034941292b45ddd695d3d3eb",
+   "local_path": "data/reference_speeds/boeing/767_REV_K.pdf",
+   "readme": "docs/reference_speeds/README.md#boeing_767_acap_rev_k"
+  },
+  "boeing_777_acap_rev_e": {
+   "title": "777-200/-200ER/-300 Airplane Characteristics for Airport Planning",
+   "publisher": "Boeing",
+   "document": "D6-58329 Rev E, December 2024",
+   "url": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/777-200-200ER-300_Rev_E.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "ef189aefb353fc15a33866453c51fe2e6251d54a8ca979ba639e9980e5cf19a5",
+   "local_path": "data/reference_speeds/boeing/777-200-200ER-300_Rev_E.pdf",
+   "readme": "docs/reference_speeds/README.md#boeing_777_acap_rev_e"
+  },
+  "boeing_777lr_300er_f_acap_rev_g": {
+   "title": "777-200LR/-300ER/777F Airplane Characteristics for Airport Planning",
+   "publisher": "Boeing",
+   "document": "D6-58329-2 Rev G, December 2024",
+   "url": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/777-200LR-300ER-F_Rev_G.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "9c98f2e9c013615c0eaa9dc87ccb82544b7a3333ed1b725d996e283d50da142a",
+   "local_path": "data/reference_speeds/boeing/777-200LR-300ER-F_Rev_G.pdf",
+   "readme": "docs/reference_speeds/README.md#boeing_777lr_300er_f_acap_rev_g"
+  },
+  "boeing_787_acap_rev_q": {
+   "title": "787 Airplane Characteristics for Airport Planning",
+   "publisher": "Boeing",
+   "document": "D6-58333 Rev Q, October 2025",
+   "url": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/787_ACAP_Rev_Q.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "b9f0398de13da78aa0391b9aefa32b1ecdecf5032d83413381018aeae81c57f6",
+   "local_path": "data/reference_speeds/boeing/787_ACAP_Rev_Q.pdf",
+   "readme": "docs/reference_speeds/README.md#boeing_787_acap_rev_q"
+  },
+  "airbus_ac_a319_0624": {
+   "title": "A319 Aircraft Characteristics - Airport and Maintenance Planning",
+   "publisher": "Airbus",
+   "document": "issue Jun 01/24 (file AC_A319_0624)",
+   "url": "https://www.aircraft.airbus.com/sites/g/files/jlcbta126/files/2024-06/AC_A319_0624.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "c59ecba5b9449e35a0a68bd1ddafcaa69f24261ece7c807f38dcbd2e3b341e9c",
+   "local_path": "data/reference_speeds/airbus/AC_A319_0624.pdf",
+   "readme": "docs/reference_speeds/README.md#airbus_ac_a319_0624"
+  },
+  "airbus_ac_a320_0624": {
+   "title": "A320 Aircraft Characteristics - Airport and Maintenance Planning",
+   "publisher": "Airbus",
+   "document": "issue Jun 01/24 (file AC_A320_0624)",
+   "url": "https://www.aircraft.airbus.com/sites/g/files/jlcbta126/files/2025-01/AC_A320_0624.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "f5cd06dfa3e6fe429301907e38e0470c37599f61bd808c8df47a37d5277836a2",
+   "local_path": "data/reference_speeds/airbus/AC_A320_0624.pdf",
+   "readme": "docs/reference_speeds/README.md#airbus_ac_a320_0624"
+  },
+  "airbus_ac_a321_1223": {
+   "title": "A321 Aircraft Characteristics - Airport and Maintenance Planning",
+   "publisher": "Airbus",
+   "document": "issue Dec 01/23 (file ac_a321_1223)",
+   "url": "https://www.aircraft.airbus.com/sites/g/files/jlcbta126/files/2023-12/ac_a321_1223.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "932dad53c83190f506070bc5b4dbb3af33d24a7c3da858ce3083dc843d3b53f3",
+   "local_path": "data/reference_speeds/airbus/ac_a321_1223.pdf",
+   "readme": "docs/reference_speeds/README.md#airbus_ac_a321_1223"
+  },
+  "airbus_ac_a300_600_dec2009": {
+   "title": "A300-600 Airplane Characteristics for Airport Planning",
+   "publisher": "Airbus",
+   "document": "DEC 01/09",
+   "url": "https://www.aircraft.airbus.com/sites/g/files/jlcbta126/files/2023-02/Airbus-Commercial-Aircraft-AC-A300-600-Dec-2009.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "f656ed63a07fbca17c3755dec452350be750bbab647b4c910f58e448ba88f516",
+   "local_path": "data/reference_speeds/airbus/Airbus-Commercial-Aircraft-AC-A300-600-Dec-2009.pdf",
+   "readme": "docs/reference_speeds/README.md#airbus_ac_a300_600_dec2009"
+  },
+  "embraer_e175_apm": {
+   "title": "Embraer 175 Airport Planning Manual",
+   "publisher": "Embraer",
+   "document": "APM-2259, May 25/18 pages (copy filed as NTSB docket DCA20IA014 Attachment 2)",
+   "url": "https://data.ntsb.gov/Docket/Document/docBLOB?ID=13691419&FileExtension=pdf&FileName=DCA20IA014+Attachment+2+-+Embraer+175+Airport+Planning+Manual-Rel.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "e1df5f7db5849b9f6e6e7800b3f8e61f2321692be25d0a676c09de966daf2c8c",
+   "local_path": "data/reference_speeds/embraer/E175_APM_NTSB_DCA20IA014_Att2.pdf",
+   "readme": "docs/reference_speeds/README.md#embraer_e175_apm"
+  },
+  "bombardier_crj900_apm_r11": {
+   "title": "CRJ900 Airport Planning Manual",
+   "publisher": "Bombardier",
+   "document": "CSP C-020 Rev 11",
+   "url": "https://customer.aero.bombardier.com/webd/BAG/CustSite/BRAD/RACSDocument.nsf/51aae8b2b3bfdf6685256c300045ff31/ec63f8639ff3ab9d85257c1500635bd8/$FILE/ATTQF1EY.pdf/CRJ900APMR11.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "987d2962bd5ac61714a631aef93dd09b582301c25821c65266b81701b9c23ef8",
+   "local_path": "data/reference_speeds/bombardier/CRJ900APMR11.pdf",
+   "readme": "docs/reference_speeds/README.md#bombardier_crj900_apm_r11"
+  },
+  "bombardier_crj200_apm_r8": {
+   "title": "CRJ100/200/440 Airport Planning Manual",
+   "publisher": "Bombardier",
+   "document": "CSP A-020 Rev 8, Jan 10/2016",
+   "url": "https://customer.aero.bombardier.com/webd/BAG/CustSite/BRAD/RACSDocument.nsf/51aae8b2b3bfdf6685256c300045ff31/ec63f8639ff3ab9d85257c1500635bd8/$FILE/ATT1ES4H.pdf/CRJ200APMR8.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "db533e0c559e50b2ff940df11421811e3523ced7b3060dcd80acd797348ccca5",
+   "local_path": "data/reference_speeds/bombardier/CRJ200APMR8.pdf",
+   "readme": "docs/reference_speeds/README.md#bombardier_crj200_apm_r8"
+  },
+  "bombardier_global5000_factsheet": {
+   "title": "Global 5000 Fact Sheet",
+   "publisher": "Bombardier",
+   "document": "served as 2018-10/Global_5000_Fact_Sheet_0.pdf",
+   "url": "https://bombardier.com/en/media/2531/download",
+   "retrieved": "2026-09-07",
+   "sha256": "ce6f73149633d4036398da600015f2c60df7ff992ea401d027208bfa9148da5d",
+   "local_path": "data/reference_speeds/bombardier/Global_5000_Fact_Sheet.pdf",
+   "readme": "docs/reference_speeds/README.md#bombardier_global5000_factsheet"
+  },
+  "pilatus_pc24_factsheet": {
+   "title": "PC-24 - The Super Versatile Jet, Factsheet",
+   "publisher": "Pilatus Aircraft Ltd",
+   "document": "doc code PIL|0823A (August 2023)",
+   "url": "https://www.pilatus-aircraft.com/assets/files/Brochures/PC-24/Pilatus-Aircraft-Ltd-PC-24-Factsheet.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "bd33088166a640dab3e4fe0df20ddfd06f952d8d5b5d57d0d6ad4f944a468280",
+   "local_path": "data/reference_speeds/pilatus/Pilatus-Aircraft-Ltd-PC-24-Factsheet.pdf",
+   "readme": "docs/reference_speeds/README.md#pilatus_pc24_factsheet"
+  },
+  "textron_citation_ascend_product_card": {
+   "title": "Cessna Citation Ascend product card (Model 560XL)",
+   "publisher": "Textron Aviation",
+   "document": "undated product card PDF",
+   "url": "https://cessna.txtav.com/-/media/cessna/files/product-cards/citation/citation_ascend_product_card.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "e32eef00e038e6c38e7b66f1a9ffd45222ff0614edb22f03faf475f6ea4f8ec3",
+   "local_path": "data/reference_speeds/textron/citation_ascend_product_card.pdf",
+   "readme": "docs/reference_speeds/README.md#textron_citation_ascend_product_card"
+  },
+  "textron_skyhawk_product_card": {
+   "title": "Cessna Skyhawk product card (Model 172S)",
+   "publisher": "Textron Aviation",
+   "document": "undated product card PDF",
+   "url": "https://cessna.txtav.com/-/media/cessna/files/product-cards/piston/skyhawk_product_card.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "ff33311f8102476896ebeef76f402b19999ee736ea968e02b1d6f6e62b58fa50",
+   "local_path": "data/reference_speeds/textron/skyhawk_product_card.pdf",
+   "readme": "docs/reference_speeds/README.md#textron_skyhawk_product_card"
+  },
+  "openap_2_4": {
+   "title": "OpenAP aircraft property database",
+   "publisher": "OpenAP (TU Delft)",
+   "document": "openap 2.4, package data files openap/data/aircraft/<type>.yml",
+   "url": "https://github.com/TUDelft-CNS-ATM/openap",
+   "retrieved": "2026-09-07",
+   "sha256": "per file, see docs/reference_speeds/excerpts/openap_2_4_oew.csv",
+   "local_path": "conda env aeroviz: site-packages/openap/data/aircraft/<type>.yml (not copied into data/)",
+   "readme": "docs/reference_speeds/README.md#openap_2_4"
+  },
+  "airbus_a220_acp_issue013": {
+   "title": "A220 Aircraft Characteristics Publication (ACP)",
+   "publisher": "Airbus",
+   "document": "Issue 013-00, 27 November 2025 (BD500-3AB48-13800-00)",
+   "url": "https://www.aircraft.airbus.com/sites/g/files/jlcbta126/files/2025-12/A220-ACP-Issue013-00-27Nov2025.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "ac489084ac6fd0b68f7d8df65bde42f01644442dc6069b9c0562b42bc7ae678b",
+   "local_path": "data/reference_speeds/airbus/A220-ACP-Issue013-00-27Nov2025.pdf",
+   "readme": "docs/reference_speeds/README.md#airbus_a220_acp_issue013"
+  },
+  "bombardier_crj700_apm_r15": {
+   "title": "CRJ700 Airport Planning Manual",
+   "publisher": "Bombardier",
+   "document": "CSP B-020 Rev 15 (page 00-02-01 dated May 20/2010)",
+   "url": "https://customer.aero.bombardier.com/webd/BAG/CustSite/BRAD/RACSDocument.nsf/51aae8b2b3bfdf6685256c300045ff31/ec63f8639ff3ab9d85257c1500635bd8/$FILE/ATTE8Q23.pdf/CRJ700APMR15.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "195e92c0b358f347342a51d4f084a13f721fc099015b82439f7acd22b7ad45ce",
+   "local_path": "data/reference_speeds/bombardier/CRJ700APMR15.pdf",
+   "readme": "docs/reference_speeds/README.md#bombardier_crj700_apm_r15"
+  },
+  "boeing_717_acap_rev_b": {
+   "title": "717-200 Airplane Characteristics for Airport Planning",
+   "publisher": "Boeing",
+   "document": "D6-58330 Rev B, November 2014",
+   "url": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/717.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "5d7310882b997826ec78edc442ce766466710e0870984608dd14860886efa093",
+   "local_path": "data/reference_speeds/boeing/717.pdf",
+   "readme": "docs/reference_speeds/README.md#boeing_717_acap_rev_b"
+  },
+  "bombardier_challenger3500_specs": {
+   "title": "Challenger 3500 product page, Specifications block",
+   "publisher": "Bombardier",
+   "document": "product page (HTML) as served 2026-09-07",
+   "url": "https://bombardier.com/en/aircraft/challenger-3500",
+   "retrieved": "2026-09-07",
+   "sha256": "ca1afcade8cd0ce0be3540769a29771b17425491f8102b80e1d27fda1b18d359",
+   "local_path": "data/reference_speeds/bombardier/bombardier_challenger-3500.html",
+   "readme": "docs/reference_speeds/README.md#bombardier_challenger3500_specs"
+  },
+  "bombardier_challenger650_specs": {
+   "title": "Challenger 650 product page, Specifications block",
+   "publisher": "Bombardier",
+   "document": "product page (HTML) as served 2026-09-07",
+   "url": "https://bombardier.com/en/aircraft/challenger-650",
+   "retrieved": "2026-09-07",
+   "sha256": "fcc96c7b5012771265148e7956e2cb321b548d1a2ccc290f6302da59ce36909b",
+   "local_path": "data/reference_speeds/bombardier/bombardier_challenger-650.html",
+   "readme": "docs/reference_speeds/README.md#bombardier_challenger650_specs"
+  },
+  "bombardier_global6500_specs": {
+   "title": "Global 6500 product page, Specifications block",
+   "publisher": "Bombardier",
+   "document": "product page (HTML) as served 2026-09-07",
+   "url": "https://bombardier.com/en/aircraft/global-6500",
+   "retrieved": "2026-09-07",
+   "sha256": "f4e3b62cfe35759a9fb745781150259aa1f058f938a48beb96c27e403846d886",
+   "local_path": "data/reference_speeds/bombardier/bombardier_global-6500.html",
+   "readme": "docs/reference_speeds/README.md#bombardier_global6500_specs"
+  },
+  "pilatus_pc12_factsheet": {
+   "title": "PC-12 PRO - Just the Facts",
+   "publisher": "Pilatus Aircraft Ltd",
+   "document": "2025 edition (file PC-12-PRO-Just-The-Facts-2025-web.pdf)",
+   "url": "https://www.pilatus-aircraft.com/assets/files/PC-12-PRO-Just-The-Facts-2025-web.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "e19a79473f05458cd83b71807d7b8ddebb8edb557b578086770f311d8f990203",
+   "local_path": "data/reference_speeds/pilatus/PC-12-PRO-Just-The-Facts-2025-web.pdf",
+   "readme": "docs/reference_speeds/README.md#pilatus_pc12_factsheet"
+  },
+  "textron_citation_latitude_product_card": {
+   "title": "Cessna Citation Latitude product card (Model 680A)",
+   "publisher": "Textron Aviation",
+   "document": "undated product card PDF",
+   "url": "https://cessna.txtav.com/-/media/cessna/files/product-cards/citation/citation_latitude_product_card.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "377b8319cd88ed04c02b3a0f27371905f8a68ee2456ed67468ac97908c8972be",
+   "local_path": "data/reference_speeds/textron/citation_latitude_product_card.pdf",
+   "readme": "docs/reference_speeds/README.md#textron_citation_latitude_product_card"
+  },
+  "textron_citation_longitude_product_card": {
+   "title": "Cessna Citation Longitude product card (Model 700)",
+   "publisher": "Textron Aviation",
+   "document": "undated product card PDF",
+   "url": "https://cessna.txtav.com/-/media/cessna/files/product-cards/citation/citation_longitude_product_card.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "a1e9d2e42cfddfb2232d58f8218d275d4af15d5d54ecfd6c483f1143e22d5b6c",
+   "local_path": "data/reference_speeds/textron/citation_longitude_product_card.pdf",
+   "readme": "docs/reference_speeds/README.md#textron_citation_longitude_product_card"
+  },
+  "textron_citation_cj3_gen3_product_card": {
+   "title": "Cessna Citation CJ3 Gen3 product card (Model 525B)",
+   "publisher": "Textron Aviation",
+   "document": "undated product card PDF",
+   "url": "https://cessna.txtav.com/-/media/cessna/files/product-cards/citation/citation_cj3_gen3_product_card.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "c9f1fa1e73ee68e46366c3eed33c34dd5fdb70be8625f8d7c0b72d1dd56780e7",
+   "local_path": "data/reference_speeds/textron/citation_cj3_gen3_product_card.pdf",
+   "readme": "docs/reference_speeds/README.md#textron_citation_cj3_gen3_product_card"
+  },
+  "textron_citation_cj4_gen3_product_card": {
+   "title": "Cessna Citation CJ4 Gen3 product card (Model 525C)",
+   "publisher": "Textron Aviation",
+   "document": "undated product card PDF",
+   "url": "https://cessna.txtav.com/-/media/cessna/files/product-cards/citation/citation_cj4_gen3_product_card.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "9c67bf6a98de659f97841170aff6fd55a98afbeb4369ed58eb4501146a436f30",
+   "local_path": "data/reference_speeds/textron/citation_cj4_gen3_product_card.pdf",
+   "readme": "docs/reference_speeds/README.md#textron_citation_cj4_gen3_product_card"
+  },
+  "textron_citation_m2_gen3_product_card": {
+   "title": "Cessna Citation M2 Gen3 product card (Model 525)",
+   "publisher": "Textron Aviation",
+   "document": "undated product card PDF",
+   "url": "https://cessna.txtav.com/-/media/cessna/files/product-cards/citation/citation_m2_gen3_product_card.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "0ae9432d51f63be557e0e035a7589c1ab951cd79bbc045246ebe92889c96496f",
+   "local_path": "data/reference_speeds/textron/citation_m2_gen3_product_card.pdf",
+   "readme": "docs/reference_speeds/README.md#textron_citation_m2_gen3_product_card"
+  },
+  "textron_caravan_product_card": {
+   "title": "Cessna Caravan product card (Model 208)",
+   "publisher": "Textron Aviation",
+   "document": "undated product card PDF",
+   "url": "https://cessna.txtav.com/-/media/cessna/files/product-cards/turboprop/caravan_product_card.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "37248e00073bee31791ffee44bbea482753187729ac841358a26643a594019ba",
+   "local_path": "data/reference_speeds/textron/caravan_product_card.pdf",
+   "readme": "docs/reference_speeds/README.md#textron_caravan_product_card"
+  },
+  "textron_skylane_product_card": {
+   "title": "Cessna Skylane product card (Model 182T)",
+   "publisher": "Textron Aviation",
+   "document": "undated product card PDF",
+   "url": "https://cessna.txtav.com/-/media/cessna/files/product-cards/piston/skylane_product_card.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "822d777046be61fc264dcf2947d5fb2965601fe90651dc2cbc463e10b75cd7c7",
+   "local_path": "data/reference_speeds/textron/skylane_product_card.pdf",
+   "readme": "docs/reference_speeds/README.md#textron_skylane_product_card"
+  },
+  "textron_king_air_360_product_card": {
+   "title": "Beechcraft King Air 360 product card (Model B300)",
+   "publisher": "Textron Aviation",
+   "document": "undated product card PDF",
+   "url": "https://beechcraft.txtav.com/-/media/beechcraft/files/product-card/king_air_360_product_card.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "36a0ece4210b8487a8999d19a8ed66052420b47f3c8dcc763a3ef60aa3c50b3d",
+   "local_path": "data/reference_speeds/textron/king_air_360_product_card.pdf",
+   "readme": "docs/reference_speeds/README.md#textron_king_air_360_product_card"
+  },
+  "textron_king_air_260_product_card": {
+   "title": "Beechcraft King Air 260 product card (Model B200GT)",
+   "publisher": "Textron Aviation",
+   "document": "undated product card PDF",
+   "url": "https://beechcraft.txtav.com/-/media/beechcraft/files/product-card/king_air_260_product_card.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "ea962cb5c1ce2f596a9ea70912993ec43af19c1caabe9adf2469c770519fefcc",
+   "local_path": "data/reference_speeds/textron/king_air_260_product_card.pdf",
+   "readme": "docs/reference_speeds/README.md#textron_king_air_260_product_card"
+  },
+  "textron_bonanza_product_card": {
+   "title": "Beechcraft Bonanza G36 product card (Model G36)",
+   "publisher": "Textron Aviation",
+   "document": "undated product card PDF",
+   "url": "https://beechcraft.txtav.com/-/media/beechcraft/files/product-card/bonanza_product_card.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "587d951feca2d3b251e537082afa35e6afef70bbadecdcd6eb14a7d40e92addb",
+   "local_path": "data/reference_speeds/textron/bonanza_product_card.pdf",
+   "readme": "docs/reference_speeds/README.md#textron_bonanza_product_card"
+  },
+  "textron_baron_product_card": {
+   "title": "Beechcraft Baron G58 product card (Model G58)",
+   "publisher": "Textron Aviation",
+   "document": "undated product card PDF",
+   "url": "https://beechcraft.txtav.com/-/media/beechcraft/files/product-card/baron_product_card.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "bfef90840da9287bc94fb7f0fb9c539709652f6d4acb77b4cdc2973ad1314cd7",
+   "local_path": "data/reference_speeds/textron/baron_product_card.pdf",
+   "readme": "docs/reference_speeds/README.md#textron_baron_product_card"
+  },
+  "cirrus_sr_series_specs": {
+   "title": "SR Series product page, All Specs block (SR20 / SR22 / SR22T)",
+   "publisher": "Cirrus Aircraft",
+   "document": "product page (HTML) as served 2026-09-07",
+   "url": "https://cirrusaircraft.com/aircraft/sr22/",
+   "retrieved": "2026-09-07",
+   "sha256": "72459d59823f08d426b4ec1966413c00a86a28dbf688f89d4807209a0fa95af7",
+   "local_path": "data/reference_speeds/cirrus/cirrusaircraft_sr22.html",
+   "readme": "docs/reference_speeds/README.md#cirrus_sr_series_specs"
+  },
+  "cirrus_vision_jet_specs": {
+   "title": "Vision Jet (SF50) product page, Aircraft Specifications block",
+   "publisher": "Cirrus Aircraft",
+   "document": "product page (HTML) as served 2026-09-07",
+   "url": "https://cirrusaircraft.com/aircraft/vision-jet/",
+   "retrieved": "2026-09-07",
+   "sha256": "4ef8cbc0a6234fd847a22715f03aa17228399a06ce4778c20243a986920a0332",
+   "local_path": "data/reference_speeds/cirrus/cirrusaircraft_vision-jet.html",
+   "readme": "docs/reference_speeds/README.md#cirrus_vision_jet_specs"
+  },
+  "easa_tcds_sf50_issue6": {
+   "title": "Type Certificate Data Sheet EASA.IM.A.615 - Cirrus SF50",
+   "publisher": "EASA",
+   "document": "TCDS No. EASA.IM.A.615, Issue 6, 01 June 2026",
+   "url": "https://www.easa.europa.eu/en/downloads/24242/en",
+   "retrieved": "2026-09-07",
+   "sha256": "24bae613e45c18994d014957fdd9a5944d3230285f94f51e1f88bc57a37bb738",
+   "local_path": "data/reference_speeds/easa/EASA_TCDS_IM_A_615_SF50_Issue6.pdf",
+   "readme": "docs/reference_speeds/README.md#easa_tcds_sf50_issue6"
+  },
+  "piper_archer_lx_2026": {
+   "title": "2026 Archer LX specification foldover",
+   "publisher": "Piper Aircraft, Inc.",
+   "document": "2026_Archer_LX_Foldover.pdf",
+   "url": "https://www.piper.com/wp-content/uploads/2019/01/2026_Archer_LX_Foldover.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "1c6146ddcfa9a441e5873728edf1f22b64a4bb9207c9981f4df7ae410154d137",
+   "local_path": "data/reference_speeds/piper/2026_Archer_LX_Foldover.pdf",
+   "readme": "docs/reference_speeds/README.md#piper_archer_lx_2026"
+  },
+  "piper_m500_2026": {
+   "title": "2026 M500 brochure",
+   "publisher": "Piper Aircraft, Inc.",
+   "document": "2026_M500_Brochure_V2.pdf",
+   "url": "https://www.piper.com/wp-content/uploads/2019/01/2026_M500_Brochure_V2.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "6c42fcce6686b17548e9068a97c983f14274f803b25e68f152bc27aa066530dc",
+   "local_path": "data/reference_speeds/piper/2026_M500_Brochure_V2.pdf",
+   "readme": "docs/reference_speeds/README.md#piper_m500_2026"
+  },
+  "diamond_da40ng_folder_2025": {
+   "title": "DA40 NG Product Folder 2025",
+   "publisher": "Diamond Aircraft Industries",
+   "document": "DA40_NG_Product_Folder_2025_SCREEN.pdf",
+   "url": "https://www.diamondaircraft.com/fileadmin/diamondaircraft/documents/da40/DA40_NG_Product_Folder_2025_SCREEN.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "f9512ef36cf7e6277aa42d13c87617a19dd7eed63789c24c462d6e2e9d9895d3",
+   "local_path": "data/reference_speeds/diamond/DA40_NG_Product_Folder_2025_SCREEN.pdf",
+   "readme": "docs/reference_speeds/README.md#diamond_da40ng_folder_2025"
+  },
+  "dassault_falcon2000lxs_backgrounder": {
+   "title": "Falcon 2000LXS Backgrounder",
+   "publisher": "Dassault Aviation",
+   "document": "Falcon-2000LXS-Backgrounder.pdf (served from /app/uploads/2023/02/)",
+   "url": "https://www.dassaultfalcon.com/app/uploads/2023/02/Falcon-2000LXS-Backgrounder.pdf",
+   "retrieved": "2026-09-07",
+   "sha256": "55e2f344889141b387259998fe2a205f64bb01b7c1e36dc6fca2b9f2dc8b0ab3",
+   "local_path": "data/reference_speeds/dassault/Falcon-2000LXS-Backgrounder.pdf",
+   "readme": "docs/reference_speeds/README.md#dassault_falcon2000lxs_backgrounder"
+  },
+  "faa_tcds_a50nm_rev16": {
+   "title": "Type Certificate Data Sheet A50NM - Falcon 2000, Falcon 2000EX",
+   "publisher": "FAA",
+   "document": "TCDS A50NM Revision 16, 11/13/2025",
+   "url": "https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID173314097720251113164846.0001",
+   "retrieved": "2026-09-23",
+   "sha256": "f3952bdd89e69257e863312293fa4c3fb1480f3a031e9fed50a2b67bc6ad70be",
+   "local_path": "data/reference_speeds/faa/FAA_TCDS_A50NM_Rev16.pdf",
+   "readme": "docs/reference_speeds/README.md#faa_tcds_a50nm_rev16"
+  },
+  "faa_tcds_t00008wi_rev34": {
+   "title": "Type Certificate Data Sheet T00008WI - Learjet Model 45",
+   "publisher": "FAA",
+   "document": "TCDS T00008WI Revision 34, 06/08/2026",
+   "url": "https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID173477243220260610144929.0001",
+   "retrieved": "2026-09-23",
+   "sha256": "00317751673bb2ec3b346131ef133c115065ceb54b271341c1810ee740ae1bed",
+   "local_path": "data/reference_speeds/faa/FAA_TCDS_T00008WI_Rev34.pdf",
+   "readme": "docs/reference_speeds/README.md#faa_tcds_t00008wi_rev34"
+  },
+  "easa_tcds_a062_issue10": {
+   "title": "Type Certificate Data Sheet EASA.A.062 - Mystère-Falcon 50, Mystère-Falcon 900, Falcon 900EX",
+   "publisher": "EASA",
+   "document": "TCDS No. EASA.A.062, Issue 10, 15 September 2026",
+   "url": "https://www.easa.europa.eu/en/downloads/7401/en",
+   "retrieved": "2026-09-23",
+   "sha256": "d42d1e5425ae4718eb1077a530b7d0c9e17c4e52520923c1ba0bf0c5a739ed5a",
+   "local_path": "data/reference_speeds/easa/EASA_TCDS_A_062_MF50_MF900_F900EX_Issue10.pdf",
+   "readme": "docs/reference_speeds/README.md#easa_tcds_a062_issue10"
+  },
+  "faa_tcds_a46eu_rev23": {
+   "title": "Type Certificate Data Sheet A46EU - Mystère-Falcon 50, Mystère-Falcon 900, Falcon 900EX",
+   "publisher": "FAA",
+   "document": "TCDS A46EU Revision 23, 01/16/2026",
+   "url": "https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID108734422520260121164435.0001",
+   "retrieved": "2026-09-23",
+   "sha256": "a8c444d8dfaef39fb0e21178267facb2c7946729af6b486378b9c546d9b4dc06",
+   "local_path": "data/reference_speeds/faa/FAA_TCDS_A46EU_Rev23.pdf",
+   "readme": "docs/reference_speeds/README.md#faa_tcds_a46eu_rev23"
+  },
+  "easa_tcds_im_a_085_issue05": {
+   "title": "Type Certificate Data Sheet EASA.IM.A.085 - Hawker series (HS.125)",
+   "publisher": "EASA",
+   "document": "TCDS No. EASA.IM.A.085, Issue 05, 27 September 2018",
+   "url": "https://www.easa.europa.eu/en/downloads/7356/en",
+   "retrieved": "2026-09-23",
+   "sha256": "acde0ab102659c6f8ebe90e74e36c87fef776a4e7bcbea7e2a80affb1bf615b1",
+   "local_path": "data/reference_speeds/easa/EASA_TCDS_IM_A_085_Hawker_Issue05.pdf",
+   "readme": "docs/reference_speeds/README.md#easa_tcds_im_a_085_issue05"
+  },
+  "faa_tcds_a3eu_rev44": {
+   "title": "Type Certificate Data Sheet A3EU - Hawker series (HS.125)",
+   "publisher": "FAA",
+   "document": "TCDS A3EU Revision 44, 11/06/2017",
+   "url": "https://drs.faa.gov/browse/excelExternalWindow/5871EF1C07FE2CFC862581D300724B70.0001",
+   "retrieved": "2026-09-23",
+   "sha256": "b771840f4c82b7d83a1ca8c836666a50b46b7c63ab48242c3f9090e46a670dae",
+   "local_path": "data/reference_speeds/faa/FAA_TCDS_A3EU_Rev44.pdf",
+   "readme": "docs/reference_speeds/README.md#faa_tcds_a3eu_rev44"
+  },
+  "gulfstream_g600_specs": {
+   "title": "G600 product page, Weights block",
+   "publisher": "Gulfstream Aerospace",
+   "document": "product page (HTML) as served 2026-09-23",
+   "url": "https://www.gulfstream.com/en/aircraft/gulfstream-g600/",
+   "retrieved": "2026-09-23",
+   "sha256": "2bf221ef14e3b9bb38768f44b8d1fc4cc0ed0968959555907dd295a0bdc82626",
+   "local_path": "data/reference_speeds/gulfstream/gulfstream_g600.html",
+   "readme": "docs/reference_speeds/README.md#gulfstream_g600_specs"
+  },
+  "gulfstream_g500_specs": {
+   "title": "G500 product page, Weights block",
+   "publisher": "Gulfstream Aerospace",
+   "document": "product page (HTML) as served 2026-09-23",
+   "url": "https://www.gulfstream.com/en/aircraft/gulfstream-g500/",
+   "retrieved": "2026-09-23",
+   "sha256": "511b4a86108d8b980395fc6c6a68eaf9fdbd4a105f385867f530afe4c0e95715",
+   "local_path": "data/reference_speeds/gulfstream/gulfstream_g500.html",
+   "readme": "docs/reference_speeds/README.md#gulfstream_g500_specs"
+  },
+  "faa_tcds_t00003ny_rev24": {
+   "title": "Type Certificate Data Sheet T00003NY - Bombardier BD-700-1A10, BD-700-1A11, BD-700-2A12",
+   "publisher": "FAA",
+   "document": "TCDS T00003NY Revision 24, 12/19/2025",
+   "url": "https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID116658665820251219185513.0001",
+   "retrieved": "2026-09-23",
+   "sha256": "2e6cd88f2bdcb6228eecb078ba3f9ce9efc309a582709a4d0c2b5abec2965dc5",
+   "local_path": "data/reference_speeds/faa/FAA_TCDS_T00003NY_Rev24.pdf",
+   "readme": "docs/reference_speeds/README.md#faa_tcds_t00003ny_rev24"
+  },
+  "easa_tcds_im_a_207_issue10": {
+   "title": "Type Certificate Data Sheet EASA.IM.A.207 - Cessna 500 to 560XL",
+   "publisher": "EASA",
+   "document": "TCDS No. EASA.IM.A.207, Issue 10, 06 July 2022",
+   "url": "https://www.easa.europa.eu/en/downloads/7244/en",
+   "retrieved": "2026-09-23",
+   "sha256": "a2c8fcdc55214623d33de8d65eb653726cc237d2b8d8cb7bc466e955808a48bd",
+   "local_path": "data/reference_speeds/easa/EASA_TCDS_IM_A_207_Cessna_500_560XL_Issue10.pdf",
+   "readme": "docs/reference_speeds/README.md#easa_tcds_im_a_207_issue10"
+  },
+  "faa_tcds_a22ce_rev74": {
+   "title": "Type Certificate Data Sheet A22CE - Cessna 500, 550, S550, 552, 560, 560XL",
+   "publisher": "FAA",
+   "document": "TCDS A22CE Revision 74, 12/08/2025",
+   "url": "https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID132119292720251209201014.0001",
+   "retrieved": "2026-09-23",
+   "sha256": "006dc82b5d0c0be00ed8888b0cda08de5f1874ed5f9b3e496ff480e843476de9",
+   "local_path": "data/reference_speeds/faa/FAA_TCDS_A22CE_Rev74.pdf",
+   "readme": "docs/reference_speeds/README.md#faa_tcds_a22ce_rev74"
+  },
+  "easa_tcds_a155_issue17": {
+   "title": "Type Certificate Data Sheet EASA.A.155 - Dassault Falcon 7X",
+   "publisher": "EASA",
+   "document": "TCDS No. EASA.A.155, Issue 17, 23 July 2025",
+   "url": "https://www.easa.europa.eu/en/downloads/7288/en",
+   "retrieved": "2026-09-23",
+   "sha256": "6e988bab072039a44ad53b9c6464cc25ed380ef9cf0833da708f5e97c50bc80a",
+   "local_path": "data/reference_speeds/easa/EASA_TCDS_A_155_Falcon7X_Issue17.pdf",
+   "readme": "docs/reference_speeds/README.md#easa_tcds_a155_issue17"
+  },
+  "easa_tcds_a173_issue1": {
+   "title": "Type Certificate Data Sheet EASA.A.173 - Dassault Falcon 10",
+   "publisher": "EASA",
+   "document": "TCDS No. EASA.A.173, Issue 1, 09 October 2009",
+   "url": "https://www.easa.europa.eu/en/downloads/7270/en",
+   "retrieved": "2026-09-23",
+   "sha256": "8bbf314c85a8e2a1f1d11c9570ece2c1b0ba46c0aa74ad4ec4011924e0bd25ca",
+   "local_path": "data/reference_speeds/easa/EASA_TCDS_A_173_Falcon10_Issue1.pdf",
+   "readme": "docs/reference_speeds/README.md#easa_tcds_a173_issue1"
+  }
+ },
+ "min_mass_classes": {
+  "business_jet": {
+   "members": [
+    "SF50",
+    "C25M",
+    "C25B",
+    "C550",
+    "C25C",
+    "PC24",
+    "FA10",
+    "C56X",
+    "LJ45",
+    "H25B",
+    "C68A",
+    "C700",
+    "CL35",
+    "FA50",
+    "CL60",
+    "F2TH",
+    "F900",
+    "FA7X",
+    "FA8X",
+    "GA5C",
+    "GA6C",
+    "GL5T",
+    "GLEX",
+    "GLF6"
+   ],
+   "note": "The user, 2026-11-14: a business jet with no published minimum mass takes the median min_mass_kg / malw_kg of these business jets: every business jet of this table with a minimum mass (computed by aircraft.reference_speeds; 0.655 on 2026-11-14). Derived, not published."
+  },
+  "airliner": {
+   "members": [
+    "E145",
+    "CRJ2",
+    "CRJ7",
+    "E170",
+    "CRJ9",
+    "E75L",
+    "E75S",
+    "E190",
+    "B712",
+    "B735",
+    "BCS1",
+    "B734",
+    "B737",
+    "BCS3",
+    "A319",
+    "A320",
+    "B738",
+    "A20N",
+    "B38M",
+    "B739",
+    "B39M",
+    "A321",
+    "A21N",
+    "B752",
+    "B762",
+    "A306",
+    "B763",
+    "B788",
+    "A332",
+    "A333",
+    "A343",
+    "B789",
+    "A359",
+    "B772",
+    "B77W"
+   ],
+   "note": "The user, 2026-11-14: an airliner with no published minimum mass takes the median min_mass_kg / malw_kg of these airliners: every regional or transport jet of this table with a minimum mass (computed by aircraft.reference_speeds; 0.642 on 2026-11-14). Derived, not published."
+  }
+ },
+ "types": {
+  "B38M": {
+   "approach_speed_kt": 145,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 145,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "Depending on flaps configuration and MALW, AAC could be C. AAC validated by Flight Standardization Board (FSB) report. Flap reading (FAA definitions sheet): the 140 kt minimum is the optimum (full) landing-flap value; the 145 kt maximum applies at a reduced landing flap setting.",
+   "malw_kg": 69309,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 152,800",
+   "min_mass_kg": 45000,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/b38m.yml; the Boeing 737 MAX ACAP D6-38A004 Rev K publishes no OPERATING EMPTY WEIGHT row",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 145
+    },
+    {
+     "source": "boeing_737max_acap_rev_k",
+     "mlw_kg": 69308,
+     "note": "2.1.2 Model 737-8 MAX DESIGN LANDING WEIGHT 152,800 lb (69,308 kg), highest weight variant; no approach speed is published"
+    }
+   ]
+  },
+  "B737": {
+   "approach_speed_kt": 130,
+   "approach_speed_min_kt": 130,
+   "approach_speed_max_kt": 130,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 58604,
+   "malw_source": "boeing_737ng_acap_rev_c",
+   "malw_note": "ANOMALY: the FAA row (Boeing 737-700) reads MALW_lb 145,600 (66,043 kg), which is the 737-7 (MAX 7) MAX DESIGN LANDING WEIGHT (Boeing D6-38A004 Rev K 2.1.1) and no 737-700 figure. Boeing D6-58325-7 Rev C section 2.1.2 gives the 737-700 129,200 lb = 58,604 kg in the weight variant whose MAX DESIGN TAKEOFF WEIGHT 154,500 lb is the FAA row's MTOW; that value is used here instead of the FAA cell (user 2026-09-26).",
+   "min_mass_kg": 37648,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "boeing_737ng_acap_rev_c",
+   "min_mass_note": "2.1.2 Model 737-700/-700W/-700C baseline mixed-class OEW 83,000 lb",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 137
+    },
+    {
+     "source": "boeing_737ng_acap_rev_c",
+     "mlw_kg": 58604,
+     "note": "2.1.2 Model 737-700 MAX DESIGN LANDING WEIGHT 129,200 lb (58,604 kg), the weight variant whose MAX DESIGN TAKEOFF WEIGHT 154,500 lb is the FAA row's MTOW; the FAA MALW of 145,600 lb is the 737-7's (D6-38A004 Rev K 2.1.1, as the FAA B37M row carries), so this figure is the one carried as malw_kg since 2026-09-26; no approach speed is published"
+    }
+   ]
+  },
+  "B738": {
+   "approach_speed_kt": 144,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 144,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "Depending on flaps configuration and MALW, AAC could be C. AAC validated by Flight Standardization Board (FSB) report. Flap reading (FAA definitions sheet): the 140 kt minimum is the optimum (full) landing-flap value; the 144 kt maximum applies at a reduced landing flap setting.",
+   "malw_kg": 66349,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 146,275",
+   "min_mass_kg": 41412,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "boeing_737ng_acap_rev_c",
+   "min_mass_note": "2.1.3 Model 737-800/-800W baseline mixed-class OEW 91,300 lb; the 737-800BCF freighter conversion in the same table is 85,500 lb (38,800 kg)",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 147
+    },
+    {
+     "source": "boeing_737ng_acap_rev_c",
+     "mlw_kg": 66360,
+     "note": "2.1.3 Model 737-800 MAX DESIGN LANDING WEIGHT 146,300 lb (66,360 kg), highest weight variant; no approach speed is published"
+    }
+   ]
+  },
+  "E75L": {
+   "approach_speed_kt": 126,
+   "approach_speed_min_kt": 126,
+   "approach_speed_max_kt": 126,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 34000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 74,957",
+   "min_mass_kg": 21500,
+   "min_mass_kind": "BOW",
+   "min_mass_source": "embraer_e175_apm",
+   "min_mass_note": "Table 2.1 BOW, standard configuration: 21,500 kg (47,399 lb) for STD/LR/LL; the AR model is 22,500 kg",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": null,
+     "note": "the Eurocontrol Aircraft Performance Database has no entry for this designator (the page returns 'No ICAO')"
+    },
+    {
+     "source": "embraer_e175_apm",
+     "mlw_kg": 34000,
+     "note": "Table 2.1 MLW 34,000 kg (74,957 lb) STD/LR/LL, 34,100 kg AR; matches the FAA MALW exactly. No approach speed is published"
+    }
+   ]
+  },
+  "B739": {
+   "approach_speed_kt": 149,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 149,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "Depending on flaps configuration and MALW, AAC could be C. AAC validated by Flight Standardization Board (FSB) report. Flap reading (FAA definitions sheet): the 140 kt minimum is the optimum (full) landing-flap value; the 149 kt maximum applies at a reduced landing flap setting.",
+   "malw_kg": 71350,
+   "malw_source": "boeing_737ng_acap_rev_c",
+   "malw_note": "ANOMALY: the FAA row's MALW_lb cell reads 71400, which is the kilogram figure, not pounds. Boeing D6-58325-7 Rev C section 2.1.5 gives the 737-900ER (with winglets) MAX DESIGN LANDING WEIGHT as 157,300 lb = 71,350 kg, and that value is used here instead of the FAA cell.",
+   "min_mass_kg": 42900,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "boeing_737ng_acap_rev_c",
+   "min_mass_note": "2.1.4 Model 737-900/-900W baseline mixed-class OEW 94,580 lb; the 737-900ER in 2.1.5 is 98,495 lb (44,676 kg)",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 150
+    },
+    {
+     "source": "boeing_737ng_acap_rev_c",
+     "mlw_kg": 71350,
+     "note": "2.1.5 Model 737-900ER with winglets MAX DESIGN LANDING WEIGHT 157,300 lb (71,350 kg); no approach speed is published"
+    }
+   ]
+  },
+  "A319": {
+   "approach_speed_kt": 126,
+   "approach_speed_min_kt": 126,
+   "approach_speed_max_kt": 126,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 61000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 134,482",
+   "min_mass_kg": 40800,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/a319.yml; Airbus Aircraft Characteristics documents publish no OEW",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 130
+    },
+    {
+     "source": "airbus_ac_a319_0624",
+     "vat_kt": 126,
+     "mlw_kg": 62500,
+     "note": "subject 3-5-0: final approach speed 126 kt at MLW 62,500 kg (137,789 lb), AAC C. Subject 2-1-1 shows both 61,000 kg and 62,500 kg MLW weight variants; the FAA MALW 134,482 lb is the 61,000 kg variant"
+    }
+   ]
+  },
+  "CRJ9": {
+   "approach_speed_kt": 141,
+   "approach_speed_min_kt": 132,
+   "approach_speed_max_kt": 141,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "Long Range version has an increased MALW, such that CRJ9 approach Category falls into D. AAC validated by Flight Standardization Board (FSB) report. Flap reading: 141 kt is the value at the Long Range MALW; 132 kt is the lower FSB value.",
+   "malw_kg": 33339,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 73,500",
+   "min_mass_kg": 20412,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "bombardier_crj900_apm_r11",
+   "min_mass_note": "00-02-01 Minimum Flight Weight 45,000 lb, both CL-600-2D24 and -2D15",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 135
+    },
+    {
+     "source": "bombardier_crj900_apm_r11",
+     "vat_kt": 139.5,
+     "mlw_kg": 33340,
+     "note": "VREF read off Figure 3 (00-03-03, PDF page 118), '5000 ft & below' line, flaps 45/slats extended, at MLW 33,340 kg: 139.5 +/- 1 kt. See excerpts/bombardier_CRJ900_fig3_reading.md"
+    }
+   ]
+  },
+  "A321": {
+   "approach_speed_kt": 142,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 142,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "The final approach speed is 140 knot at a MALW of 166,449 lb and classifies the aircraft into the AAC C while approach speed is 142 knot at a MALW of 171,520 lb and classifies into the AAC D. AAC validated by Flight Standardization Board (FSB) report. Flap reading: the dual value is by landing weight, not flap setting: 140 kt at MALW 166,449 lb (AAC C), 142 kt at MALW 171,520 lb (AAC D). Stated approximation: both values are scaled from the single malw_kg (77,800 kg); the 140 kt lower edge, quoted at 75,500 kg, is therefore ~1.5 % low at any mass (permissive).",
+   "malw_kg": 77800,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 171,520",
+   "min_mass_kg": 48500,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/a321.yml; Airbus Aircraft Characteristics documents publish no OEW",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 141
+    },
+    {
+     "source": "airbus_ac_a321_1223",
+     "vat_kt": 142,
+     "mlw_kg": 77800,
+     "note": "subject 3-5-0: 140 kt at MLW 75,500 kg (AAC C) and 142 kt at MLW 77,800 kg (AAC D) for A321-100/-200; the FAA min/max pair 140/142 kt is exactly these two"
+    }
+   ]
+  },
+  "A320": {
+   "approach_speed_kt": 136,
+   "approach_speed_min_kt": 136,
+   "approach_speed_max_kt": 136,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 66000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 145,505",
+   "min_mass_kg": 42600,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/a320.yml; Airbus Aircraft Characteristics documents publish no OEW",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 137
+    },
+    {
+     "source": "airbus_ac_a320_0624",
+     "vat_kt": 136,
+     "mlw_kg": 66000,
+     "note": "subject 3-5-0: final approach speed 136 kt at MLW 66,000 kg (145,505 lb), AAC C; matches the FAA speed and MALW exactly"
+    }
+   ]
+  },
+  "A21N": {
+   "approach_speed_kt": 136,
+   "approach_speed_min_kt": 136,
+   "approach_speed_max_kt": 136,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 79200,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 174,606",
+   "min_mass_kg": 50000,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/a21n.yml; Airbus Aircraft Characteristics documents publish no OEW",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 140
+    },
+    {
+     "source": "airbus_ac_a321_1223",
+     "vat_kt": 136,
+     "mlw_kg": 79200,
+     "note": "subject 3-5-0: A321neo final approach speed 136 kt at MLW 79,200 kg (174,606 lb), AAC C; matches the FAA speed and MALW exactly"
+    }
+   ]
+  },
+  "B39M": {
+   "approach_speed_kt": 150,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 150,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "Depending on flaps configuration and MALW, AAC could be C. AAC validated by Flight Standardization Board (FSB) report. Flap reading (FAA definitions sheet): the 140 kt minimum is the optimum (full) landing-flap value; the 150 kt maximum applies at a reduced landing flap setting.",
+   "malw_kg": 74344,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 163,900",
+   "min_mass_kg": 45000,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/b39m.yml; the Boeing 737 MAX ACAP D6-38A004 Rev K publishes no OPERATING EMPTY WEIGHT row",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 150
+    },
+    {
+     "source": "boeing_737max_acap_rev_k",
+     "mlw_kg": 74343,
+     "note": "2.1.5 Model 737-9 MAX DESIGN LANDING WEIGHT 163,900 lb (74,343 kg), highest weight variant; no approach speed is published"
+    }
+   ]
+  },
+  "A20N": {
+   "approach_speed_kt": 137,
+   "approach_speed_min_kt": 137,
+   "approach_speed_max_kt": 137,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 67400,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 148,591",
+   "min_mass_kg": 44300,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/a20n.yml; Airbus Aircraft Characteristics documents publish no OEW",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 135
+    },
+    {
+     "source": "airbus_ac_a320_0624",
+     "vat_kt": 131.5,
+     "mlw_kg": 67400,
+     "note": "subject 3-5-0: A320neo final approach speed 131.5 kt at MLW 67,400 kg (148,592 lb), AAC C; the FAA MALW 148,591 lb is the same weight, but the FAA speed is 137 kt"
+    }
+   ]
+  },
+  "C56X": {
+   "approach_speed_kt": 116,
+   "approach_speed_min_kt": 116,
+   "approach_speed_max_kt": 116,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "According to FSB data, If flaps configuration is set for 15 or 20 degrees (not full flaps), AAC is C. Flap reading: 116 kt is the full-flap value; with flaps at 15 or 20 degrees the FSB puts the aircraft in AAC C (>= 121 kt).",
+   "malw_kg": 8482,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 18,700",
+   "min_mass_kg": 5625,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "easa_tcds_im_a_207_issue10",
+   "min_mass_note": "p53 Model 560XL: Minimum Weight Inflight 12,400 lb. (5,625 kg). Replaces the Citation Ascend card's basic operating weight 13,060 lb (5,924 kg) under the MFW-first preference order",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 117
+    },
+    {
+     "source": "textron_citation_ascend_product_card",
+     "mlw_kg": 8482,
+     "note": "Citation Ascend page: Maximum Landing Weight 18,700 lb (8,482 kg), matches the FAA MALW exactly; no approach speed is published on the product card"
+    },
+    {
+     "source": "faa_tcds_a22ce_rev74",
+     "note": "p22 Model 560XL S/N 560-5001 thru 560-6000: Minimum Weight In-flight 12,400 lbs. - the same figure; 12,800 lbs is printed below the later serial groups"
+    }
+   ]
+  },
+  "B763": {
+   "approach_speed_kt": 140,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 140,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 145150,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 320,000",
+   "min_mass_kg": 84540,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "boeing_767_acap_rev_k",
+   "min_mass_note": "2.1.3 Model 767-300 spec OEW 186,380 lb, the lowest column across the 767-300 / -300ER / -300 Freighter tables",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 140
+    },
+    {
+     "source": "boeing_767_acap_rev_k",
+     "mlw_kg": 145149,
+     "note": "2.1.4 Model 767-300ER MAX DESIGN LANDING WEIGHT 320,000 lb (145,149 kg), matches the FAA MALW; no approach speed is published"
+    }
+   ]
+  },
+  "B752": {
+   "approach_speed_kt": 137,
+   "approach_speed_min_kt": 137,
+   "approach_speed_max_kt": 137,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 89811,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 198,000",
+   "min_mass_kg": 56748,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "boeing_757_acap_rev_h",
+   "min_mass_note": "2.1.1 Model 757-200 (RB211) spec OEW 125,110 lb, the lowest passenger column; the 757-200PF freighter in 2.1.3 is 114,000 lb (51,709 kg)",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 130
+    },
+    {
+     "source": "boeing_757_acap_rev_h",
+     "mlw_kg": 89811,
+     "note": "2.1.1 Model 757-200 MAX DESIGN LANDING WEIGHT 198,000 lb (89,811 kg) baseline (matches the FAA MALW); the highest variant is 210,000 lb. No approach speed is published"
+    }
+   ]
+  },
+  "E170": {
+   "approach_speed_kt": 124,
+   "approach_speed_min_kt": 124,
+   "approach_speed_max_kt": 124,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 33300,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 73,413",
+   "min_mass_kg": 21140,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/e170.yml",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 130
+    }
+   ]
+  },
+  "E190": {
+   "approach_speed_kt": 124,
+   "approach_speed_min_kt": 124,
+   "approach_speed_max_kt": 124,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 43000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 94,799",
+   "min_mass_kg": 27753,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/e190.yml",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 131
+    }
+   ]
+  },
+  "GLF5": {
+   "approach_speed_kt": 136,
+   "approach_speed_min_kt": 136,
+   "approach_speed_max_kt": 136,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report. Corrected wheelbase using a Gulfstream GV Operating Manual.",
+   "malw_kg": 34156,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 75,300",
+   "min_mass_kg": null,
+   "min_mass_kind": null,
+   "min_mass_source": null,
+   "min_mass_note": "no published figure found. gulfstream.com no longer serves a Gulfstream V / G550 aircraft page (HTTP 403 AccessDenied, checked 2026-09-07), Gulfstream airport planning manuals sit behind the MyGulfstream login, and OpenAP 2.4 has no glf5.yml. Third-party compilations quote 48,300 lb but they are not manufacturer publications, so nothing is recorded here",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 140
+    }
+   ],
+   "min_mass_class": "business_jet"
+  },
+  "GLF6": {
+   "approach_speed_kt": 137,
+   "approach_speed_min_kt": 137,
+   "approach_speed_max_kt": 137,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report. Registration count does not include G650ER (288 G650ERs in US registry).",
+   "malw_kg": 37875,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 83,500",
+   "min_mass_kg": 24000,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/glf6.yml; the gulfstream.com G650/G650ER page now redirects to the G800 and publishes no weights",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": null,
+     "note": "the Eurocontrol Aircraft Performance Database has no entry for this designator (the page returns 'No ICAO')"
+    }
+   ]
+  },
+  "A306": {
+   "approach_speed_kt": 137,
+   "approach_speed_min_kt": 137,
+   "approach_speed_max_kt": 137,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 137996,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 304,230",
+   "min_mass_kg": 86727,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "airbus_ac_a300_600_dec2009",
+   "min_mass_note": "chapter 2.1, A300B4-600 Estimated Operational Empty Weight with GE CF6-80 engines, 86,727 kg (191,198 lb) - the lowest passenger column; the A300C4-600 Freight version is 83,347 kg",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 139
+    },
+    {
+     "source": "airbus_ac_a300_600_dec2009",
+     "mlw_kg": 138000,
+     "note": "chapter 2.1 A300B4-600 MLW 138,000 kg (304,230 lb), matches the FAA MALW exactly; the A300B4-600R is 140,000 kg. Chapter 3.5.1 'Landing Approach Speed At 1.3 Vs' is a chart that was NOT read for this pack"
+    }
+   ]
+  },
+  "C25A": {
+   "approach_speed_kt": 114,
+   "approach_speed_min_kt": 114,
+   "approach_speed_max_kt": 114,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 5228,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 11,525",
+   "min_mass_kg": null,
+   "min_mass_kind": null,
+   "min_mass_source": null,
+   "min_mass_note": "no published figure found. Textron Aviation has retired the Citation CJ2 / Model 525A product page (cessna.txtav.com/en/citation/cj2 returns HTTP 404, checked 2026-09-07) and OpenAP 2.4 has no c25a.yml",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 110
+    }
+   ],
+   "min_mass_class": "business_jet"
+  },
+  "LJ45": {
+   "approach_speed_kt": 123,
+   "approach_speed_min_kt": 123,
+   "approach_speed_max_kt": 123,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 8709,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 19,200",
+   "min_mass_kg": 6350,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "faa_tcds_t00008wi_rev34",
+   "min_mass_note": "p3, I. Model 45 (Learjet 45): Min. Flight Weight 14,000 lbs. in all three weight columns (basic, SB 45-11-4, SB 45-11-5); printed in pounds only, 14,000 lb = 6,350 kg",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 140
+    }
+   ]
+  },
+  "PC24": {
+   "approach_speed_kt": 107,
+   "approach_speed_min_kt": 107,
+   "approach_speed_max_kt": 107,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 7666,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 16,900",
+   "min_mass_kg": 5244,
+   "min_mass_kind": "BOW",
+   "min_mass_source": "pilatus_pc24_factsheet",
+   "min_mass_note": "WEIGHTS block: Basic operating weight 11,561 lb, executive configuration 6 seat, incl. one pilot",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": null,
+     "note": "the Eurocontrol Aircraft Performance Database has no entry for this designator (the page returns 'No ICAO')"
+    },
+    {
+     "source": "pilatus_pc24_factsheet",
+     "mlw_kg": 7865,
+     "note": "factsheet Maximum landing weight 17,340 lb (7,865 kg) for the current PC-24; the FAA MALW 16,900 lb is the earlier certification. No approach speed is published (the factsheet gives landing-configuration stall speed 83 KIAS at MLW)"
+    }
+   ]
+  },
+  "A333": {
+   "approach_speed_kt": 137,
+   "approach_speed_min_kt": 137,
+   "approach_speed_max_kt": 137,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 187000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 412,264",
+   "min_mass_kg": 122780,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/a333.yml; Airbus Aircraft Characteristics documents publish no OEW",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 140
+    }
+   ]
+  },
+  "C172": {
+   "approach_speed_kt": 62,
+   "approach_speed_min_kt": 62,
+   "approach_speed_max_kt": 62,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1111,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 2,450",
+   "min_mass_kg": 762,
+   "min_mass_kind": "BEW",
+   "min_mass_source": "textron_skyhawk_product_card",
+   "min_mass_note": "WEIGHTS block: Basic Empty Weight 1,680 lb, current Model 172S Skyhawk",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 65
+    },
+    {
+     "source": "textron_skyhawk_product_card",
+     "mlw_kg": 1157,
+     "note": "product card Max Takeoff Weight 2,550 lb (1,157 kg); no separate landing weight is printed on the card, the model page gives Maximum Landing Weight 2,550 lb, against the FAA MALW of 2,450 lb. No approach speed is published"
+    }
+   ]
+  },
+  "B772": {
+   "approach_speed_kt": 140,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 140,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 213188,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 470,000",
+   "min_mass_kg": 133084,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "boeing_777_acap_rev_e",
+   "min_mass_note": "2.1.3 Model 777-200 (Rolls-Royce) baseline spec OEW 293,400 lb, the lowest column across the GE / PW / RR tables",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 140
+    },
+    {
+     "source": "boeing_777_acap_rev_e",
+     "mlw_kg": 208652,
+     "note": "2.1.1 Model 777-200 high-gross-weight option MAX DESIGN LANDING WEIGHT 460,000 lb (208,652 kg), the highest in the document - the FAA MALW of 470,000 lb matches no published column. No approach speed is published"
+    }
+   ]
+  },
+  "B788": {
+   "approach_speed_kt": 144,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 144,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "Depending on configurations and performance packages, AAC could be C. AAC validated by Flight Standardization Board (FSB) report. Flap reading (FAA definitions sheet): the 140 kt minimum is the optimum landing-flap value; the 144 kt maximum applies to the other configurations / performance packages.",
+   "malw_kg": 172365,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 380,000",
+   "min_mass_kg": 119000,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/b788.yml; the Boeing 787 ACAP D6-58333 Rev Q publishes no OEW row",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 140
+    },
+    {
+     "source": "boeing_787_acap_rev_q",
+     "mlw_kg": 172365,
+     "note": "2.1.1 Model 787-8 MAX DESIGN LANDING WEIGHT 380,000 lb (172,365 kg), matches the FAA MALW; no approach speed is published"
+    }
+   ]
+  },
+  "CRJ2": {
+   "approach_speed_kt": 141,
+   "approach_speed_min_kt": 141,
+   "approach_speed_max_kt": 141,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 20276,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 44,700",
+   "min_mass_kg": 13835,
+   "min_mass_kind": "OWE",
+   "min_mass_source": "bombardier_crj200_apm_r8",
+   "min_mass_note": "00-02-01 Table 1 Operating Empty Weight 30,500 lb, identical for CRJ100/200 and all ER/LR variants",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 140
+    },
+    {
+     "source": "bombardier_crj200_apm_r8",
+     "mlw_kg": 21319,
+     "note": "00-02-01 Table 1 Maximum Design Landing Weight 47,000 lb (21,319 kg) for CRJ100/200 ER and LR; the base CRJ100/200 column is 44,700 lb (20,276 kg) and that is the FAA MALW. No approach speed is published"
+    }
+   ]
+  },
+  "C525": {
+   "approach_speed_kt": 108,
+   "approach_speed_min_kt": 108,
+   "approach_speed_max_kt": 108,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 4491,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 9,900",
+   "min_mass_kg": null,
+   "min_mass_kind": null,
+   "min_mass_source": null,
+   "min_mass_note": "no published figure found. Textron Aviation has retired the CitationJet / CJ1 (Model 525) product page (cessna.txtav.com/en/citation/cj1 returns HTTP 404, checked 2026-09-07) and OpenAP 2.4 has no c525.yml",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 110
+    }
+   ],
+   "min_mass_class": "business_jet"
+  },
+  "GL5T": {
+   "approach_speed_kt": 128,
+   "approach_speed_min_kt": 128,
+   "approach_speed_max_kt": 128,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 35652,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 78,600",
+   "min_mass_kg": 23224,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "faa_tcds_t00003ny_rev24",
+   "min_mass_note": "p3 II - Model BD-700-1A11: Min. Flight Weight 51,200 lb / 23,224 kg. Replaces the Global 5000 fact sheet's basic operating weight 50,861 lb (23,070 kg) under the MFW-first preference order; the certified floor is the higher of the two, since the aircraft cannot fly below it at any fuel load",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 122
+    },
+    {
+     "source": "bombardier_global5000_factsheet",
+     "mlw_kg": 35652,
+     "note": "fact sheet Maximum landing weight 78,600 lb (35,652 kg), matches the FAA MALW exactly; no approach speed is published"
+    }
+   ]
+  },
+  "B789": {
+   "approach_speed_kt": 144,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 144,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "Depending on configurations and performance packages, AAC could be C. AAC validated by Flight Standardization Board (FSB) report. Flap reading (FAA definitions sheet): the 140 kt minimum is the optimum landing-flap value; the 144 kt maximum applies to the other configurations / performance packages.",
+   "malw_kg": 192777,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 425,000",
+   "min_mass_kg": 128000,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/b789.yml; the Boeing 787 ACAP D6-58333 Rev Q publishes no OEW row",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 150
+    },
+    {
+     "source": "boeing_787_acap_rev_q",
+     "mlw_kg": 192776,
+     "note": "2.1.2 Model 787-9 MAX DESIGN LANDING WEIGHT 425,000 lb (192,776 kg), matches the FAA MALW; no approach speed is published"
+    }
+   ]
+  },
+  "C550": {
+   "approach_speed_kt": 105,
+   "approach_speed_min_kt": 105,
+   "approach_speed_max_kt": 105,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "According to FSB data, If flaps configuration is set for 15 or 20 degrees (not full flaps), AAC is C. Flap reading: 105 kt is the full-flap value; with flaps at 15 or 20 degrees the FSB puts the aircraft in AAC C (>= 121 kt).",
+   "malw_kg": 6123,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 13,500",
+   "min_mass_kg": 3655,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/c550.yml",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 110
+    }
+   ]
+  },
+  "A332": {
+   "approach_speed_kt": 136,
+   "approach_speed_min_kt": 136,
+   "approach_speed_max_kt": 136,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 182000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 401,241",
+   "min_mass_kg": 120200,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/a332.yml; Airbus Aircraft Characteristics documents publish no OEW",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 140
+    }
+   ]
+  },
+  "A359": {
+   "approach_speed_kt": 140,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 140,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 207000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 456,357",
+   "min_mass_kg": 142400,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/a359.yml; Airbus Aircraft Characteristics documents publish no OEW",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 140
+    }
+   ]
+  },
+  "B734": {
+   "approach_speed_kt": 139,
+   "approach_speed_min_kt": 139,
+   "approach_speed_max_kt": 139,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 56109,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 123,700",
+   "min_mass_kg": 33189,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "boeing_737cl_acap_rev_e",
+   "min_mass_note": "2.1.7 Model 737-400 (CFM56-3B2) baseline mixed-class OEW 73,170 lb, the lower of the two engine columns",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 139
+    },
+    {
+     "source": "boeing_737cl_acap_rev_e",
+     "mlw_kg": 56245,
+     "note": "2.1.7 Model 737-400 MAX DESIGN LANDING WEIGHT 124,000 lb (56,245 kg), highest variant; the FAA MALW is 123,700 lb. No approach speed is published"
+    }
+   ]
+  },
+  "B762": {
+   "approach_speed_kt": 135,
+   "approach_speed_min_kt": 135,
+   "approach_speed_max_kt": 135,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 117934,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 260,000",
+   "min_mass_kg": 78974,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "boeing_767_acap_rev_k",
+   "min_mass_note": "2.1.1 Model 767-200 spec OEW 174,110 lb, the lowest column; the 767-200ER in 2.1.2 starts at 181,130 lb",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 135
+    },
+    {
+     "source": "boeing_767_acap_rev_k",
+     "mlw_kg": 123377,
+     "note": "2.1.1 Model 767-200 MAX DESIGN LANDING WEIGHT 272,000 lb (123,377 kg) highest variant; the 767-200ER in 2.1.2 reaches 300,000 lb. The FAA MALW of 260,000 lb matches no published column. No approach speed is published"
+    }
+   ]
+  },
+  "E145": {
+   "approach_speed_kt": 124,
+   "approach_speed_min_kt": 124,
+   "approach_speed_max_kt": 124,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 18700,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 41,226",
+   "min_mass_kg": 12110,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/e145.yml",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 135
+    }
+   ]
+  },
+  "A343": {
+   "approach_speed_kt": 145,
+   "approach_speed_min_kt": 145,
+   "approach_speed_max_kt": 145,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 192000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 423,288",
+   "min_mass_kg": 130000,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/a343.yml; Airbus Aircraft Characteristics documents publish no OEW",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 150
+    }
+   ]
+  },
+  "B77W": {
+   "approach_speed_kt": 149,
+   "approach_speed_min_kt": 149,
+   "approach_speed_max_kt": 149,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 251290,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 554,000",
+   "min_mass_kg": 167800,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "openap_2_4",
+   "min_mass_note": "openap/data/aircraft/b77w.yml; the Boeing 777-200LR/-300ER/777F ACAP D6-58329-2 Rev G publishes no OEW row",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 149
+    },
+    {
+     "source": "boeing_777lr_300er_f_acap_rev_g",
+     "mlw_kg": 251290,
+     "note": "2.1.1 Model 777-300ER MAX DESIGN LANDING WEIGHT 554,000 lb (251,290 kg), matches the FAA MALW exactly; no approach speed is published"
+    }
+   ]
+  },
+  "B735": {
+   "approach_speed_kt": 128,
+   "approach_speed_min_kt": 128,
+   "approach_speed_max_kt": 128,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 49895,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 110,000",
+   "min_mass_kg": 31311,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "boeing_737cl_acap_rev_e",
+   "min_mass_note": "2.1.8 Model 737-500 baseline mixed-class OEW 69,030 lb, identical across all five weight/engine columns",
+   "corroboration": [
+    {
+     "source": "eurocontrol_apd",
+     "vat_kt": 128
+    },
+    {
+     "source": "boeing_737cl_acap_rev_e",
+     "mlw_kg": 49895,
+     "note": "2.1.8 Model 737-500 MAX DESIGN LANDING WEIGHT 110,000 lb (49,895 kg), matches the FAA MALW exactly; no approach speed is published"
+    }
+   ]
+  },
+  "BCS3": {
+   "approach_speed_kt": 135,
+   "approach_speed_min_kt": 135,
+   "approach_speed_max_kt": 135,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 60600,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 133,600",
+   "min_mass_kg": 36287,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "airbus_a220_acp_issue013",
+   "min_mass_note": "Table 2 Aircraft characteristics, A220-300 (BD-500-1A11), PDF page 109: Minimum Flight Weight (MFW) 80,000 lb (36,287 kg)",
+   "corroboration": [
+    {
+     "source": "airbus_a220_acp_issue013",
+     "mlw_kg": 61008,
+     "note": "Table 2, A220-300, PDF page 109: Maximum Landing Weight 134,500 lb (61,008 kg); the FAA MALW of 133,600 lb (60,600 kg) is a lower weight variant. No approach speed is published"
+    }
+   ]
+  },
+  "E55P": {
+   "approach_speed_kt": 116,
+   "approach_speed_min_kt": 116,
+   "approach_speed_max_kt": 116,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 7568,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 16,685",
+   "min_mass_class": "business_jet"
+  },
+  "CRJ7": {
+   "approach_speed_kt": 135,
+   "approach_speed_min_kt": 135,
+   "approach_speed_max_kt": 135,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 30391,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 67,000",
+   "min_mass_kg": 19051,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "bombardier_crj700_apm_r15",
+   "min_mass_note": "page 00-02-01 (PDF page 26), Model CL-600-2C10: Minimum Flight Weight (MFW) 42,000 lb (19,051 kg)",
+   "corroboration": [
+    {
+     "source": "bombardier_crj700_apm_r15",
+     "mlw_kg": 30390,
+     "note": "page 00-02-01 (PDF page 26): Maximum Landing Weight (MTLW) 67,000 lb (30,390 kg), the same weight as the FAA MALW. No approach speed is published in this revision"
+    }
+   ]
+  },
+  "BCS1": {
+   "approach_speed_kt": 130,
+   "approach_speed_min_kt": 130,
+   "approach_speed_max_kt": 130,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 54200,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 119,490",
+   "min_mass_kg": 34927,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "airbus_a220_acp_issue013",
+   "min_mass_note": "Table 2/Table 3 Aircraft characteristics, A220-100 (BD-500-1A10), PDF page 73: Minimum Flight Weight (MFW) 77,000 lb (34,927 kg), the same value for both weight variants",
+   "corroboration": [
+    {
+     "source": "airbus_a220_acp_issue013",
+     "mlw_kg": 54658,
+     "note": "Table 2, A220-100, PDF page 73: Maximum Landing Weight 120,500 lb (54,658 kg) for the high-weight variant and 112,500 lb (51,029 kg) for the basic one; the FAA MALW of 119,490 lb (54,200 kg) sits between them. No approach speed is published"
+    }
+   ]
+  },
+  "P28A": {
+   "approach_speed_kt": 70,
+   "approach_speed_min_kt": 70,
+   "approach_speed_max_kt": 70,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 966,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 2,130",
+   "min_mass_kg": 766,
+   "min_mass_kind": "SEW",
+   "min_mass_source": "piper_archer_lx_2026",
+   "min_mass_note": "specification block: Standard Empty Weight 1,688 lb (766 kg), Archer LX (PA-28-181)"
+  },
+  "CL35": {
+   "approach_speed_kt": 124,
+   "approach_speed_min_kt": 124,
+   "approach_speed_max_kt": 124,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 15490,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 34,150",
+   "min_mass_kg": 11249,
+   "min_mass_kind": "BOW",
+   "min_mass_source": "bombardier_challenger3500_specs",
+   "min_mass_note": "Specifications, Weights: Basic operating weight 24,800 lb (11,249 kg). The Challenger 3500 is the current build of the Challenger 350 that carries the CL35 designator",
+   "corroboration": [
+    {
+     "source": "bombardier_challenger3500_specs",
+     "mlw_kg": 15490,
+     "note": "Specifications, Weights: Maximum landing weight 34,150 lb (15,490 kg), the same weight as the FAA MALW. No approach speed is published"
+    }
+   ]
+  },
+  "PC12": {
+   "approach_speed_kt": 85,
+   "approach_speed_min_kt": 85,
+   "approach_speed_max_kt": 85,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "Corrected CMG based on Pilatus PC12-NGX brochure.",
+   "malw_kg": 4500,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 9,921",
+   "min_mass_kg": 3040,
+   "min_mass_kind": "BOW",
+   "min_mass_source": "pilatus_pc12_factsheet",
+   "min_mass_note": "WEIGHTS block: Basic operating weight 6,703 lb (3,040 kg), PC-12 PRO",
+   "corroboration": [
+    {
+     "source": "pilatus_pc12_factsheet",
+     "mlw_kg": 4500,
+     "note": "WEIGHTS block: Maximum landing weight 9,921 lb (4,500 kg), the same weight as the FAA MALW. No approach speed is published (the sheet gives a stall speed of 67 KIAS)"
+    }
+   ]
+  },
+  "C68A": {
+   "approach_speed_kt": 100,
+   "approach_speed_min_kt": 100,
+   "approach_speed_max_kt": 100,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 12508,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 27,575",
+   "min_mass_kg": 8462,
+   "min_mass_kind": "BOW",
+   "min_mass_source": "textron_citation_latitude_product_card",
+   "min_mass_note": "WEIGHTS block: Basic Operating Weight 18,656 lb (8,462 kg)"
+  },
+  "CL30": {
+   "approach_speed_kt": 126,
+   "approach_speed_min_kt": 126,
+   "approach_speed_max_kt": 126,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 15309,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 33,750",
+   "min_mass_class": "business_jet"
+  },
+  "E75S": {
+   "approach_speed_kt": 124,
+   "approach_speed_min_kt": 124,
+   "approach_speed_max_kt": 124,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 34000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 74,957",
+   "min_mass_kg": 21500,
+   "min_mass_kind": "BOW",
+   "min_mass_source": "embraer_e175_apm",
+   "min_mass_note": "Table 2.1 Aircraft General Characteristics, PDF page 18: BOW 21,500 kg (47,399 lb) for STD/LR/LL. E75S is the short-wing Embraer 175; the APM's weight table is the same for both wings, the AR variant is 22,500 kg",
+   "corroboration": [
+    {
+     "source": "embraer_e175_apm",
+     "mlw_kg": 34000,
+     "note": "Table 2.1, PDF page 18: MLW 34,000 kg (74,957 lb) for STD/LR/LL, the same weight as the FAA MALW. No approach speed is published"
+    }
+   ]
+  },
+  "E545": {
+   "approach_speed_kt": 111,
+   "approach_speed_min_kt": 111,
+   "approach_speed_max_kt": 111,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 14750,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 32,518",
+   "min_mass_class": "business_jet"
+  },
+  "C25B": {
+   "approach_speed_kt": 108,
+   "approach_speed_min_kt": 108,
+   "approach_speed_max_kt": 108,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 5783,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 12,750",
+   "min_mass_kg": 3874,
+   "min_mass_kind": "EW",
+   "min_mass_source": "textron_citation_cj3_gen3_product_card",
+   "min_mass_note": "WEIGHTS block: Empty Weight 8,540 lb (3,874 kg), Citation CJ3 Gen3"
+  },
+  "C680": {
+   "approach_speed_kt": 108,
+   "approach_speed_min_kt": 108,
+   "approach_speed_max_kt": 108,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 12292,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 27,100",
+   "min_mass_class": "business_jet"
+  },
+  "B712": {
+   "approach_speed_kt": 139,
+   "approach_speed_min_kt": 139,
+   "approach_speed_max_kt": 139,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 45359,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 100,000",
+   "min_mass_kg": 30617,
+   "min_mass_kind": "OEW",
+   "min_mass_source": "boeing_717_acap_rev_b",
+   "min_mass_note": "section 2.1 General Characteristics, Model 717-200, printed page 7 (PDF page 11): SPEC OPERATING EMPTY WEIGHT 67,500 lb (30,617 kg) for the four basic-airplane weight variants; the high-gross-weight option is 68,500 lb (31,071 kg)",
+   "corroboration": [
+    {
+     "source": "boeing_717_acap_rev_b",
+     "mlw_kg": 45359,
+     "note": "section 2.1, printed page 7 (PDF page 11): MAX DESIGN LANDING WEIGHT 100,000 lb (45,362 kg) for the lowest basic weight variant - the same weight as the FAA MALW - rising to 102,000 lb across the basic variants and 110,000 lb with the high-gross-weight option. No approach speed is published"
+    }
+   ]
+  },
+  "CL60": {
+   "approach_speed_kt": 137,
+   "approach_speed_min_kt": 137,
+   "approach_speed_max_kt": 137,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 17237,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 38,000",
+   "min_mass_kg": 12315,
+   "min_mass_kind": "BOW",
+   "min_mass_source": "bombardier_challenger650_specs",
+   "min_mass_note": "Specifications, Weights: Basic operating weight 27,150 lb (12,315 kg). The Challenger 650 is the current build of the CL-600-2B16 family that carries the CL60 designator",
+   "corroboration": [
+    {
+     "source": "bombardier_challenger650_specs",
+     "mlw_kg": 17237,
+     "note": "Specifications, Weights: Maximum landing weight 38,000 lb (17,237 kg), the same weight as the FAA MALW. No approach speed is published"
+    }
+   ]
+  },
+  "C750": {
+   "approach_speed_kt": 131,
+   "approach_speed_min_kt": 131,
+   "approach_speed_max_kt": 131,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 14424,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 31,800",
+   "min_mass_class": "business_jet"
+  },
+  "B350": {
+   "approach_speed_kt": 107,
+   "approach_speed_min_kt": 107,
+   "approach_speed_max_kt": 107,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 6804,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 15,000",
+   "min_mass_kg": 4516,
+   "min_mass_kind": "BOW",
+   "min_mass_source": "textron_king_air_360_product_card",
+   "min_mass_note": "WEIGHTS block: Basic Operating Weight 9,955 lb (4,516 kg), King Air 360 (Model B300), the current build of the Super King Air 350"
+  },
+  "G280": {
+   "approach_speed_kt": 125,
+   "approach_speed_min_kt": 125,
+   "approach_speed_max_kt": 125,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 14832,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 32,700",
+   "min_mass_class": "business_jet"
+  },
+  "H25B": {
+   "approach_speed_kt": 137,
+   "approach_speed_min_kt": 137,
+   "approach_speed_max_kt": 137,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 10591,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 23,350",
+   "min_mass_kg": 5942,
+   "min_mass_kind": "MZFW",
+   "min_mass_source": "easa_tcds_im_a_085_issue05",
+   "min_mass_note": "p28 X. HS.125 Series 700A/700B: Minimum Zero Fuel Weight 13,100 lbs 5,942 kg - the lowest printed floor across the H25B models (the BAe.125 Series 800 family, pp. 43-57, prints 14,120 lb; pp. 51 and 54 also print a minimum operating weight of 16,100 lb). No minimum flight weight is printed. A minimum zero fuel weight bounds the aircraft without fuel, so every in-flight mass is at or above it",
+   "corroboration": [
+    {
+     "source": "faa_tcds_a3eu_rev44",
+     "note": "p34: Minimum zero fuel weight 13,100 Lbs. - the same figure"
+    }
+   ]
+  },
+  "C208": {
+   "approach_speed_kt": 79,
+   "approach_speed_min_kt": 79,
+   "approach_speed_max_kt": 79,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 3538,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 7,800",
+   "min_mass_kg": 2145,
+   "min_mass_kind": "EW",
+   "min_mass_source": "textron_caravan_product_card",
+   "min_mass_note": "WEIGHTS block: Empty Weight 4,730 lb (2,145 kg), Model 208 Caravan"
+  },
+  "GLF4": {
+   "approach_speed_kt": 144,
+   "approach_speed_min_kt": 144,
+   "approach_speed_max_kt": 144,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 29937,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 66,000",
+   "min_mass_class": "business_jet"
+  },
+  "C700": {
+   "approach_speed_kt": 121,
+   "approach_speed_min_kt": 121,
+   "approach_speed_max_kt": 121,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 15195,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 33,500",
+   "min_mass_kg": 10705,
+   "min_mass_kind": "BOW",
+   "min_mass_source": "textron_citation_longitude_product_card",
+   "min_mass_note": "WEIGHTS block: Basic Operating Weight 23,600 lb (10,705 kg)"
+  },
+  "GLEX": {
+   "approach_speed_kt": 131,
+   "approach_speed_min_kt": 131,
+   "approach_speed_max_kt": 131,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 35652,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 78,600",
+   "min_mass_kg": 21865,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "faa_tcds_t00003ny_rev24",
+   "min_mass_note": "p1 I - Model BD-700-1A10: Min. Flight Weight 48,200 lb / 21,865 kg. Replaces the Global 6500 page's basic operating weight 52,230 lb (23,691 kg) under the MFW-first preference order",
+   "corroboration": [
+    {
+     "source": "bombardier_global6500_specs",
+     "mlw_kg": 35652,
+     "note": "Specifications, Weights: Maximum landing weight 78,600 lb (35,652 kg), the same weight as the FAA MALW. No approach speed is published"
+    }
+   ]
+  },
+  "C560": {
+   "approach_speed_kt": 103,
+   "approach_speed_min_kt": 103,
+   "approach_speed_max_kt": 103,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "According to FSB data, If flaps configuration is set for 15 or 20 degrees (not full flaps), AAC is C.",
+   "malw_kg": 6895,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 15,200",
+   "min_mass_class": "business_jet"
+  },
+  "F2TH": {
+   "approach_speed_kt": 130,
+   "approach_speed_min_kt": 130,
+   "approach_speed_max_kt": 130,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "According to FSB data, If flaps are not down (not flaps), AAC is D.",
+   "malw_kg": 17826,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 39,300",
+   "min_mass_kg": 9117,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "faa_tcds_a50nm_rev16",
+   "min_mass_note": "p4 Weight Limitations, Falcon 2000: Minimum flight at 14% CG 23,075 lb, at 32.5% CG 20,100 lb (printed in pounds only; 20,100 lb = 9,117 kg). The Falcon 2000EX section prints 23,444 / 21,149 lb, so 20,100 lb is the lowest for the designator",
+   "corroboration": [
+    {
+     "source": "dassault_falcon2000lxs_backgrounder",
+     "mlw_kg": 17826,
+     "note": "WEIGHTS block: Maximum Landing Weight 39,300 lb (17,826 kg), the same weight as the FAA MALW. The backgrounder quotes Approach Speed, Vref 105 KIAS at a TYPICAL landing weight, not at MLW, so it is not comparable with the FAA figure and is not used"
+    }
+   ]
+  },
+  "BE20": {
+   "approach_speed_kt": 107,
+   "approach_speed_min_kt": 107,
+   "approach_speed_max_kt": 107,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 5670,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 12,500",
+   "min_mass_kg": 4005,
+   "min_mass_kind": "BOW",
+   "min_mass_source": "textron_king_air_260_product_card",
+   "min_mass_note": "WEIGHTS block: Basic Operating Weight 8,830 lb (4,005 kg), King Air 260, the current build of the Model 200 family"
+  },
+  "SR22": {
+   "approach_speed_kt": 78,
+   "approach_speed_min_kt": 78,
+   "approach_speed_max_kt": 78,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1542,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,400. ANOMALY: this MALW exceeds the row's own MTOW_lb of 2,358 - the FAA MTOW cell carries roughly the type's empty weight (Cirrus publishes Base Weight 2,272 lb and Max Gross Weight 3,600 lb), so the two weight cells of this row cannot both be right. The MALW is carried as published.",
+   "min_mass_kg": 1030,
+   "min_mass_kind": "BW",
+   "min_mass_source": "cirrus_sr_series_specs",
+   "min_mass_note": "All Specs, SR22 (310 hp): Base Weight 2,272 lb (1,030 kg) against Max Gross Weight 3,600 lb"
+  },
+  "LJ60": {
+   "approach_speed_kt": 125,
+   "approach_speed_min_kt": 125,
+   "approach_speed_max_kt": 125,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 8845,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 19,500",
+   "min_mass_class": "business_jet"
+  },
+  "BE40": {
+   "approach_speed_kt": 114,
+   "approach_speed_min_kt": 114,
+   "approach_speed_max_kt": 114,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 7121,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 15,700",
+   "min_mass_class": "business_jet"
+  },
+  "TBM7": {
+   "approach_speed_kt": 74,
+   "approach_speed_min_kt": 74,
+   "approach_speed_max_kt": 74,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 2835,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 6,250"
+  },
+  "BE36": {
+   "approach_speed_kt": 77,
+   "approach_speed_min_kt": 77,
+   "approach_speed_max_kt": 77,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1656,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,650",
+   "min_mass_kg": 1182,
+   "min_mass_kind": "BEW",
+   "min_mass_source": "textron_bonanza_product_card",
+   "min_mass_note": "WEIGHTS block: Basic Empty Weight 2,605 lb (1,182 kg), Bonanza G36"
+  },
+  "E550": {
+   "approach_speed_kt": 113,
+   "approach_speed_min_kt": 113,
+   "approach_speed_max_kt": 113,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 15660,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 34,524",
+   "min_mass_class": "business_jet"
+  },
+  "GALX": {
+   "approach_speed_kt": 130,
+   "approach_speed_min_kt": 130,
+   "approach_speed_max_kt": 130,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 13608,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 30,000",
+   "min_mass_class": "business_jet"
+  },
+  "F900": {
+   "approach_speed_kt": 130,
+   "approach_speed_min_kt": 130,
+   "approach_speed_max_kt": 130,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "According to FSB data, If flaps are not down (not flaps), AAC is D.",
+   "malw_kg": 20185,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 44,500",
+   "min_mass_kg": 9390,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "easa_tcds_a062_issue10",
+   "min_mass_note": "p32 Mystère-Falcon 900: Minimum flight 9 390 kg (20 700 lbs); the Falcon 900EX weight tables (pp. 47, 58) print the same 9 390 kg",
+   "corroboration": [
+    {
+     "source": "faa_tcds_a46eu_rev23",
+     "note": "p8 Model MYSTERE-FALCON 900: Minimum weight 20,700 lb; pp. 11 and 13 (Falcon 900EX): 9 390 kg / 20 700 lb - the same figure"
+    }
+   ]
+  },
+  "BE30": {
+   "approach_speed_kt": 107,
+   "approach_speed_min_kt": 107,
+   "approach_speed_max_kt": 107,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 6350,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 14,000"
+  },
+  "DA40": {
+   "approach_speed_kt": 77,
+   "approach_speed_min_kt": 77,
+   "approach_speed_max_kt": 77,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1092,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 2,407",
+   "min_mass_kg": 903,
+   "min_mass_kind": "EW",
+   "min_mass_source": "diamond_da40ng_folder_2025",
+   "min_mass_note": "DA40 NG Facts and Specifications: Empty weight without options 903 kg (1,991 lbs)"
+  },
+  "SF50": {
+   "approach_speed_kt": 87,
+   "approach_speed_min_kt": 87,
+   "approach_speed_max_kt": 87,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 2517,
+   "malw_source": "easa_tcds_sf50_issue6",
+   "malw_note": "ANOMALY: the FAA row's MALW_lb cell reads 'N/A' - the database publishes no landing weight for this type. EASA TCDS EASA.IM.A.615 Issue 6 item 11 Maximum Certified Weights gives Landing: 2517 kg (5550 lb), and that value is used here. The FAA approach speed of 87 kt is defined at MALW, so pairing it with the certified landing weight is an assumption this pack makes explicitly.",
+   "min_mass_kg": 1610,
+   "min_mass_kind": "BEW",
+   "min_mass_source": "cirrus_vision_jet_specs",
+   "min_mass_note": "Aircraft Specifications, Weight: Basic Empty Weight 3,550 lbs (1,610 kg)",
+   "corroboration": [
+    {
+     "source": "cirrus_vision_jet_specs",
+     "note": "Aircraft Specifications, Weight: Maximum Takeoff Weight 6,000 lbs (2,727 kg); Cirrus publishes no landing weight, which is why the malw here comes from the EASA TCDS"
+    }
+   ]
+  },
+  "C25C": {
+   "approach_speed_kt": 111,
+   "approach_speed_min_kt": 111,
+   "approach_speed_max_kt": 111,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 7103,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 15,660",
+   "min_mass_kg": 4672,
+   "min_mass_kind": "BOW",
+   "min_mass_source": "textron_citation_cj4_gen3_product_card",
+   "min_mass_note": "WEIGHTS block: Basic Operating Weight 10,300 lb (4,672 kg), Citation CJ4 Gen3"
+  },
+  "S22T": {
+   "approach_speed_kt": 77,
+   "approach_speed_min_kt": 77,
+   "approach_speed_max_kt": 77,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1633,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,600",
+   "min_mass_kg": 1071,
+   "min_mass_kind": "BW",
+   "min_mass_source": "cirrus_sr_series_specs",
+   "min_mass_note": "All Specs, SR22T (315 hp): Base Weight 2,362 lb (1,071 kg) against Max Gross Weight 3,600 lb"
+  },
+  "BE9L": {
+   "approach_speed_kt": 100,
+   "approach_speed_min_kt": 100,
+   "approach_speed_max_kt": 100,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 4354,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 9,600"
+  },
+  "BE58": {
+   "approach_speed_kt": 95,
+   "approach_speed_min_kt": 95,
+   "approach_speed_max_kt": 95,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 2449,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 5,400",
+   "min_mass_kg": 1798,
+   "min_mass_kind": "BEW",
+   "min_mass_source": "textron_baron_product_card",
+   "min_mass_note": "WEIGHTS block: Basic Empty Weight 3,965 lb (1,798 kg), Baron G58"
+  },
+  "T210": {
+   "approach_speed_kt": 73,
+   "approach_speed_min_kt": 73,
+   "approach_speed_max_kt": 73,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1724,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,800"
+  },
+  "AT43": {
+   "approach_speed_kt": 104,
+   "approach_speed_min_kt": 104,
+   "approach_speed_max_kt": 104,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 16402,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 36,160"
+  },
+  "GA6C": {
+   "approach_speed_kt": 129,
+   "approach_speed_min_kt": 129,
+   "approach_speed_max_kt": 129,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report. Moved the wingspan to winglet column.",
+   "malw_kg": 34836,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 76,800",
+   "min_mass_kg": 23088,
+   "min_mass_kind": "BOW",
+   "min_mass_source": "gulfstream_g600_specs",
+   "min_mass_note": "Weights block: Basic Operating (including 4 crew) 23,088 kg / 50,900 lb; Maximum Landing 34,836 kg / 76,800 lb, the same as the FAA MALW. A web page: its sha256 changes when the site does, the excerpt pins the numbers"
+  },
+  "PRM1": {
+   "approach_speed_kt": 120,
+   "approach_speed_min_kt": 120,
+   "approach_speed_max_kt": 120,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 5262,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 11,600",
+   "min_mass_class": "business_jet"
+  },
+  "HDJT": {
+   "approach_speed_kt": 111,
+   "approach_speed_min_kt": 111,
+   "approach_speed_max_kt": 111,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 4472,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 9,859. ANOMALY: this MALW exceeds the row's own MTOW_lb of 9,039; Honda publishes an HA-420 maximum takeoff weight above 10,000 lb, so the FAA MTOW cell is the wrong one. The MALW is carried as published.",
+   "min_mass_class": "business_jet"
+  },
+  "C650": {
+   "approach_speed_kt": 126,
+   "approach_speed_min_kt": 126,
+   "approach_speed_max_kt": 126,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 7711,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 17,000",
+   "min_mass_class": "business_jet"
+  },
+  "M20P": {
+   "approach_speed_kt": 77,
+   "approach_speed_min_kt": 77,
+   "approach_speed_max_kt": 77,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1451,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,200"
+  },
+  "C425": {
+   "approach_speed_kt": 98,
+   "approach_speed_min_kt": 98,
+   "approach_speed_max_kt": 98,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 3629,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 8,000"
+  },
+  "GL7T": {
+   "approach_speed_kt": 125,
+   "approach_speed_min_kt": 125,
+   "approach_speed_max_kt": 125,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 38918,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 85,799",
+   "min_mass_class": "business_jet"
+  },
+  "P28R": {
+   "approach_speed_kt": 73,
+   "approach_speed_min_kt": 73,
+   "approach_speed_max_kt": 73,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1315,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 2,900. ANOMALY: this MALW exceeds the row's own MTOW_lb of 2,758. The MALW is carried as published."
+  },
+  "P46T": {
+   "approach_speed_kt": 75,
+   "approach_speed_min_kt": 75,
+   "approach_speed_max_kt": 75,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 2200,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 4,850",
+   "min_mass_kg": 1559,
+   "min_mass_kind": "SEW",
+   "min_mass_source": "piper_m500_2026",
+   "min_mass_note": "specification block: Standard Empty Weight 3,436 lb (1,559 kg), M500 (PA-46-500TP), the current build of the Malibu Meridian"
+  },
+  "E50P": {
+   "approach_speed_kt": 100,
+   "approach_speed_min_kt": 100,
+   "approach_speed_max_kt": 100,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 4430,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 9,766",
+   "min_mass_class": "business_jet"
+  },
+  "LJ31": {
+   "approach_speed_kt": 120,
+   "approach_speed_min_kt": 120,
+   "approach_speed_max_kt": 120,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 6940,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 15,300",
+   "min_mass_class": "business_jet"
+  },
+  "FA50": {
+   "approach_speed_kt": 124,
+   "approach_speed_min_kt": 124,
+   "approach_speed_max_kt": 124,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 16200,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 35,715",
+   "min_mass_kg": 8600,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "easa_tcds_a062_issue10",
+   "min_mass_note": "p15 Mystère-Falcon 50: Minimum flight 8.600 kg (18.959 lbs), the same with modifications M1230 and M1430; pp. 23-24 print the same 8.600 kg",
+   "corroboration": [
+    {
+     "source": "faa_tcds_a46eu_rev23",
+     "note": "pp. 3, 5-6 Model MYSTERE-FALCON 50: Minimum weight 18,959 lb - the same figure"
+    }
+   ]
+  },
+  "P180": {
+   "approach_speed_kt": 121,
+   "approach_speed_min_kt": 121,
+   "approach_speed_max_kt": 121,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 5216,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 11,500"
+  },
+  "C510": {
+   "approach_speed_kt": 105,
+   "approach_speed_min_kt": 105,
+   "approach_speed_max_kt": 105,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 3629,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 8,000",
+   "min_mass_class": "business_jet"
+  },
+  "BT36": {
+   "approach_speed_kt": 73,
+   "approach_speed_min_kt": 73,
+   "approach_speed_max_kt": 73,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1746,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,850"
+  },
+  "BE35": {
+   "approach_speed_kt": 72,
+   "approach_speed_min_kt": 72,
+   "approach_speed_max_kt": 72,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1542,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,400"
+  },
+  "C182": {
+   "approach_speed_kt": 65,
+   "approach_speed_min_kt": 65,
+   "approach_speed_max_kt": 65,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1338,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 2,950",
+   "min_mass_kg": 907,
+   "min_mass_kind": "BEW",
+   "min_mass_source": "textron_skylane_product_card",
+   "min_mass_note": "WEIGHTS block: Basic Empty Weight 2,000 lb (907 kg), current Model 182T Skylane"
+  },
+  "PA38": {
+   "approach_speed_kt": 60,
+   "approach_speed_min_kt": 60,
+   "approach_speed_max_kt": 60,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 757,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 1,670"
+  },
+  "E35L": {
+   "approach_speed_kt": 124,
+   "approach_speed_min_kt": 124,
+   "approach_speed_max_kt": 124,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 18500,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 40,785",
+   "min_mass_class": "business_jet"
+  },
+  "P32R": {
+   "approach_speed_kt": 80,
+   "approach_speed_min_kt": 80,
+   "approach_speed_max_kt": 80,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1633,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,600"
+  },
+  "FA7X": {
+   "approach_speed_kt": 104,
+   "approach_speed_min_kt": 104,
+   "approach_speed_max_kt": 104,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 28304,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 62,400",
+   "min_mass_kg": 14696,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "easa_tcds_a155_issue17",
+   "min_mass_note": "p16 13. Maximum Certified Masses, S/N 001 to 400: Minimum flight - AFT 14696 kg (32400 lbs) at 38.5% MAC; FWD 15694 kg (34600 lbs)"
+  },
+  "A30B": {
+   "approach_speed_kt": 137,
+   "approach_speed_min_kt": 137,
+   "approach_speed_max_kt": 137,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 136000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 299,829",
+   "min_mass_class": "airliner"
+  },
+  "AA5": {
+   "approach_speed_kt": 69,
+   "approach_speed_min_kt": 69,
+   "approach_speed_max_kt": 69,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 998,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 2,200"
+  },
+  "C150": {
+   "approach_speed_kt": 55,
+   "approach_speed_min_kt": 55,
+   "approach_speed_max_kt": 55,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 726,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 1,600"
+  },
+  "C25M": {
+   "approach_speed_kt": 100,
+   "approach_speed_min_kt": 100,
+   "approach_speed_max_kt": 100,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 4491,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 9,900",
+   "min_mass_kg": 3171,
+   "min_mass_kind": "EW",
+   "min_mass_source": "textron_citation_m2_gen3_product_card",
+   "min_mass_note": "WEIGHTS block: Empty Weight 6,990 lb (3,171 kg), Citation M2 Gen3"
+  },
+  "SW4": {
+   "approach_speed_kt": 112,
+   "approach_speed_min_kt": 112,
+   "approach_speed_max_kt": 112,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 7110,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 15,675"
+  },
+  "G150": {
+   "approach_speed_kt": 130,
+   "approach_speed_min_kt": 130,
+   "approach_speed_max_kt": 130,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 9843,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 21,700",
+   "min_mass_class": "business_jet"
+  },
+  "PA34": {
+   "approach_speed_kt": 81,
+   "approach_speed_min_kt": 81,
+   "approach_speed_max_kt": 81,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 2047,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 4,513"
+  },
+  "PA46": {
+   "approach_speed_kt": 75,
+   "approach_speed_min_kt": 75,
+   "approach_speed_max_kt": 75,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1769,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,900"
+  },
+  "C414": {
+   "approach_speed_kt": 95,
+   "approach_speed_min_kt": 95,
+   "approach_speed_max_kt": 95,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 3062,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 6,750"
+  },
+  "SR20": {
+   "approach_speed_kt": 74,
+   "approach_speed_min_kt": 74,
+   "approach_speed_max_kt": 74,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1315,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 2,900. ANOMALY: this MALW exceeds the row's own MTOW_lb of 2,126 - the FAA MTOW cell carries roughly the type's empty weight (Cirrus publishes Base Weight 2,147 lb and Max Gross Weight 3,150 lb), so the two weight cells of this row cannot both be right. The MALW is carried as published.",
+   "min_mass_kg": 947,
+   "min_mass_kind": "BW",
+   "min_mass_source": "cirrus_sr_series_specs",
+   "min_mass_note": "All Specs, SR20 (215 hp): Base Weight 2,147 lb (947 kg) against Max Gross Weight 3,150 lb"
+  },
+  "C340": {
+   "approach_speed_kt": 94,
+   "approach_speed_min_kt": 94,
+   "approach_speed_max_kt": 94,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 2717,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 5,990"
+  },
+  "GA5C": {
+   "approach_speed_kt": 132,
+   "approach_speed_min_kt": 132,
+   "approach_speed_max_kt": 132,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report. Moved the wingspan to winglet column.",
+   "malw_kg": 29189,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 64,350",
+   "min_mass_kg": 21251,
+   "min_mass_kind": "BOW",
+   "min_mass_source": "gulfstream_g500_specs",
+   "min_mass_note": "Weights block: Basic Operating (including 3 crew) 21,251 kg / 46,850 lb; Maximum Landing 29,189 kg / 64,350 lb, the same as the FAA MALW. The page is the GVII-G500 (GA5C), not the G-5SP marketed as G500 (GLF5). A web page: the excerpt pins the numbers"
+  },
+  "B78X": {
+   "approach_speed_kt": 149,
+   "approach_speed_min_kt": 149,
+   "approach_speed_max_kt": 149,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "Approach speed estimated by Virginia Tech.",
+   "malw_kg": 201849,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 445,000",
+   "min_mass_class": "airliner"
+  },
+  "DA42": {
+   "approach_speed_kt": 88,
+   "approach_speed_min_kt": 88,
+   "approach_speed_max_kt": 88,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1700,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,748"
+  },
+  "C210": {
+   "approach_speed_kt": 85,
+   "approach_speed_min_kt": 85,
+   "approach_speed_max_kt": 85,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1724,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,800"
+  },
+  "LJ35": {
+   "approach_speed_kt": 128,
+   "approach_speed_min_kt": 128,
+   "approach_speed_max_kt": 128,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 6486,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 14,300",
+   "min_mass_class": "business_jet"
+  },
+  "FA20": {
+   "approach_speed_kt": 107,
+   "approach_speed_min_kt": 107,
+   "approach_speed_max_kt": 107,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 12392,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 27,320",
+   "min_mass_class": "business_jet"
+  },
+  "EA50": {
+   "approach_speed_kt": 91,
+   "approach_speed_min_kt": 91,
+   "approach_speed_max_kt": 91,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 2456,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 5,415",
+   "min_mass_class": "business_jet"
+  },
+  "C82R": {
+   "approach_speed_kt": 64,
+   "approach_speed_min_kt": 64,
+   "approach_speed_max_kt": 64,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1338,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 2,950"
+  },
+  "PA32": {
+   "approach_speed_kt": 78,
+   "approach_speed_min_kt": 78,
+   "approach_speed_max_kt": 78,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1633,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,600"
+  },
+  "BE33": {
+   "approach_speed_kt": 69,
+   "approach_speed_min_kt": 69,
+   "approach_speed_max_kt": 69,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1542,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,400"
+  },
+  "C30J": {
+   "approach_speed_kt": 128,
+   "approach_speed_min_kt": 128,
+   "approach_speed_max_kt": 128,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 58967,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 130,000"
+  },
+  "PA44": {
+   "approach_speed_kt": 66,
+   "approach_speed_min_kt": 66,
+   "approach_speed_max_kt": 66,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1724,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,800"
+  },
+  "P28B": {
+   "approach_speed_kt": 62,
+   "approach_speed_min_kt": 62,
+   "approach_speed_max_kt": 62,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1361,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,000"
+  },
+  "C421": {
+   "approach_speed_kt": 96,
+   "approach_speed_min_kt": 96,
+   "approach_speed_max_kt": 96,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 3266,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 7,200"
+  },
+  "PAY2": {
+   "approach_speed_kt": 100,
+   "approach_speed_min_kt": 100,
+   "approach_speed_max_kt": 100,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 4082,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 9,000"
+  },
+  "HA4T": {
+   "approach_speed_kt": 128,
+   "approach_speed_min_kt": 128,
+   "approach_speed_max_kt": 128,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 15195,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 33,500",
+   "min_mass_class": "business_jet"
+  },
+  "H25C": {
+   "approach_speed_kt": 132,
+   "approach_speed_min_kt": 132,
+   "approach_speed_max_kt": 132,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 11340,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 25,000",
+   "min_mass_class": "business_jet"
+  },
+  "SB20": {
+   "approach_speed_kt": 122,
+   "approach_speed_min_kt": 122,
+   "approach_speed_max_kt": 122,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 22000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 48,501"
+  },
+  "FA10": {
+   "approach_speed_kt": 107,
+   "approach_speed_min_kt": 107,
+   "approach_speed_max_kt": 107,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 8001,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 17,640",
+   "min_mass_kg": 4500,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "easa_tcds_a173_issue1",
+   "min_mass_note": "pp. 8-9 Falcon 10: Minimum flight 4 500 kg for every weight variant printed. The TCDS covers the Falcon 10 only; no figure is printed for the Falcon 100, which shares the FA10 designator"
+  },
+  "B190": {
+   "approach_speed_kt": 121,
+   "approach_speed_min_kt": 109,
+   "approach_speed_max_kt": 121,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.  Verify with aircraft operator if they are using an approved Supplemental Type Certificate with a “Flaps Approach” or “Flaps 17” configuration during a Normal Landing; if so, and the aircraft has regular use, select AAC C. Flap reading (FAA definitions sheet): the 109 kt minimum is the optimum (full) landing-flap value; the 121 kt maximum applies at a reduced landing flap setting.",
+   "malw_kg": 7257,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 16,000"
+  },
+  "C180": {
+   "approach_speed_kt": 64,
+   "approach_speed_min_kt": 64,
+   "approach_speed_max_kt": 64,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1270,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 2,800"
+  },
+  "BE9T": {
+   "approach_speed_kt": 108,
+   "approach_speed_min_kt": 108,
+   "approach_speed_max_kt": 108,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 4967,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 10,950"
+  },
+  "PA24": {
+   "approach_speed_kt": 75,
+   "approach_speed_min_kt": 75,
+   "approach_speed_max_kt": 75,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1315,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 2,900"
+  },
+  "PA27": {
+   "approach_speed_kt": 91,
+   "approach_speed_min_kt": 91,
+   "approach_speed_max_kt": 91,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 2241,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 4,940"
+  },
+  "TEX2": {
+   "approach_speed_kt": 103,
+   "approach_speed_min_kt": 103,
+   "approach_speed_max_kt": 103,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 3130,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 6,900. ANOMALY: this MALW exceeds the row's own MTOW_lb of 6,500. The MALW is carried as published."
+  },
+  "H25A": {
+   "approach_speed_kt": 125,
+   "approach_speed_min_kt": 125,
+   "approach_speed_max_kt": 125,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 10000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 22,046",
+   "min_mass_class": "business_jet"
+  },
+  "COL4": {
+   "approach_speed_kt": 78,
+   "approach_speed_min_kt": 78,
+   "approach_speed_max_kt": 78,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1465,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,230"
+  },
+  "AEST": {
+   "approach_speed_kt": 96,
+   "approach_speed_min_kt": 96,
+   "approach_speed_max_kt": 96,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 2722,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 6,000"
+  },
+  "TBM9": {
+   "approach_speed_kt": 85,
+   "approach_speed_min_kt": 85,
+   "approach_speed_max_kt": 85,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 3186,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 7,024"
+  },
+  "B36T": {
+   "approach_speed_kt": 73,
+   "approach_speed_min_kt": 73,
+   "approach_speed_max_kt": 73,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1656,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,650"
+  },
+  "C152": {
+   "approach_speed_kt": 56,
+   "approach_speed_min_kt": 56,
+   "approach_speed_max_kt": 56,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 760,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 1,675"
+  },
+  "C185": {
+   "approach_speed_kt": 64,
+   "approach_speed_min_kt": 64,
+   "approach_speed_max_kt": 64,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1520,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,350"
+  },
+  "TB20": {
+   "approach_speed_kt": 75,
+   "approach_speed_min_kt": 75,
+   "approach_speed_max_kt": 75,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1397,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,080"
+  },
+  "C177": {
+   "approach_speed_kt": 52,
+   "approach_speed_min_kt": 52,
+   "approach_speed_max_kt": 52,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1134,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 2,500"
+  },
+  "DHC6": {
+   "approach_speed_kt": 74,
+   "approach_speed_min_kt": 74,
+   "approach_speed_max_kt": 74,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 5579,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 12,300"
+  },
+  "PA31": {
+   "approach_speed_kt": 95,
+   "approach_speed_min_kt": 95,
+   "approach_speed_max_kt": 95,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 2948,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 6,500"
+  },
+  "AT73": {
+   "approach_speed_kt": 109,
+   "approach_speed_min_kt": 109,
+   "approach_speed_max_kt": 109,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 21350,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 47,068"
+  },
+  "BL17": {
+   "approach_speed_kt": 79,
+   "approach_speed_min_kt": 79,
+   "approach_speed_max_kt": 79,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1508,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,325"
+  },
+  "BE10": {
+   "approach_speed_kt": 111,
+   "approach_speed_min_kt": 111,
+   "approach_speed_max_kt": 111,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 5085,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 11,210"
+  },
+  "C240": {
+   "approach_speed_kt": 78,
+   "approach_speed_min_kt": 78,
+   "approach_speed_max_kt": 78,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1551,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,420"
+  },
+  "B764": {
+   "approach_speed_kt": 150,
+   "approach_speed_min_kt": 150,
+   "approach_speed_max_kt": 150,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 158757,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 350,000",
+   "min_mass_class": "airliner"
+  },
+  "C310": {
+   "approach_speed_kt": 87,
+   "approach_speed_min_kt": 87,
+   "approach_speed_max_kt": 87,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 2495,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 5,500"
+  },
+  "A346": {
+   "approach_speed_kt": 153,
+   "approach_speed_min_kt": 153,
+   "approach_speed_max_kt": 153,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 265000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 584,225"
+  },
+  "P32T": {
+   "approach_speed_kt": 80,
+   "approach_speed_min_kt": 80,
+   "approach_speed_max_kt": 80,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 1633,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 3,600"
+  },
+  "BE60": {
+   "approach_speed_kt": 98,
+   "approach_speed_min_kt": 98,
+   "approach_speed_max_kt": 98,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 3073,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 6,775"
+  },
+  "CH7B": {
+   "approach_speed_kt": 56,
+   "approach_speed_min_kt": 56,
+   "approach_speed_max_kt": 56,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 816,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 1,800"
+  },
+  "CRJ1": {
+   "approach_speed_kt": 141,
+   "approach_speed_min_kt": 141,
+   "approach_speed_max_kt": 141,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 21319,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 47,000",
+   "min_mass_class": "airliner"
+  },
+  "E135": {
+   "approach_speed_kt": 124,
+   "approach_speed_min_kt": 124,
+   "approach_speed_max_kt": 124,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 18700,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 41,226",
+   "min_mass_class": "airliner"
+  },
+  "SBR1": {
+   "approach_speed_kt": 126,
+   "approach_speed_min_kt": 126,
+   "approach_speed_max_kt": 126,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 7938,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 17,500",
+   "min_mass_class": "business_jet"
+  },
+  "GLF3": {
+   "approach_speed_kt": 140,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 140,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 26535,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 58,500",
+   "min_mass_class": "business_jet"
+  },
+  "MU2": {
+   "approach_speed_kt": 105,
+   "approach_speed_min_kt": 105,
+   "approach_speed_max_kt": 105,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 5001,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 11,025"
+  },
+  "MD83": {
+   "approach_speed_kt": 144,
+   "approach_speed_min_kt": 144,
+   "approach_speed_max_kt": 144,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 63276,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 139,500",
+   "min_mass_class": "airliner"
+  },
+  "WW24": {
+   "approach_speed_kt": 129,
+   "approach_speed_min_kt": 129,
+   "approach_speed_max_kt": 129,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 8618,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 19,000",
+   "min_mass_class": "business_jet"
+  },
+  "FA8X": {
+   "approach_speed_kt": 106,
+   "approach_speed_min_kt": 106,
+   "approach_speed_max_kt": 106,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 28304,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 62,400",
+   "min_mass_kg": 14696,
+   "min_mass_kind": "MFW",
+   "min_mass_source": "easa_tcds_a155_issue17",
+   "min_mass_note": "p16 13. Maximum Certified Masses, with modification M1000 (S/N 401 and on, the Falcon 8X): Minimum flight - AFT 14696 kg (32400 lbs) at 38.5% MAC; FWD 15694 kg (34600 lbs)"
+  },
+  "MD88": {
+   "approach_speed_kt": 130,
+   "approach_speed_min_kt": 130,
+   "approach_speed_max_kt": 130,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 58967,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 130,000",
+   "min_mass_class": "airliner"
+  },
+  "B722": {
+   "approach_speed_kt": 133,
+   "approach_speed_min_kt": 133,
+   "approach_speed_max_kt": 133,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 68039,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 150,000",
+   "min_mass_class": "airliner"
+  },
+  "C441": {
+   "approach_speed_kt": 98,
+   "approach_speed_min_kt": 98,
+   "approach_speed_max_kt": 98,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 4246,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 9,360"
+  },
+  "A124": {
+   "approach_speed_kt": 151,
+   "approach_speed_min_kt": 151,
+   "approach_speed_max_kt": 151,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 330000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 727,525",
+   "min_mass_class": "airliner"
+  },
+  "A19N": {
+   "approach_speed_kt": 130,
+   "approach_speed_min_kt": 130,
+   "approach_speed_max_kt": 130,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 62500,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 137,789",
+   "min_mass_class": "airliner"
+  },
+  "A310": {
+   "approach_speed_kt": 139,
+   "approach_speed_min_kt": 139,
+   "approach_speed_max_kt": 139,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 123999,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 273,372",
+   "min_mass_class": "airliner"
+  },
+  "A318": {
+   "approach_speed_kt": 121,
+   "approach_speed_min_kt": 121,
+   "approach_speed_max_kt": 121,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 57500,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 126,766",
+   "min_mass_class": "airliner"
+  },
+  "A388": {
+   "approach_speed_kt": 138,
+   "approach_speed_min_kt": 138,
+   "approach_speed_max_kt": 138,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 394000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 868,621",
+   "min_mass_class": "airliner"
+  },
+  "AT72": {
+   "approach_speed_kt": 114,
+   "approach_speed_min_kt": 114,
+   "approach_speed_max_kt": 114,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 21350,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 47,068"
+  },
+  "AT75": {
+   "approach_speed_kt": 120,
+   "approach_speed_min_kt": 120,
+   "approach_speed_max_kt": 120,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 21850,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 48,171"
+  },
+  "AT76": {
+   "approach_speed_kt": 113,
+   "approach_speed_min_kt": 113,
+   "approach_speed_max_kt": 113,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 22350,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 49,273"
+  },
+  "B37M": {
+   "approach_speed_kt": 145,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 145,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "Depending on flaps configuration and MALW, AAC could be C. AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 66043,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 145,600",
+   "min_mass_class": "airliner"
+  },
+  "B733": {
+   "approach_speed_kt": 135,
+   "approach_speed_min_kt": 135,
+   "approach_speed_max_kt": 135,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 52526,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 115,800"
+  },
+  "B744": {
+   "approach_speed_kt": 157,
+   "approach_speed_min_kt": 157,
+   "approach_speed_max_kt": 157,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 285763,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 630,000",
+   "min_mass_class": "airliner"
+  },
+  "B748": {
+   "approach_speed_kt": 159,
+   "approach_speed_min_kt": 159,
+   "approach_speed_max_kt": 159,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 312072,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 688,000",
+   "min_mass_class": "airliner"
+  },
+  "B773": {
+   "approach_speed_kt": 149,
+   "approach_speed_min_kt": 149,
+   "approach_speed_max_kt": 149,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 237682,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 524,000",
+   "min_mass_class": "airliner"
+  },
+  "B77L": {
+   "approach_speed_kt": 140,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 140,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 260816,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 575,000"
+  },
+  "E195": {
+   "approach_speed_kt": 135,
+   "approach_speed_min_kt": 135,
+   "approach_speed_max_kt": 135,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 45800,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 100,972",
+   "min_mass_class": "airliner"
+  },
+  "E290": {
+   "approach_speed_kt": 125,
+   "approach_speed_min_kt": 125,
+   "approach_speed_max_kt": 125,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 49050,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 108,136",
+   "min_mass_class": "airliner"
+  },
+  "MD11": {
+   "approach_speed_kt": 158,
+   "approach_speed_min_kt": 158,
+   "approach_speed_max_kt": 158,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 195045,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 430,000",
+   "min_mass_class": "airliner"
+  },
+  "SU95": {
+   "approach_speed_kt": 140,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 140,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 41000,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 90,390",
+   "min_mass_class": "airliner"
+  },
+  "A339": {
+   "approach_speed_kt": 140,
+   "approach_speed_min_kt": 140,
+   "approach_speed_max_kt": 140,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 190999,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 421,080",
+   "min_mass_class": "airliner"
+  },
+  "B753": {
+   "approach_speed_kt": 143,
+   "approach_speed_min_kt": 143,
+   "approach_speed_max_kt": 143,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 101605,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 224,000",
+   "min_mass_class": "airliner"
+  },
+  "MD82": {
+   "approach_speed_kt": 135,
+   "approach_speed_min_kt": 135,
+   "approach_speed_max_kt": 135,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "the FAA row carries no Remarks entry.",
+   "malw_kg": 58967,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 130,000",
+   "min_mass_class": "airliner"
+  },
+  "LJ40": {
+   "approach_speed_kt": 123,
+   "approach_speed_min_kt": 123,
+   "approach_speed_max_kt": 123,
+   "approach_speed_source": "faa_acd_2024_10",
+   "approach_speed_note": "AAC validated by Flight Standardization Board (FSB) report.",
+   "malw_kg": 8709,
+   "malw_source": "faa_acd_2024_10",
+   "malw_note": "MALW_lb 19,200",
+   "min_mass_class": "business_jet"
+  }
+ }
+}

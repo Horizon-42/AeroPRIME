@@ -1,0 +1,1862 @@
+{
+ "prior_cv_steps": {
+  "steps": [
+   {
+    "key": "labels_v17",
+    "change": "Labels v17: lateral corrections on the final aim at the observed path; the lateral offset inputs on a 1 km scale; stop after 3 epochs without a lower select loss, at most 30 epochs; the landing-count input",
+    "directory": "4dTrajectory/outputs/POOLED/prior/prior_b15_20261013/A_full_s1337",
+    "labels": "v17_20261013",
+    "executor": "v22_20261013",
+    "folds": {
+     "KMSY": {
+      "sentences": 364,
+      "landed": 196,
+      "landed_share": 0.5384615384615384,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 210,
+        "landed": 123
+       },
+       "vectored": {
+        "sentences": 154,
+        "landed": 73
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 13,
+       "ground_contact": 8,
+       "landed": 196,
+       "landing_failed": 132,
+       "timeout": 14,
+       "crossed_other_runway": 1
+      },
+      "epochs": 20,
+      "best_epoch": 17,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KRDU": {
+      "sentences": 362,
+      "landed": 113,
+      "landed_share": 0.31215469613259667,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 198,
+        "landed": 70
+       },
+       "vectored": {
+        "sentences": 164,
+        "landed": 43
+       }
+      },
+      "outcomes": {
+       "landed": 113,
+       "landing_failed": 215,
+       "timeout": 15,
+       "crossed_other_runway": 2,
+       "dynamics_failure": 7,
+       "ground_contact": 10
+      },
+      "epochs": 17,
+      "best_epoch": 14,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSJC": {
+      "sentences": 394,
+      "landed": 138,
+      "landed_share": 0.350253807106599,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 282,
+        "landed": 85
+       },
+       "vectored": {
+        "sentences": 112,
+        "landed": 53
+       }
+      },
+      "outcomes": {
+       "ground_contact": 11,
+       "landed": 138,
+       "landing_failed": 234,
+       "timeout": 6,
+       "crossed_other_runway": 2,
+       "dynamics_failure": 3
+      },
+      "epochs": 27,
+      "best_epoch": 24,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSMF": {
+      "sentences": 372,
+      "landed": 228,
+      "landed_share": 0.6129032258064516,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 186,
+        "landed": 123
+       },
+       "vectored": {
+        "sentences": 186,
+        "landed": 105
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 13,
+       "ground_contact": 6,
+       "landed": 228,
+       "landing_failed": 108,
+       "timeout": 15,
+       "crossed_other_runway": 2
+      },
+      "epochs": 18,
+      "best_epoch": 15,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSTL": {
+      "sentences": 380,
+      "landed": 265,
+      "landed_share": 0.6973684210526315,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 212,
+        "landed": 163
+       },
+       "vectored": {
+        "sentences": 168,
+        "landed": 102
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 10,
+       "ground_contact": 11,
+       "landed": 265,
+       "landing_failed": 61,
+       "timeout": 32,
+       "crossed_other_runway": 1
+      },
+      "epochs": 30,
+      "best_epoch": 27,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     }
+    },
+    "folds_done": [
+     "KMSY",
+     "KRDU",
+     "KSJC",
+     "KSMF",
+     "KSTL"
+    ],
+    "pooled": {
+     "sentences": 1872,
+     "landed": 940,
+     "landed_share": 0.5021367521367521
+    },
+    "pooled_common": {
+     "folds": [
+      "KMSY",
+      "KRDU",
+      "KSJC"
+     ],
+     "sentences": 1120,
+     "landed": 447,
+     "landed_share": 0.3991071428571429
+    }
+   },
+   {
+    "key": "final_on_centreline",
+    "change": "Labels v18: lateral corrections on the final aim at the runway centreline (vocabulary D201)",
+    "directory": "4dTrajectory/outputs/POOLED/prior/prior_b16_20261013/A_full_s1337",
+    "labels": "v18_20261013",
+    "executor": "v23_20261013",
+    "folds": {
+     "KMSY": {
+      "sentences": 368,
+      "landed": 108,
+      "landed_share": 0.29347826086956524,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 210,
+        "landed": 42
+       },
+       "vectored": {
+        "sentences": 158,
+        "landed": 66
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 13,
+       "ground_contact": 13,
+       "landed": 108,
+       "landing_failed": 212,
+       "timeout": 22
+      },
+      "epochs": 30,
+      "best_epoch": 30,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KRDU": {
+      "sentences": 372,
+      "landed": 131,
+      "landed_share": 0.3521505376344086,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 208,
+        "landed": 61
+       },
+       "vectored": {
+        "sentences": 164,
+        "landed": 70
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 3,
+       "landed": 131,
+       "landing_failed": 220,
+       "timeout": 11,
+       "ground_contact": 7
+      },
+      "epochs": 30,
+      "best_epoch": 28,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSJC": {
+      "sentences": 394,
+      "landed": 172,
+      "landed_share": 0.4365482233502538,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 282,
+        "landed": 105
+       },
+       "vectored": {
+        "sentences": 112,
+        "landed": 67
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 2,
+       "landed": 172,
+       "landing_failed": 204,
+       "timeout": 8,
+       "crossed_other_runway": 1,
+       "ground_contact": 7
+      },
+      "epochs": 30,
+      "best_epoch": 27,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSMF": {
+      "sentences": 374,
+      "landed": 283,
+      "landed_share": 0.7566844919786097,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 188,
+        "landed": 157
+       },
+       "vectored": {
+        "sentences": 186,
+        "landed": 126
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 6,
+       "landed": 283,
+       "landing_failed": 66,
+       "timeout": 12,
+       "ground_contact": 7
+      },
+      "epochs": 30,
+      "best_epoch": 30,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSTL": {
+      "sentences": 380,
+      "landed": 194,
+      "landed_share": 0.5105263157894737,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 212,
+        "landed": 121
+       },
+       "vectored": {
+        "sentences": 168,
+        "landed": 73
+       }
+      },
+      "outcomes": {
+       "crossed_other_runway": 5,
+       "dynamics_failure": 9,
+       "ground_contact": 8,
+       "landed": 194,
+       "landing_failed": 135,
+       "timeout": 29
+      },
+      "epochs": 30,
+      "best_epoch": 27,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     }
+    },
+    "folds_done": [
+     "KMSY",
+     "KRDU",
+     "KSJC",
+     "KSMF",
+     "KSTL"
+    ],
+    "pooled": {
+     "sentences": 1888,
+     "landed": 888,
+     "landed_share": 0.4703389830508475
+    },
+    "pooled_common": {
+     "folds": [
+      "KMSY",
+      "KRDU",
+      "KSJC"
+     ],
+     "sentences": 1134,
+     "landed": 411,
+     "landed_share": 0.36243386243386244
+    }
+   },
+   {
+    "key": "lateral_scale_100m",
+    "change": "The lateral offset inputs on a 100 m scale, as the height above the glidepath (prior D204)",
+    "directory": "4dTrajectory/outputs/POOLED/prior/prior_lateral100_20261013/A_full_s1337",
+    "labels": "v18_20261013",
+    "executor": "v23_20261013",
+    "folds": {
+     "KMSY": {
+      "sentences": 368,
+      "landed": 312,
+      "landed_share": 0.8478260869565217,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 210,
+        "landed": 186
+       },
+       "vectored": {
+        "sentences": 158,
+        "landed": 126
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 11,
+       "ground_contact": 7,
+       "landed": 312,
+       "landing_failed": 20,
+       "timeout": 18
+      },
+      "epochs": 30,
+      "best_epoch": 29,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KRDU": {
+      "sentences": 372,
+      "landed": 265,
+      "landed_share": 0.7123655913978495,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 208,
+        "landed": 155
+       },
+       "vectored": {
+        "sentences": 164,
+        "landed": 110
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 9,
+       "ground_contact": 11,
+       "landed": 265,
+       "landing_failed": 75,
+       "timeout": 12
+      },
+      "epochs": 22,
+      "best_epoch": 19,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSJC": {
+      "sentences": 394,
+      "landed": 342,
+      "landed_share": 0.868020304568528,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 282,
+        "landed": 270
+       },
+       "vectored": {
+        "sentences": 112,
+        "landed": 72
+       }
+      },
+      "outcomes": {
+       "crossed_other_runway": 3,
+       "dynamics_failure": 5,
+       "landed": 342,
+       "landing_failed": 21,
+       "timeout": 19,
+       "ground_contact": 4
+      },
+      "epochs": 30,
+      "best_epoch": 28,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSMF": {
+      "sentences": 374,
+      "landed": 305,
+      "landed_share": 0.8155080213903744,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 188,
+        "landed": 167
+       },
+       "vectored": {
+        "sentences": 186,
+        "landed": 138
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 16,
+       "landed": 305,
+       "landing_failed": 25,
+       "timeout": 13,
+       "crossed_other_runway": 1,
+       "ground_contact": 14
+      },
+      "epochs": 30,
+      "best_epoch": 27,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSTL": {
+      "sentences": 380,
+      "landed": 291,
+      "landed_share": 0.7657894736842106,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 212,
+        "landed": 180
+       },
+       "vectored": {
+        "sentences": 168,
+        "landed": 111
+       }
+      },
+      "outcomes": {
+       "crossed_other_runway": 4,
+       "dynamics_failure": 7,
+       "ground_contact": 8,
+       "landed": 291,
+       "landing_failed": 45,
+       "timeout": 25
+      },
+      "epochs": 30,
+      "best_epoch": 27,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     }
+    },
+    "folds_done": [
+     "KMSY",
+     "KRDU",
+     "KSJC",
+     "KSMF",
+     "KSTL"
+    ],
+    "pooled": {
+     "sentences": 1888,
+     "landed": 1515,
+     "landed_share": 0.8024364406779662
+    },
+    "pooled_common": {
+     "folds": [
+      "KMSY",
+      "KRDU",
+      "KSJC"
+     ],
+     "sentences": 1134,
+     "landed": 919,
+     "landed_share": 0.810405643738977
+    }
+   },
+   {
+    "key": "final_on_glidepath",
+    "change": "Labels v19: vertical corrections on the final aim at the published glidepath, on to the threshold (vocabulary D203)",
+    "directory": "4dTrajectory/outputs/POOLED/prior/prior_b19_20261014/A_full_s1337",
+    "labels": "v19_20261014",
+    "executor": "v24_20261014",
+    "folds": {
+     "KMSY": {
+      "sentences": 384,
+      "landed": 329,
+      "landed_share": 0.8567708333333334,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 220,
+        "landed": 203
+       },
+       "vectored": {
+        "sentences": 164,
+        "landed": 126
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 13,
+       "ground_contact": 7,
+       "landed": 329,
+       "landing_failed": 16,
+       "timeout": 19
+      },
+      "epochs": 27,
+      "best_epoch": 24,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KRDU": {
+      "sentences": 386,
+      "landed": 328,
+      "landed_share": 0.8497409326424871,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 214,
+        "landed": 194
+       },
+       "vectored": {
+        "sentences": 172,
+        "landed": 134
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 5,
+       "ground_contact": 5,
+       "landed": 328,
+       "landing_failed": 32,
+       "timeout": 16
+      },
+      "epochs": 30,
+      "best_epoch": 29,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSJC": {
+      "sentences": 398,
+      "landed": 370,
+      "landed_share": 0.9296482412060302,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 286,
+        "landed": 274
+       },
+       "vectored": {
+        "sentences": 112,
+        "landed": 96
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 2,
+       "ground_contact": 4,
+       "landed": 370,
+       "landing_failed": 8,
+       "timeout": 14
+      },
+      "epochs": 24,
+      "best_epoch": 21,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSMF": {
+      "sentences": 376,
+      "landed": 289,
+      "landed_share": 0.7686170212765957,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 190,
+        "landed": 171
+       },
+       "vectored": {
+        "sentences": 186,
+        "landed": 118
+       }
+      },
+      "outcomes": {
+       "crossed_other_runway": 1,
+       "dynamics_failure": 18,
+       "ground_contact": 24,
+       "landed": 289,
+       "landing_failed": 20,
+       "timeout": 24
+      },
+      "epochs": 23,
+      "best_epoch": 20,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSTL": {
+      "sentences": 380,
+      "landed": 311,
+      "landed_share": 0.8184210526315789,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 212,
+        "landed": 195
+       },
+       "vectored": {
+        "sentences": 168,
+        "landed": 116
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 7,
+       "ground_contact": 15,
+       "landed": 311,
+       "landing_failed": 19,
+       "timeout": 28
+      },
+      "epochs": 21,
+      "best_epoch": 18,
+      "max_epochs": 30,
+      "patience": 3,
+      "variant": "full",
+      "d_model": 192
+     }
+    },
+    "folds_done": [
+     "KMSY",
+     "KRDU",
+     "KSJC",
+     "KSMF",
+     "KSTL"
+    ],
+    "pooled": {
+     "sentences": 1924,
+     "landed": 1627,
+     "landed_share": 0.8456340956340956
+    },
+    "pooled_common": {
+     "folds": [
+      "KMSY",
+      "KRDU",
+      "KSJC"
+     ],
+     "sentences": 1168,
+     "landed": 1027,
+     "landed_share": 0.8792808219178082
+    }
+   },
+   {
+    "key": "stop_15_of_150",
+    "change": "Stop after 15 epochs without a lower select loss, at most 150 epochs (prior D205)",
+    "directory": "4dTrajectory/outputs/POOLED/prior/prior_b20_20261014/A_full_s1337",
+    "labels": "v19_20261014",
+    "executor": "v24_20261014",
+    "folds": {
+     "KMSY": {
+      "sentences": 384,
+      "landed": 354,
+      "landed_share": 0.921875,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 220,
+        "landed": 216
+       },
+       "vectored": {
+        "sentences": 164,
+        "landed": 138
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 4,
+       "landed": 354,
+       "landing_failed": 9,
+       "timeout": 12,
+       "ground_contact": 5
+      },
+      "epochs": 111,
+      "best_epoch": 96,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KRDU": {
+      "sentences": 386,
+      "landed": 327,
+      "landed_share": 0.8471502590673575,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 214,
+        "landed": 200
+       },
+       "vectored": {
+        "sentences": 172,
+        "landed": 127
+       }
+      },
+      "outcomes": {
+       "landed": 327,
+       "landing_failed": 11,
+       "timeout": 22,
+       "crossed_other_runway": 1,
+       "dynamics_failure": 3,
+       "ground_contact": 22
+      },
+      "epochs": 120,
+      "best_epoch": 105,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSJC": {
+      "sentences": 398,
+      "landed": 375,
+      "landed_share": 0.9422110552763819,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 286,
+        "landed": 278
+       },
+       "vectored": {
+        "sentences": 112,
+        "landed": 97
+       }
+      },
+      "outcomes": {
+       "landed": 375,
+       "landing_failed": 7,
+       "timeout": 13,
+       "crossed_other_runway": 1,
+       "dynamics_failure": 1,
+       "ground_contact": 1
+      },
+      "epochs": 116,
+      "best_epoch": 101,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSMF": null,
+     "KSTL": null
+    },
+    "folds_done": [
+     "KMSY",
+     "KRDU",
+     "KSJC"
+    ],
+    "pooled": {
+     "sentences": 1168,
+     "landed": 1056,
+     "landed_share": 0.9041095890410958
+    },
+    "pooled_common": {
+     "folds": [
+      "KMSY",
+      "KRDU",
+      "KSJC"
+     ],
+     "sentences": 1168,
+     "landed": 1056,
+     "landed_share": 0.9041095890410958
+    }
+   },
+   {
+    "key": "no_landing_count",
+    "change": "No input of the landings on each candidate runway (prior D206): the final design",
+    "directory": "4dTrajectory/outputs/POOLED/prior/prior_b21_20261014/C_full_s1337",
+    "labels": "v19_20261014",
+    "executor": "v24_20261014",
+    "folds": {
+     "KMSY": {
+      "sentences": 384,
+      "landed": 349,
+      "landed_share": 0.9088541666666666,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 220,
+        "landed": 210
+       },
+       "vectored": {
+        "sentences": 164,
+        "landed": 139
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 4,
+       "ground_contact": 10,
+       "landed": 349,
+       "timeout": 13,
+       "crossed_other_runway": 1,
+       "landing_failed": 7
+      },
+      "epochs": 136,
+      "best_epoch": 121,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KRDU": {
+      "sentences": 386,
+      "landed": 343,
+      "landed_share": 0.8886010362694301,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 214,
+        "landed": 202
+       },
+       "vectored": {
+        "sentences": 172,
+        "landed": 141
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 3,
+       "ground_contact": 14,
+       "landed": 343,
+       "landing_failed": 10,
+       "timeout": 16
+      },
+      "epochs": 121,
+      "best_epoch": 106,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSJC": {
+      "sentences": 398,
+      "landed": 378,
+      "landed_share": 0.949748743718593,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 286,
+        "landed": 280
+       },
+       "vectored": {
+        "sentences": 112,
+        "landed": 98
+       }
+      },
+      "outcomes": {
+       "landed": 378,
+       "landing_failed": 6,
+       "timeout": 11,
+       "dynamics_failure": 3
+      },
+      "epochs": 116,
+      "best_epoch": 101,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSMF": {
+      "sentences": 376,
+      "landed": 350,
+      "landed_share": 0.9308510638297872,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 190,
+        "landed": 178
+       },
+       "vectored": {
+        "sentences": 186,
+        "landed": 172
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 5,
+       "landed": 350,
+       "landing_failed": 6,
+       "timeout": 10,
+       "ground_contact": 5
+      },
+      "epochs": 135,
+      "best_epoch": 120,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSTL": {
+      "sentences": 380,
+      "landed": 350,
+      "landed_share": 0.9210526315789473,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 212,
+        "landed": 199
+       },
+       "vectored": {
+        "sentences": 168,
+        "landed": 151
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 7,
+       "landed": 350,
+       "timeout": 17,
+       "ground_contact": 5,
+       "landing_failed": 1
+      },
+      "epochs": 125,
+      "best_epoch": 110,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     }
+    },
+    "folds_done": [
+     "KMSY",
+     "KRDU",
+     "KSJC",
+     "KSMF",
+     "KSTL"
+    ],
+    "pooled": {
+     "sentences": 1924,
+     "landed": 1770,
+     "landed_share": 0.91995841995842
+    },
+    "pooled_common": {
+     "folds": [
+      "KMSY",
+      "KRDU",
+      "KSJC"
+     ],
+     "sentences": 1168,
+     "landed": 1070,
+     "landed_share": 0.916095890410959
+    }
+   }
+  ],
+  "repeat_of_last_step": {
+   "key": "no_landing_count_trial",
+   "directory": "4dTrajectory/outputs/POOLED/prior/trial_no_landings_20261014/A_no_landings_s1337",
+   "labels": "v19_20261014",
+   "executor": "v24_20261014",
+   "folds": {
+    "KMSY": {
+     "sentences": 384,
+     "landed": 353,
+     "landed_share": 0.9192708333333334,
+     "by_kind": {
+      "straight-in": {
+       "sentences": 220,
+       "landed": 211
+      },
+      "vectored": {
+       "sentences": 164,
+       "landed": 142
+      }
+     },
+     "outcomes": {
+      "dynamics_failure": 3,
+      "landed": 353,
+      "landing_failed": 13,
+      "timeout": 10,
+      "ground_contact": 5
+     },
+     "epochs": 123,
+     "best_epoch": 108,
+     "max_epochs": 150,
+     "patience": 15,
+     "variant": "no_landings",
+     "d_model": 192
+    },
+    "KRDU": {
+     "sentences": 386,
+     "landed": 352,
+     "landed_share": 0.9119170984455959,
+     "by_kind": {
+      "straight-in": {
+       "sentences": 214,
+       "landed": 205
+      },
+      "vectored": {
+       "sentences": 172,
+       "landed": 147
+      }
+     },
+     "outcomes": {
+      "landed": 352,
+      "landing_failed": 4,
+      "timeout": 18,
+      "crossed_other_runway": 2,
+      "dynamics_failure": 1,
+      "ground_contact": 9
+     },
+     "epochs": 125,
+     "best_epoch": 110,
+     "max_epochs": 150,
+     "patience": 15,
+     "variant": "no_landings",
+     "d_model": 192
+    },
+    "KSJC": null,
+    "KSMF": null,
+    "KSTL": null
+   },
+   "folds_done": [
+    "KMSY",
+    "KRDU"
+   ],
+   "pooled": {
+    "sentences": 770,
+    "landed": 705,
+    "landed_share": 0.9155844155844156
+   },
+   "pooled_common": {
+    "folds": [
+     "KMSY",
+     "KRDU"
+    ],
+    "sentences": 770,
+    "landed": 705,
+    "landed_share": 0.9155844155844156
+   },
+   "last_step_on_these_folds": {
+    "folds": [
+     "KMSY",
+     "KRDU"
+    ],
+    "sentences": 770,
+    "landed": 692,
+    "landed_share": 0.8987012987012987
+   }
+  }
+ },
+ "prior_cv_configurations": {
+  "choice_file": "4dTrajectory/outputs/POOLED/prior/prior_b21_20261014/choice_configuration.json",
+  "seed_scale": 0.021039033319244727,
+  "within": [
+   "C",
+   "E"
+  ],
+  "chosen": "C",
+  "arms": {
+   "C_full_s1337": {
+    "directory": "4dTrajectory/outputs/POOLED/prior/prior_b21_20261014/C_full_s1337",
+    "labels": "v19_20261014",
+    "executor": "v24_20261014",
+    "folds": {
+     "KMSY": {
+      "sentences": 384,
+      "landed": 349,
+      "landed_share": 0.9088541666666666,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 220,
+        "landed": 210
+       },
+       "vectored": {
+        "sentences": 164,
+        "landed": 139
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 4,
+       "ground_contact": 10,
+       "landed": 349,
+       "timeout": 13,
+       "crossed_other_runway": 1,
+       "landing_failed": 7
+      },
+      "epochs": 136,
+      "best_epoch": 121,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KRDU": {
+      "sentences": 386,
+      "landed": 343,
+      "landed_share": 0.8886010362694301,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 214,
+        "landed": 202
+       },
+       "vectored": {
+        "sentences": 172,
+        "landed": 141
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 3,
+       "ground_contact": 14,
+       "landed": 343,
+       "landing_failed": 10,
+       "timeout": 16
+      },
+      "epochs": 121,
+      "best_epoch": 106,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSJC": {
+      "sentences": 398,
+      "landed": 378,
+      "landed_share": 0.949748743718593,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 286,
+        "landed": 280
+       },
+       "vectored": {
+        "sentences": 112,
+        "landed": 98
+       }
+      },
+      "outcomes": {
+       "landed": 378,
+       "landing_failed": 6,
+       "timeout": 11,
+       "dynamics_failure": 3
+      },
+      "epochs": 116,
+      "best_epoch": 101,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSMF": {
+      "sentences": 376,
+      "landed": 350,
+      "landed_share": 0.9308510638297872,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 190,
+        "landed": 178
+       },
+       "vectored": {
+        "sentences": 186,
+        "landed": 172
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 5,
+       "landed": 350,
+       "landing_failed": 6,
+       "timeout": 10,
+       "ground_contact": 5
+      },
+      "epochs": 135,
+      "best_epoch": 120,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSTL": {
+      "sentences": 380,
+      "landed": 350,
+      "landed_share": 0.9210526315789473,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 212,
+        "landed": 199
+       },
+       "vectored": {
+        "sentences": 168,
+        "landed": 151
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 7,
+       "landed": 350,
+       "timeout": 17,
+       "ground_contact": 5,
+       "landing_failed": 1
+      },
+      "epochs": 125,
+      "best_epoch": 110,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     }
+    },
+    "folds_done": [
+     "KMSY",
+     "KRDU",
+     "KSJC",
+     "KSMF",
+     "KSTL"
+    ],
+    "pooled": {
+     "sentences": 1924,
+     "landed": 1770,
+     "landed_share": 0.91995841995842
+    },
+    "held_out_loss": 1.4066997010549431,
+    "held_out_loss_by_fold": {
+     "KMSY": 1.2580448373333666,
+     "KRDU": 1.4776299017280277,
+     "KSJC": 1.0153956266061779,
+     "KSMF": 1.7572836708679362,
+     "KSTL": 1.5251444687392073
+    },
+    "parameters": 2165549
+   },
+   "C_full_s2024": {
+    "directory": "4dTrajectory/outputs/POOLED/prior/prior_b21_20261014/C_full_s2024",
+    "labels": "v19_20261014",
+    "executor": "v24_20261014",
+    "folds": {
+     "KMSY": {
+      "sentences": 384,
+      "landed": 361,
+      "landed_share": 0.9401041666666666,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 220,
+        "landed": 213
+       },
+       "vectored": {
+        "sentences": 164,
+        "landed": 148
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 3,
+       "landed": 361,
+       "landing_failed": 8,
+       "timeout": 8,
+       "ground_contact": 4
+      },
+      "epochs": 130,
+      "best_epoch": 115,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KRDU": {
+      "sentences": 386,
+      "landed": 270,
+      "landed_share": 0.6994818652849741,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 214,
+        "landed": 154
+       },
+       "vectored": {
+        "sentences": 172,
+        "landed": 116
+       }
+      },
+      "outcomes": {
+       "ground_contact": 2,
+       "landed": 270,
+       "landing_failed": 85,
+       "timeout": 23,
+       "dynamics_failure": 6
+      },
+      "epochs": 83,
+      "best_epoch": 68,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSJC": {
+      "sentences": 398,
+      "landed": 382,
+      "landed_share": 0.9597989949748744,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 286,
+        "landed": 283
+       },
+       "vectored": {
+        "sentences": 112,
+        "landed": 99
+       }
+      },
+      "outcomes": {
+       "crossed_other_runway": 2,
+       "landed": 382,
+       "landing_failed": 4,
+       "dynamics_failure": 1,
+       "ground_contact": 2,
+       "timeout": 7
+      },
+      "epochs": 133,
+      "best_epoch": 118,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSMF": {
+      "sentences": 376,
+      "landed": 345,
+      "landed_share": 0.9175531914893617,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 190,
+        "landed": 181
+       },
+       "vectored": {
+        "sentences": 186,
+        "landed": 164
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 5,
+       "landed": 345,
+       "timeout": 22,
+       "ground_contact": 3,
+       "landing_failed": 1
+      },
+      "epochs": 109,
+      "best_epoch": 94,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     },
+     "KSTL": {
+      "sentences": 380,
+      "landed": 343,
+      "landed_share": 0.9026315789473685,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 212,
+        "landed": 197
+       },
+       "vectored": {
+        "sentences": 168,
+        "landed": 146
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 5,
+       "landed": 343,
+       "landing_failed": 9,
+       "timeout": 19,
+       "ground_contact": 4
+      },
+      "epochs": 110,
+      "best_epoch": 95,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 192
+     }
+    },
+    "folds_done": [
+     "KMSY",
+     "KRDU",
+     "KSJC",
+     "KSMF",
+     "KSTL"
+    ],
+    "pooled": {
+     "sentences": 1924,
+     "landed": 1701,
+     "landed_share": 0.8840956340956341
+    },
+    "held_out_loss": 1.4277387343741879,
+    "held_out_loss_by_fold": {
+     "KMSY": 1.2711683821651094,
+     "KRDU": 1.4869348610322906,
+     "KSJC": 1.0702558156606314,
+     "KSMF": 1.7498360777303736,
+     "KSTL": 1.560498535282534
+    },
+    "parameters": 2165549
+   },
+   "E_full_s1337": {
+    "directory": "4dTrajectory/outputs/POOLED/prior/prior_b21_20261014/E_full_s1337",
+    "labels": "v19_20261014",
+    "executor": "v24_20261014",
+    "folds": {
+     "KMSY": {
+      "sentences": 384,
+      "landed": 337,
+      "landed_share": 0.8776041666666666,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 220,
+        "landed": 210
+       },
+       "vectored": {
+        "sentences": 164,
+        "landed": 127
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 10,
+       "ground_contact": 7,
+       "landed": 337,
+       "landing_failed": 14,
+       "timeout": 16
+      },
+      "epochs": 80,
+      "best_epoch": 65,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 256
+     },
+     "KRDU": {
+      "sentences": 386,
+      "landed": 330,
+      "landed_share": 0.8549222797927462,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 214,
+        "landed": 197
+       },
+       "vectored": {
+        "sentences": 172,
+        "landed": 133
+       }
+      },
+      "outcomes": {
+       "landed": 330,
+       "landing_failed": 43,
+       "timeout": 8,
+       "dynamics_failure": 4,
+       "ground_contact": 1
+      },
+      "epochs": 82,
+      "best_epoch": 67,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 256
+     },
+     "KSJC": {
+      "sentences": 398,
+      "landed": 371,
+      "landed_share": 0.9321608040201005,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 286,
+        "landed": 279
+       },
+       "vectored": {
+        "sentences": 112,
+        "landed": 92
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 3,
+       "landed": 371,
+       "landing_failed": 10,
+       "timeout": 10,
+       "crossed_other_runway": 1,
+       "ground_contact": 3
+      },
+      "epochs": 107,
+      "best_epoch": 92,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 256
+     },
+     "KSMF": {
+      "sentences": 376,
+      "landed": 337,
+      "landed_share": 0.8962765957446809,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 190,
+        "landed": 173
+       },
+       "vectored": {
+        "sentences": 186,
+        "landed": 164
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 11,
+       "ground_contact": 8,
+       "landed": 337,
+       "landing_failed": 10,
+       "timeout": 9,
+       "crossed_other_runway": 1
+      },
+      "epochs": 101,
+      "best_epoch": 86,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 256
+     },
+     "KSTL": {
+      "sentences": 380,
+      "landed": 352,
+      "landed_share": 0.9263157894736842,
+      "by_kind": {
+       "straight-in": {
+        "sentences": 212,
+        "landed": 203
+       },
+       "vectored": {
+        "sentences": 168,
+        "landed": 149
+       }
+      },
+      "outcomes": {
+       "dynamics_failure": 5,
+       "ground_contact": 4,
+       "landed": 352,
+       "landing_failed": 9,
+       "timeout": 10
+      },
+      "epochs": 97,
+      "best_epoch": 82,
+      "max_epochs": 150,
+      "patience": 15,
+      "variant": "full",
+      "d_model": 256
+     }
+    },
+    "folds_done": [
+     "KMSY",
+     "KRDU",
+     "KSJC",
+     "KSMF",
+     "KSTL"
+    ],
+    "pooled": {
+     "sentences": 1924,
+     "landed": 1727,
+     "landed_share": 0.8976091476091476
+    },
+    "held_out_loss": 1.4337797343874807,
+    "held_out_loss_by_fold": {
+     "KMSY": 1.2709429451413845,
+     "KRDU": 1.4890735293551909,
+     "KSJC": 1.0427743003743055,
+     "KSMF": 1.8023192594615156,
+     "KSTL": 1.5637886376050079
+    },
+    "parameters": 3804845
+   }
+  }
+ },
+ "multi_modules": {
+  "traffic": {
+   "directory": "4dTrajectory/outputs/POOLED/multi/diagnose_d235_r27_20261022",
+   "round": 27,
+   "start": {
+    "campaign": "4dTrajectory/outputs/POOLED/post/post_grpo_spread_r24_20261018",
+    "round": 19,
+    "checkpoint_sha256": "e1e6594ab99b593081c4f1a6e517baea58db84677eacf59e1bdd62a82d534a7f"
+   },
+   "bootstrap": {
+    "resamples": 2000,
+    "interval": 0.95,
+    "seed": [
+     2038,
+     536870912
+    ]
+   },
+   "reads": {
+    "on": {
+     "windows": 1500,
+     "aircraft": 5924,
+     "landed": 0.8890952059419311,
+     "lost_separation": 0.0974004051316678,
+     "reward_mean": 0.8890952059419311,
+     "outcomes": {
+      "landed": 5267,
+      "lost_separation": 577,
+      "ground_contact": 6,
+      "timeout": 28,
+      "dynamics_failure": 15,
+      "landing_failed": 28,
+      "crossed_other_runway": 3
+     }
+    },
+    "off": {
+     "windows": 1500,
+     "aircraft": 5924,
+     "landed": 0.8180283592167454,
+     "lost_separation": 0.16593517893315327,
+     "reward_mean": 0.8180283592167454,
+     "outcomes": {
+      "landed": 4846,
+      "lost_separation": 983,
+      "landing_failed": 26,
+      "ground_contact": 11,
+      "timeout": 34,
+      "dynamics_failure": 24
+     }
+    },
+    "start": {
+     "windows": 1500,
+     "aircraft": 5924,
+     "landed": 0.8649561107359892,
+     "lost_separation": 0.1200202565833896,
+     "reward_mean": 0.8649561107359892,
+     "outcomes": {
+      "landed": 5124,
+      "landing_failed": 27,
+      "lost_separation": 711,
+      "ground_contact": 11,
+      "timeout": 32,
+      "dynamics_failure": 19
+     }
+    }
+   },
+   "differences": {
+    "on-off": {
+     "landed": {
+      "difference": 0.07106684672518569,
+      "interval": [
+       0.06148815808338591,
+       0.08130954892240622
+      ]
+     },
+     "lost_separation": {
+      "difference": -0.06853477380148548,
+      "interval": [
+       -0.07819716028644866,
+       -0.05908930424123112
+      ]
+     },
+     "reward_mean": {
+      "difference": 0.07106684672518569,
+      "interval": [
+       0.06148815808338591,
+       0.08130954892240622
+      ]
+     }
+    },
+    "on-start": {
+     "landed": {
+      "difference": 0.02413909520594193,
+      "interval": [
+       0.016194527399481427,
+       0.0330357397796585
+      ]
+     },
+     "lost_separation": {
+      "difference": -0.02261985145172181,
+      "interval": [
+       -0.031108936600251987,
+       -0.014887259619042094
+      ]
+     },
+     "reward_mean": {
+      "difference": 0.02413909520594193,
+      "interval": [
+       0.016194527399481427,
+       0.0330357397796585
+      ]
+     }
+    },
+    "off-start": {
+     "landed": {
+      "difference": -0.046927751519243756,
+      "interval": [
+       -0.057339369288443985,
+       -0.037061981134351295
+      ]
+     },
+     "lost_separation": {
+      "difference": 0.04591492234976367,
+      "interval": [
+       0.03593164497282585,
+       0.0560360698043333
+      ]
+     },
+     "reward_mean": {
+      "difference": -0.046927751519243756,
+      "interval": [
+       -0.057339369288443985,
+       -0.037061981134351295
+      ]
+     }
+    }
+   }
+  },
+  "joint": {
+   "without": {
+    "directory": "4dTrajectory/outputs/POOLED/multi/multi_d234_conflict_credit_20261019",
+    "rounds": {
+     "0": {
+      "windows": 1500,
+      "aircraft": 5924,
+      "landed": 5116,
+      "lost_separation": 714,
+      "landed_share": 0.8636056718433491,
+      "lost_separation_share": 0.12052667116812964
+     },
+     "1": {
+      "windows": 1500,
+      "aircraft": 5924,
+      "landed": 5102,
+      "lost_separation": 736,
+      "landed_share": 0.8612424037812288,
+      "lost_separation_share": 0.12424037812288993
+     },
+     "2": {
+      "windows": 1500,
+      "aircraft": 5924,
+      "landed": 5122,
+      "lost_separation": 724,
+      "landed_share": 0.8646185010128292,
+      "lost_separation_share": 0.12221471978392978
+     },
+     "3": {
+      "windows": 1500,
+      "aircraft": 5924,
+      "landed": 5092,
+      "lost_separation": 755,
+      "landed_share": 0.8595543551654288,
+      "lost_separation_share": 0.1274476704929102
+     },
+     "4": {
+      "windows": 1500,
+      "aircraft": 5924,
+      "landed": 5122,
+      "lost_separation": 721,
+      "landed_share": 0.8646185010128292,
+      "lost_separation_share": 0.12170830519918974
+     },
+     "5": {
+      "windows": 1500,
+      "aircraft": 5924,
+      "landed": 5124,
+      "lost_separation": 724,
+      "landed_share": 0.8649561107359892,
+      "lost_separation_share": 0.12221471978392978
+     }
+    },
+    "mean_landed_share": 0.8630992572586091,
+    "mean_lost_separation_share": 0.12305874409182983
+   },
+   "with": {
+    "directory": "4dTrajectory/outputs/POOLED/multi/multi_d242_v2_control_20261022",
+    "rounds": {
+     "0": {
+      "windows": 1500,
+      "aircraft": 5924,
+      "landed": 5092,
+      "lost_separation": 706,
+      "landed_share": 0.8595543551654288,
+      "lost_separation_share": 0.11917623227548954
+     },
+     "1": {
+      "windows": 1500,
+      "aircraft": 5924,
+      "landed": 5129,
+      "lost_separation": 692,
+      "landed_share": 0.8658001350438893,
+      "lost_separation_share": 0.11681296421336934
+     },
+     "2": {
+      "windows": 1500,
+      "aircraft": 5924,
+      "landed": 5112,
+      "lost_separation": 696,
+      "landed_share": 0.862930452397029,
+      "lost_separation_share": 0.1174881836596894
+     },
+     "3": {
+      "windows": 1500,
+      "aircraft": 5924,
+      "landed": 5144,
+      "lost_separation": 672,
+      "landed_share": 0.8683322079675895,
+      "lost_separation_share": 0.11343686698176908
+     },
+     "4": {
+      "windows": 1500,
+      "aircraft": 5924,
+      "landed": 5107,
+      "lost_separation": 708,
+      "landed_share": 0.8620864280891289,
+      "lost_separation_share": 0.11951384199864956
+     },
+     "5": {
+      "windows": 1500,
+      "aircraft": 5924,
+      "landed": 5134,
+      "lost_separation": 702,
+      "landed_share": 0.8666441593517893,
+      "lost_separation_share": 0.11850101282916949
+     }
+    },
+    "mean_landed_share": 0.8642246230024758,
+    "mean_lost_separation_share": 0.1174881836596894
+   },
+   "start": {
+    "file": "4dTrajectory/outputs/POOLED/multi/multi_d232_grpo_spread_20261018_start/start_read.json",
+    "windows": 1500,
+    "aircraft": 5924,
+    "landed": 5124,
+    "lost_separation": 711,
+    "landed_share": 0.8649561107359892,
+    "lost_separation_share": 0.1200202565833896
+   },
+   "round0_check": "batches the same 136, different 0"
+  }
+ }
+}

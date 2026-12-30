@@ -1,0 +1,14 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_025_PW615_Issue01.pdf  sha256: 2ed2b19955f332ddd0a92af18e5c0d8a96a8d66ab99e7d3836761ac2087b030b
+# id: easa_tcds_im_e_025_i1 | EASA | TCDS EASA.IM.E.025 - Pratt & Whitney Canada PW615 series (PW615F-A) | Issue 01, 01 March 2007
+# url: https://www.easa.europa.eu/en/downloads/7753/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p4, lines 141-144  (match: /6\. Ratings \(see Note 2\):/)
+6. Ratings (see Note 2):
+
+       Take-off:                    649 daN
+       Max. Continuous:             649 daN
+
+--- PDF p6, lines 260-261  (match: /^8\. +The take-off ratings that are normally limited/)
+8.      The take-off ratings that are normally limited to 5 minutes duration may be used for up to 10 minutes for
+        OEI operations without adverse effects upon engine airworthiness. Such operations are anticipated on

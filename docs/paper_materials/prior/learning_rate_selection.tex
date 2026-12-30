@@ -1,0 +1,41 @@
+% Learning-rate selection of the prior's five sizes on the holdout after the relabel (prior design D261, milestone B22;
+% read 2026-11-01): the figure of the range tests and the first-seed runs, and the range-test numbers.
+% Requires: \usepackage{graphicx,booktabs}. The figure path is relative to docs/paper_materials/ (set \graphicspath, or
+% change the path where the paper keeps its figures).
+% Source (read-only): 4dTrajectory/outputs/POOLED/prior/prior_holdout_b2_20261101/
+%   <c>/lr_range/lr_range.json (rows: learning_rate, loss; at_learning_rate, smallest_smoothed_loss,
+%   chosen_learning_rate, diverged), <c>/s1337/history.json (epochs[].select_loss_per_step).
+% Figure: prior/holdout.pdf (+ holdout.svg), drawn by prior/scripts/holdout_figures.py from the same directory.
+% Intent, the cell-by-cell sources and the text the paper must give: learning_rate_selection.md.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{prior/holdout.pdf}
+\caption{Learning-rate selection of the prior's configurations A--E. (a) Range test: training loss per sentence row,
+smoothed, against the learning rate (log scale). Dots: the smallest smoothed loss $\tilde{\ell}^{*}$, at
+$\eta^{*}$. Dashed lines: the chosen learning rate $\eta$ of each configuration; A and C share one line, D and E
+another. (b) Loss per sentence row on the validation days against the epoch, seed 1337, each configuration at its own
+$\eta$. The axis ends at 1.4; the first epochs lie above it.}
+\label{fig:prior-lr-range}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Range tests of Figure~\ref{fig:prior-lr-range}a. Steps: optimiser steps until the test stopped, of at most
+300 (every test stopped on divergence). $\eta^{*}$: learning rate at the smallest smoothed training loss
+$\tilde{\ell}^{*}$ (loss per sentence row). $\eta$: chosen learning rate, as in Table~\ref{tab:prior-size-holdout}.}
+\label{tab:prior-lr-range}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l r r r r@{}}
+\toprule
+Configuration & Steps & $\eta^{*}$ ($10^{-3}$) & $\tilde{\ell}^{*}$ & $\eta$ ($10^{-3}$) \\
+\midrule
+A & 227 & 38.8 & 3.979 & 3.88 \\
+B & 223 & 26.6 & 4.119 & 2.66 \\
+C & 217 & 38.8 & 3.850 & 3.88 \\
+D & 228 & 18.2 & 3.670 & 1.82 \\
+E & 223 & 18.2 & 3.828 & 1.82 \\
+\bottomrule
+\end{tabular}
+\end{table}

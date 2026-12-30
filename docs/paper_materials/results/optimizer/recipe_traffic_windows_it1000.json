@@ -1,0 +1,1 @@
+{"max_iterations": 1000, "max_duration_s": 2000.0, "rollout_dt_s": 0.5, "row_window_s": 60.0, "margin": 0.01, "max_rounds": 5, "joint": true}

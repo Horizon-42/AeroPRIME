@@ -1,0 +1,29 @@
+# source: data/reference_speeds/bombardier/CRJ200APMR8.pdf  sha256: db533e0c559e50b2ff940df11421811e3523ced7b3060dcd80acd797348ccca5
+# id: bombardier_crj200_apm_r8 | Bombardier | CRJ100/200/440 Airport Planning Manual, CSP A-020 | Revision 8, Jan 10/2016
+# url: https://customer.aero.bombardier.com/webd/BAG/CustSite/BRAD/RACSDocument.nsf/51aae8b2b3bfdf6685256c300045ff31/ec63f8639ff3ab9d85257c1500635bd8/$FILE/ATT1ES4H.pdf/CRJ200APMR8.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+# note: file reused from the reference-speeds pack; no wing area anywhere in its text layer, and the General Airplane Dimensions figures (PDF p24-25) print spans and lengths only (checked on the rendered page).
+
+--- PDF p22, lines 626-632  (match: /Table 1 − Aircraft Characteristics/)
+                                    Table 1 − Aircraft Characteristics
+
+
+    Model CL−600−2B19          CRJ100/200      CRJ100 ER      CRJ100 LR       CRJ200 ER        CRJ200 LR
+
+Engines                        2 GE CF34      2 GE CF34      2 GE CF34       2 GE CF34        2 GE CF34
+                               −3A1/−3B1      −3A1           −3A1            −3B1             −3B1
+
+--- PDF p22, lines 644-650  (match: /^Maximum +Pounds +44700/)
+Maximum           Pounds       44700          47000          47000           47000            47000
+Design
+                  Kilograms    20276          21319          21319           21319            21319
+Landing
+Weight
+(MLW)
+
+
+--- PDF p22, lines 651-654  (match: /^Maximum +Pounds +47450/)
+Maximum           Pounds       47450          51000          53000           51000            53000
+Design Take−
+                  Kilograms    21523          23133          24041           23133            24041
+Off Weight

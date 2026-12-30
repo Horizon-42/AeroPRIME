@@ -1,0 +1,31 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_228_G150_Issue3.pdf  sha256: 2452ecca1d67c1b5dd9e8d5e214a71db07af113753b1624a376d24aff7c866e8
+# id: easa_tcds_im_a_228_i3 | EASA | TCDS EASA.IM.A.228 - Gulfstream G150 | Issue 03, 26 May 2025
+# url: https://www.easa.europa.eu/en/downloads/7228/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p8, lines 369-374  (match: /G150 is a derivative of the Gulfstream model G100/)
+                G150 is a derivative of the Gulfstream model G100 retaining the wings, empennage, engines* and most
+                of the systems. It will be used as a nine passenger executive jet with a maximum takeoff weight of
+                26100 lbs and a maximum operating altitude of 45000 feet.
+                * The G150 engines are the same as G100 engines exept an increase of up to 6.5% in thrust achieved
+                by modification of the Engine Electronic Control (EEC).
+                Due to this difference, engine designation is changed from TFE 731-40-R-200G to TFE 731-40AR-200G
+
+--- PDF p9, lines 391-399  (match: /^ +4\. Dimensions$/)
+                4. Dimensions
+                Wingspan                                 16.94 meters [55.58 feet]
+                Fuselage length                          17.35 meters [56.92 feet]
+                Fuselage Constant Diameter               1.75 meters [5.75 feet]
+
+                5. Engines
+                Two Honeywell (Formerly Allied Signal) TFE 731-40AR-200G,
+                EASA Data sheet No IM.E.011
+
+
+--- PDF p3, lines 95-100  (match: /^ +13\. Maximum Certified Masses/)
+                      13. Maximum Certified Masses .................................................................................................... 10
+                      14. Centre of Gravity Range.......................................................................................................... 10
+                      15. Datum ..................................................................................................................................... 10
+                      16. Mean Aerodynamic Chord (MAC)........................................................................................... 10
+                      17. Levelling Means ...................................................................................................................... 10
+                      18. Minimum Flight Crew ............................................................................................................. 10

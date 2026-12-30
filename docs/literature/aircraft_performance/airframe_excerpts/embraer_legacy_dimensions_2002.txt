@@ -1,0 +1,21 @@
+# source: data/aircraft_performance/airframes/embraer/Legacy_dimensoes_ext_wayback20020723.html  sha256: 246eab16575ed2da6f109b1bc6bcb5b0ec394de57a0811323587210d6aad210a
+# id: embraer_legacy_dimensions_2002 | Embraer | Legacy specifications - external dimensions page | Wayback capture 20020723182650
+# url: https://web.archive.org/web/20020723182650/http://www.embraer.com:80/english/content/aeronaves/aviacao_corporativa/legacy/especificacoes/dimensoes_ext.asp
+# retrieved: 2026-11-01. Visible text of the HTML (tags stripped, one text node per line, written next to the HTML as .txt); line numbers are of that .txt.
+
+--- lines 12-26  (match: /^Overall length$/)
+Location
+Specifications | External Dimensions - Executive
+Overall length
+86ft 5in
+26,33m
+Span
+69ft 5in
+21,17m
+Height
+22ft 2in
+6,76m
+Horizontal stabilizer span
+24ft 9in
+7,55m
+This data is for general information only and is subject to  change without prior notice.

@@ -1,0 +1,33 @@
+% Ablation of the row interval of the instruction sentences (stage A; read 2026-10-25).
+% Requires: \usepackage{booktabs}
+% Intent, data sources and notes: row_interval.md. Numbers: measured/row_interval_numbers.json
+% (scripts/row_interval_numbers.py).
+
+\begin{table}[t]
+\centering
+\caption{Ablation of the row interval $\Delta$ of the instruction sentences, on the labelled data before any model
+is trained. Rows, words and corrections: per sentence. Outside tolerance: share of the rows on which the flown path is
+outside the labelling's tolerance. Lateral offset at the end: at the last row of the sentence. Landed: the evaluation's
+verdict on the flown approach. Bold: the $\Delta$ the model uses.}
+\label{tab:ablation-row-interval}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}c r r r r r r r r r@{}}
+\toprule
+ & & & \multicolumn{2}{c}{Corrections} & \multicolumn{2}{c}{Outside tolerance (\%)} &
+\multicolumn{2}{c}{Lateral offset at the end (m)} & \\
+\cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+$\Delta$ (s) & Rows & Words & Heading & Angle & Lateral & Vertical & Median & p95 & Landed (\%) \\
+\midrule
+\multicolumn{10}{@{}l}{\emph{(a) Training days}} \\
+2 & 182 & 119 & 82.8 & 16.0 & 12.9 & 11.1 & 7.3 & 13.3 & 99.5 \\
+\textbf{4} & 91 & 70 & 37.3 & 13.5 & 18.4 & 12.4 & 7.9 & 15.3 & 99.5 \\
+8 & 45 & 70 & 36.4 & 17.7 & 46.0 & 21.9 & 13.0 & 37.4 & 73.0 \\
+\midrule
+\multicolumn{10}{@{}l}{\emph{(b) Validation days}} \\
+2 & 186 & 123 & 84.7 & 16.8 & 13.3 & 11.2 & 7.3 & 13.3 & 99.2 \\
+\textbf{4} & 93 & 72 & 38.7 & 14.1 & 18.9 & 12.4 & 7.9 & 15.4 & 99.2 \\
+8 & 46 & 71 & 37.3 & 18.0 & 46.2 & 22.2 & 13.0 & 37.2 & 73.0 \\
+\bottomrule
+\end{tabular}
+\end{table}

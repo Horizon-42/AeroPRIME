@@ -1,0 +1,23 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_A33EU_Rev4.pdf  sha256: ab701e9e6098599f2c15410a3fbd04df724f0c1816c7755e519a6cc7223ec02a
+# id: faa_tcds_a33eu_r4 | FAA | TCDS A33EU - Dassault Falcon 10 | Revision 4, March 2, 2010
+# url: https://drs.faa.gov/browse/excelExternalWindow/884F33EC030A8099862576E900493298.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 22-24  (match: /I - MODEL FALCON 10/)
+I - MODEL FALCON 10 (Transport Category Airplane), Approved September 20, 1973
+
+   Engines                              2 - Airesearch Manufacturing Company of Arizona, Model TPE731-2-1C
+
+--- PDF p2, lines 61-63  (match: /Sea level conditions \(5 minutes\) +lb\. +3,230/)
+
+  Engine Limits               Maximum takeoff static thrust, up to 86°F
+                              Sea level conditions (5 minutes)                     lb.    3,230
+
+--- PDF p5, lines 282-288  (match: /NOTE 4\./)
+NOTE 4.   Airplane S/N 212 and subsequent, and prior serial numbers incorporating AMD-BA Modification M151 or
+          Service Bulletin No. F10-238, are eligible for operation with the following maximum weights, in accordance
+          with DGAC-approved Falcon 10 Airplane Flight Manual Revision 23 on behalf of FAA.
+               Maximum ramp                           19,405 lb
+               Maximum takeoff (brake release)        19,305 lb
+               Maximum landing                        17,640 lb
+               Maximum zero fuel                      14,420 lb

@@ -1,0 +1,17 @@
+# source: data/reference_speeds/easa/EASA_TCDS_A_173_Falcon10_Issue1.pdf  sha256: 8bbf314c85a8e2a1f1d11c9570ece2c1b0ba46c0aa74ad4ec4011924e0bd25ca
+# id: easa_tcds_a_173_i1 | EASA | TCDS EASA.A.173 - Dassault Falcon 10 | Issue 1, 9 October 2009
+# url: https://www.easa.europa.eu/en/downloads/7270/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 29-29  (match: /For model: Falcon 10/)
+For model: Falcon 10
+
+--- PDF p6, lines 231-231  (match: /Model TPE731-2-1C/)
+         Model: GARRETT TURBINE ENGINE COMPANY, Model TPE731-2-1C
+
+--- PDF p6, lines 239-239  (match: /1438 daN/)
+         Maximum takeoff static thrust, up to 30°C, sea level conditions (5 minutes): 1438 daN.
+
+--- PDF p9, lines 380-381  (match: /Maximum takeoff +8 500 kg/)
+         Maximum ramp                     8 500 kg
+         Maximum takeoff                  8 500 kg

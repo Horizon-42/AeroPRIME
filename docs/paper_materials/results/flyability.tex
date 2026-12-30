@@ -1,0 +1,40 @@
+% Flyability of the single-aircraft trajectories on the test days (the user, 2026-11-18): the same 1000 flights as
+% tab:baselines_landing. Explanation and sources: flyability.md. Numbers from
+% outputs/apps/flyability_single1000_20261118/summary.json (./py -m evaluation.flyability, two-tier2 0724f453).
+% Requires: \usepackage{booktabs,multirow}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Flyability of the single-aircraft trajectories on the test days: the share of trajectories (\%) with at
+  least one point beyond each limit. Speed, track and flight-path angle are fitted from the positions over 15\,s
+  centred on each point, as for the observed data; bank and load factor follow from the point-mass equations. Speeds
+  are equivalent airspeeds (ISA). No trajectory of any method leaves the load-factor range $-1.0$ to $2.5$
+  (14 CFR 25.337).}
+  \label{tab:flyability}
+  \small
+  \begin{tabular}{lrrrrrrr}
+    \toprule
+    \multirow{2}{*}{Model} & \multirow{2}{*}{Trajectories} & Below & Over & \multicolumn{2}{c}{Bank over} & Turn over &
+      Sink over \\
+    \cmidrule(lr){5-6}
+     & & stall & 250\,kt & 25$^\circ$ & 30$^\circ$ & 3$^\circ$/s & 1\,000\,ft/min \\
+    \midrule
+    Observed flights                     & 1\,000 & 1.1  & 25.4 & 33.5 & 3.1  & 12.5 & 30.6 \\
+    \midrule
+    AeroPRIME post-trained model         & 1\,000 & 0.0  & 29.2 & 48.5 & 30.9 & 17.8 & 72.7 \\
+    Optimization$^{\dagger}$             & 904    & 6.2  & 99.8 & 52.4 & 27.3 & 14.6 & 99.1 \\
+    \midrule
+    PatchTST + runway$^{\dagger}$        & 1\,000 & 99.4 & 7.3  & 0.0  & 0.0  & 63.2 & 0.1 \\
+    iTransformer + runway$^{\dagger}$    & 1\,000 & 97.2 & 18.4 & 0.8  & 0.0  & 3.0  & 0.0 \\
+    MAIFormer + runway$^{\dagger}$       & 1\,000 & 29.4 & 11.2 & 2.8  & 0.0  & 0.1  & 0.0 \\
+    \bottomrule
+  \end{tabular}
+  \par\smallskip
+  \parbox{0.95\linewidth}{\footnotesize
+    Limits: below the 1-g stall speed of the landing configuration ($V_\mathrm{REF}/1.23$ at the aircraft's mass,
+    14 CFR 25.125) times $\sqrt{n}$; over 250\,kt below 10\,000\,ft MSL (14 CFR 91.117); bank and rate of turn of an
+    approach turn (ICAO Doc 8168); a descent faster than 1\,000\,ft/min below 1\,000\,ft above the threshold (stabilized
+    approach, FAA AC 120-108). A trajectory carries no wind, so its ground speed is read as the true airspeed.
+    Longitudinal acceleration is not checked. $^{\dagger}$Given the runway the aircraft actually landed on; 96 of the
+    1\,000 flights have no optimized trajectory.}
+\end{table}

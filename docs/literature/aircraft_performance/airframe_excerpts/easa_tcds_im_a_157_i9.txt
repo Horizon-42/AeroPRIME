@@ -1,0 +1,34 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_157_EMB-500_Issue09.pdf  sha256: cf1d91a948fd91c5667a0bdcdbe1a3e141cd9be11585f2179cce468e712ce057
+# id: easa_tcds_im_a_157_i9 | EASA | TCDS EASA.IM.A.157 - Embraer EMB-500 (Phenom 100) | Issue 09, 19 June 2026
+# url: https://www.easa.europa.eu/en/downloads/7286/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p8, lines 293-301  (match: /^ *3\. Dimensions *$/)
+                3. Dimensions
+                Length    12.82 m               (42 ft 1 in)
+                Span       12.3 m               (40 ft 4.3 in)
+                Height     4.35 m               (14 ft 2.6 in)
+                Wing Area 18.76 m2               (201.9 ft2)
+
+                4. Engine
+                Two Pratt & Whitney Canada PW617F-E turbofans (TC/TCDS reference IM.E.125)
+                Two Pratt & Whitney Canada PW617F1-E turbofans (TC/TCDS reference IM.E.125) (see NOTE 14)
+
+--- PDF p9, lines 329-335  (match: /^\f? *9\. Maximum Masses *$/)
+                9. Maximum Masses
+                Takeoff:                       4750 kg (10472 lb)
+                                               4800 kg (10582 lb) (see note 9)
+                                               4855 kg (10703 lb) (see note 14)
+                Landing:                       4430 kg (9766 lb)
+                                               4480 kg (9877 lb) (see note 9)
+                                               4535 kg (9998 lb) (see note 14)
+
+--- PDF p11, lines 478-479  (match: /NOTE 9 - If post-mod SB 500-00-0009/)
+                NOTE 9 - If post-mod SB 500-00-0009 or SB 500-00-0018 or an equivalent factory modification is
+                incorporated, and any other modification identified applicable by Embraer.
+
+--- PDF p12, lines 504-507  (match: /NOTE 14 . If weight increase approved/)
+                NOTE 14 – If weight increase approved with EASA approval 10061981 (reference DCA 0500-00-00032-
+                2015/EASA) are incorporated by factory modifications and any other modification identified as
+                applicable by Embraer or airplanes when DCA 0500-000-00005-2022/EASA is embodied in the aircraft
+                (or pos mod SB 500-00-0024).

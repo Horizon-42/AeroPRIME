@@ -1,0 +1,49 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_A2WE_Rev28.pdf  sha256: 6a21656aa13b5f7be5a86abd6ac54a7277dfe2d868e77fea141047abcee8c731
+# id: faa_tcds_a2we_r28 | FAA | TCDS A2WE - Sabreliner NA-265 series | Rev. 28, April 29, 2014
+# url: https://drs.faa.gov/browse/excelExternalWindow/CC0A4D2ECB04303E86257CDD00494678.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p5, lines 227-234  (match: /^II\. Model NA-265-40 \(Transport Aircraft\)/)
+II. Model NA-265-40 (Transport Aircraft), Approved April 17, 1963
+
+     Engines                       2 Pratt & Whitney Turbo Wasp JT12A-6A
+                                   or 2 Pratt & Whitney Turbo Wasp JT12A-8
+
+                                   NOTE:     Engines may be intermixed on airplane S/N 282-1 through 282-97. See FAA
+                                             Approved Airplane Flight Manual for Operating Limitations.
+                                             Airplane S/N 282-98 and subsequent require two JT12A-8 engines.
+
+--- PDF p5, lines 245-249  (match: /Static thrust \(See Engine Data Sheet 1E9, NOTE 5\)\./)
+
+                                   Static thrust (See Engine Data Sheet 1E9, NOTE 5).
+                                     Takeoff (5 min.)                                               3,300 lbs.
+                                     Maximum continuous                                             3,000 lbs.
+                                     Maximum permissible engine rotor operating speed               16,700 r.p.m.
+
+--- PDF p9, lines 357-368  (match: /Ramp and Taxi +17,760/)
+       Ramp and Taxi          17,760        18,650       19,035         17,760   18,650      18,650    19,035      19,922        20,372
+       With JT12A-8
+       Start of Takeoff       17,450        18,650       18,650         17,450   18,650      18,650    18,650      19,612        20,172
+       Airborne               17,375        18,650       18,650         17,375   18,650      18,650    18,650      19,537        20,172
+       With JT12A-6A          17,450        18,340        N/A           17,450   18,650      18,650    18,650       N/A           N/A
+       Start of Takeoff       17,375        18,340        N/A           17,450   18,265      18,265    18,650       N/A           N/A
+       Airborne
+       Zero Fuel              12,800        12,800       12,800         12,800   12,800      12,800    12,800      12,800        13,300
+       Landing                14,000        15,000       17,500         14,000   17,500      17,500    17,500      17,500        17,500
+
+    Minimum Crew                       2 pilots
+
+
+--- PDF p10, lines 408-410  (match: /^III\. Model NA-265-60 \(Transport Aircraft\)/)
+III. Model NA-265-60 (Transport Aircraft), Approved April 28, 1967
+
+    Engines                        2 Pratt and Whitney Turbo Wasp JT12A-8
+
+--- PDF p12, lines 465-471  (match: /Ramp and taxi +20,372/)
+                                Ramp and taxi       20,372
+                                Start of takeoff    20,172
+                                Airborne            20,172
+                                Zero fuel           13,250 (S/N 306-1 throught 306-63) (See NOTE 8)
+                                Zero fuel           13,800 (S/N 306-64 and subsequent) (See NOTE 8)
+                                Landing             17,500
+

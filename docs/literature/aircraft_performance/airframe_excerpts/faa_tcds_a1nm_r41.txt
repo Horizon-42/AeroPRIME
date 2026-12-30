@@ -1,0 +1,14 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_A1NM_Rev41.pdf  sha256: de9f3ff486d82c406039cc8d9e1be7efa522c9f8858a50e5e06c08c2050f06f2
+# id: faa_tcds_a1nm_r41 | FAA | TCDS A1NM - Boeing 767 | Revision 41, August 21, 2024
+# url: https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID150834703020240822132731.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 26-26  (match: /^I - Model 767-200 \(Approved/)
+I - Model 767-200 (Approved July 30, 1982)
+
+--- PDF p1, lines 28-29  (match: /^Engines: +2 Pratt and Whitney JT9D-7R4D/)
+Engines:            2 Pratt and Whitney JT9D-7R4D, JT9D-7R4E, JT9D-7R4E4, PW4052, PW4056, PW4060A, or 2 General Electric
+                    CF6-80A, CF6-80A2, CF6-80C2-B2, -B4, -B6 or CF6-80C2B4F, -B6F, -B7F, CF6-80C2B2F.
+
+--- PDF p2, lines 72-72  (match: /^Maximum Weights: +See the appropriate/)
+Maximum Weights:           See the appropriate FAA-Approved FlightManual.

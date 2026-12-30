@@ -1,0 +1,20 @@
+Sun, J.; Hoekstra, J. M.; Ellerbroek, J. Estimating aircraft drag polar using open flight surveillance data and
+a stochastic total energy model. Transportation Research Part C 114 (2020) 391-404.
+doi:10.1016/j.trc.2020.01.026.
+NOT DOWNLOADED. Tried: https://repository.tudelft.nl/file/File_fc242ad5-d745-4225-8f2b-ef7faf810d0a and
+https://repository.tudelft.nl/file/File_edf40bb0-1e9f-4d1b-99e5-6d15b4e32410 (Semantic Scholar openAccessPdf;
+connection to repository.tudelft.nl timed out after 135 s), https://research.tudelft.nl/files/71038050/
+published_OpenAP_drag_polar.pdf (HTTP 403, also via WebFetch), Wayback availability API (HTTP 429).
+ABSTRACT ONLY (Semantic Scholar API, fields=abstract):
+
+"... In many studies, a simplified quadratic drag polar model is assumed to compute the drag of an aircraft
+based on the required lift. In this paper, using surveillance data, we take on the challenge of estimating the
+drag polar coefficients based on a novel stochastic total energy model that employs Bayesian computing. ...
+Using this proposed method, the drag polar models for 20 of the most common aircraft types are estimated and
+summarized. By combining additional data from the literature, we propose additional methods allowing aircraft
+total drag to be calculated under other configurations, such as when flaps and landing gears are deployed. We
+also include additional models allowing the calculation of wave drag caused by compressibility at high Mach
+number. Though uncertainties exist, it has been found that the estimated drag polars agree with existing
+models, as well as CFD simulation results."
+  -> The abstract gives no number for the error of the non-clean (flaps/gear) drag and does not mention speed
+     brakes.

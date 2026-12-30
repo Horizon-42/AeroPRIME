@@ -1,0 +1,486 @@
+{
+ "A": {
+  "airport": "KXXX",
+  "ok": true,
+  "provenance": "fixture/outputs/instruction_language/v",
+  "sections": {
+   "closedLoop": {
+    "ok": true,
+    "replays": {
+     "select 2": {
+      "flights": 4,
+      "groups": {
+       "own dynamics": {
+        "KXXX": {
+         "flights": 4,
+         "landed": 0.75,
+         "outcomes": {
+          "landed": 3,
+          "timeout": 1
+         }
+        },
+        "all": {
+         "flights": 4,
+         "landed": 0.75,
+         "outcomes": {
+          "landed": 3,
+          "timeout": 1
+         }
+        }
+       }
+      },
+      "intervalS": 2.0,
+      "split": "select"
+     },
+     "select 4": {
+      "flights": 4,
+      "groups": {
+       "own dynamics": {
+        "KXXX": {
+         "flights": 4,
+         "landed": 0.75,
+         "outcomes": {
+          "landed": 3,
+          "timeout": 1
+         }
+        },
+        "all": {
+         "flights": 4,
+         "landed": 0.75,
+         "outcomes": {
+          "landed": 3,
+          "timeout": 1
+         }
+        }
+       }
+      },
+      "intervalS": 4.0,
+      "split": "select"
+     },
+     "select 8": {
+      "flights": 4,
+      "groups": {
+       "own dynamics": {
+        "KXXX": {
+         "flights": 4,
+         "landed": 0.75,
+         "outcomes": {
+          "landed": 3,
+          "timeout": 1
+         }
+        },
+        "all": {
+         "flights": 4,
+         "landed": 0.75,
+         "outcomes": {
+          "landed": 3,
+          "timeout": 1
+         }
+        }
+       }
+      },
+      "intervalS": 8.0,
+      "split": "select"
+     },
+     "train 2": {
+      "flights": 4,
+      "groups": {
+       "own dynamics": {
+        "KXXX": {
+         "flights": 4,
+         "landed": 0.75,
+         "outcomes": {
+          "landed": 3,
+          "timeout": 1
+         }
+        },
+        "all": {
+         "flights": 4,
+         "landed": 0.75,
+         "outcomes": {
+          "landed": 3,
+          "timeout": 1
+         }
+        }
+       }
+      },
+      "intervalS": 2.0,
+      "split": "train"
+     },
+     "train 4": {
+      "flights": 4,
+      "groups": {
+       "own dynamics": {
+        "KXXX": {
+         "flights": 4,
+         "landed": 0.75,
+         "outcomes": {
+          "landed": 3,
+          "timeout": 1
+         }
+        },
+        "all": {
+         "flights": 4,
+         "landed": 0.75,
+         "outcomes": {
+          "landed": 3,
+          "timeout": 1
+         }
+        }
+       }
+      },
+      "intervalS": 4.0,
+      "split": "train"
+     },
+     "train 8": {
+      "flights": 4,
+      "groups": {
+       "own dynamics": {
+        "KXXX": {
+         "flights": 4,
+         "landed": 0.75,
+         "outcomes": {
+          "landed": 3,
+          "timeout": 1
+         }
+        },
+        "all": {
+         "flights": 4,
+         "landed": 0.75,
+         "outcomes": {
+          "landed": 3,
+          "timeout": 1
+         }
+        }
+       }
+      },
+      "intervalS": 8.0,
+      "split": "train"
+     }
+    }
+   },
+   "labelling": {
+    "ok": true,
+    "splits": {
+     "select": {
+      "labelled": 10,
+      "labelledByAirport": {
+       "KXXX": 10
+      },
+      "refusalReasons": {
+       "impossible ground speed": 2
+      },
+      "refused": 2,
+      "refusedByAirport": {
+       "KXXX": {
+        "impossible ground speed": 2
+       }
+      }
+     },
+     "train": {
+      "labelled": 10,
+      "labelledByAirport": {
+       "KXXX": 10
+      },
+      "refusalReasons": {
+       "impossible ground speed": 2
+      },
+      "refused": 2,
+      "refusedByAirport": {
+       "KXXX": {
+        "impossible ground speed": 2
+       }
+      }
+     }
+    }
+   }
+  },
+  "set": "fixture_set",
+  "stage": "A"
+ },
+ "B": {
+  "airport": "KXXX",
+  "ok": true,
+  "provenance": "fixture/outputs/prior/campaign/base/free_generation_select",
+  "sections": {
+   "choice": {
+    "configuration": {
+     "arms": {
+      "C_full": {
+       "folds": {
+        "KXXX": 1.3
+       },
+       "score": 1.36
+      }
+     },
+     "bestScore": 1.36,
+     "chosen": "C",
+     "seedScale": 0.002,
+     "within": [
+      "C"
+     ]
+    },
+    "ok": true
+   },
+   "freeGeneration": {
+    "ok": true,
+    "selection": "landed",
+    "sides": {
+     "inside": {
+      "KXXX": {
+       "vectored": {
+        "atTheBound": 0,
+        "goArounds": 1,
+        "labelledWordsPerSentence": {
+         "heading": 8.0
+        },
+        "outcomes": {
+         "landed": 3
+        },
+        "sentences": 3,
+        "timedOut": 0,
+        "wordsPerSentence": {
+         "heading": 9.0
+        }
+       }
+      }
+     },
+     "outside_fault": {},
+     "outside_outcome": {}
+    },
+    "split": "select"
+   },
+   "training": {
+    "bestEpoch": 2,
+    "epochs": [
+     {
+      "epoch": 1,
+      "selectLossPerStep": 1.5,
+      "trainLossPerStep": 2.0
+     }
+    ],
+    "ok": true
+   },
+   "validation": {
+    "ok": false,
+    "problem": "shown only for the set made from the base model's claimed validation readout"
+   }
+  },
+  "set": "fixture_set",
+  "stage": "B"
+ },
+ "Bval": {
+  "airport": "KXXX",
+  "ok": true,
+  "provenance": "fixture/outputs/prior/campaign/base/free_generation",
+  "sections": {
+   "choice": {
+    "configuration": {
+     "arms": {
+      "C_full": {
+       "folds": {
+        "KXXX": 1.3
+       },
+       "score": 1.36
+      }
+     },
+     "bestScore": 1.36,
+     "chosen": "C",
+     "seedScale": 0.002,
+     "within": [
+      "C"
+     ]
+    },
+    "ok": true
+   },
+   "freeGeneration": {
+    "ok": true,
+    "selection": "landed",
+    "sides": {
+     "inside": {
+      "KXXX": {
+       "vectored": {
+        "atTheBound": 0,
+        "goArounds": 1,
+        "labelledWordsPerSentence": {
+         "heading": 8.0
+        },
+        "outcomes": {
+         "landed": 3
+        },
+        "sentences": 3,
+        "timedOut": 0,
+        "wordsPerSentence": {
+         "heading": 9.0
+        }
+       }
+      }
+     },
+     "outside_fault": {},
+     "outside_outcome": {}
+    },
+    "split": "val"
+   },
+   "training": {
+    "bestEpoch": 2,
+    "epochs": [
+     {
+      "epoch": 1,
+      "selectLossPerStep": 1.5,
+      "trainLossPerStep": 2.0
+     }
+    ],
+    "ok": true
+   },
+   "validation": {
+    "masksOnLabelledWords": {
+     "inside": {
+      "KXXX": {
+       "angle": 0.2
+      }
+     }
+    },
+    "ok": true,
+    "teacherForced": {
+     "lossPerStep": 1.08,
+     "perColumn": {
+      "heading": 0.4
+     }
+    }
+   }
+  },
+  "set": "fixture_val",
+  "stage": "B"
+ },
+ "C": {
+  "airport": "KXXX",
+  "ok": true,
+  "provenance": "fixture/outputs/post/campaign",
+  "sections": {
+   "checks": {
+    "checks": {
+     "labeller": {
+      "flights": 3
+     }
+    },
+    "ok": true
+   },
+   "rounds": {
+    "ok": true,
+    "rounds": [
+     {
+      "round": 0,
+      "selection": {
+       "KXXX": {
+        "outcomes": {
+         "landed": 1
+        },
+        "rewardMean": 1.0,
+        "windows": 1
+       }
+      },
+      "speaking": {
+       "outcomes": {
+        "landed": 4,
+        "lost_separation": 1
+       },
+       "rewardSum": 4.0,
+       "windows": 5
+      }
+     }
+    ],
+    "start": {
+     "campaign": "fixture/outputs/post/source",
+     "round": 1,
+     "selection": {
+      "KXXX": {
+       "outcomes": {
+        "lost_separation": 1
+       },
+       "rewardMean": 0.0,
+       "windows": 1
+      }
+     },
+     "why": null
+    },
+    "started": "2026-10-06T00:00:00Z"
+   }
+  },
+  "set": "fixture-windows",
+  "stage": "C"
+ },
+ "Cmissing": {
+  "airport": "KXXX",
+  "ok": true,
+  "provenance": "fixture/outputs/post/campaign",
+  "sections": {
+   "checks": {
+    "ok": false,
+    "problem": "campaign has no campaign.json"
+   },
+   "rounds": {
+    "ok": false,
+    "problem": "campaign has no campaign.json"
+   }
+  },
+  "set": "fixture-windows",
+  "stage": "C"
+ },
+ "D": {
+  "airport": "KXXX",
+  "ok": true,
+  "provenance": "fixture/outputs/multi/campaign",
+  "sections": {
+   "checks": {
+    "checks": {
+     "labeller": {
+      "flights": 3
+     }
+    },
+    "ok": true
+   },
+   "rounds": {
+    "ok": true,
+    "rounds": [
+     {
+      "round": 0,
+      "selection": {
+       "KXXX": {
+        "aircraft": 5,
+        "goArounds": 1,
+        "lossWindows": {
+         "commanded_answers": 0,
+         "commanded_commanded": 1,
+         "recorded_only": 2,
+         "records_kept": 0
+        },
+        "outcomes": {
+         "landed": 4,
+         "lost_separation": 1
+        },
+        "rewardSum": 3.9,
+        "silent": 1,
+        "windows": 2
+       }
+      },
+      "speaking": {
+       "outcomes": {
+        "landed": 8,
+        "lost_separation": 1
+       },
+       "rewardSum": 7.5,
+       "windows": 4
+      }
+     }
+    ],
+    "start": {
+     "selection": null,
+     "why": "the start, round 0 of the Single Command campaign campaign, was read on Single Command windows, not on All Commanded ones"
+    },
+    "started": "2026-10-08T00:00:00Z"
+   }
+  },
+  "set": "fixture-windows-two",
+  "stage": "D"
+ }
+}

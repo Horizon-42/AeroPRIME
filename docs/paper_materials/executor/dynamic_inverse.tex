@@ -1,0 +1,68 @@
+% How the executor turns an instruction into commands: wanted rates, wanted actuator values, commands through the lag
+% (sources: docs/learning/ts_transformer/two_tier/design/executor_first_principles.zh.md §3, §4, §6-§8; autopilot/inverse.py,
+% autopilot/executor.py).
+% Requires: \usepackage{amsmath,booktabs,tabularx,array}; the model and the symbols: point_mass_3dof.tex.
+% Paper names -> code names: observer \hat a = the executor's own estimate of an actuator (`observe`, `Executor` state);
+%                            dead-beat command = `steer`; wanted rates = the outputs of the lateral, vertical and speed laws.
+% Details left out on purpose: the stopping boundaries of the manoeuvres (design §6.3, §7.3), the go-around climb angle (§7.7),
+% the target speed of "unspecified" (§8.1).
+
+The executor flies the primitives with the model of point_mass_3dof.tex. It solves that model backwards: from the motion that
+the primitives ask for, to the commands of the actuators. One cycle ($\Delta t = 1$\,s) has four steps.
+
+\paragraph{1. Primitive to target.} Each primitive says a target at a time $t_a$, which is its lead after the row where it is
+heard: the heading says a track $\chi^{*}$, the flight-path angle a path angle $\gamma_k$, the altitude a height $H^{*}$, and the
+speed an airspeed $V^{*}$.
+
+\paragraph{2. Target to wanted rate.} The rule is the same for every quantity $z \in \{\chi, \gamma, V\}$: the remaining change is
+spread evenly over the remaining time, and no later than one cycle,
+\begin{equation}
+\dot{z}^{*} = \frac{z^{\mathrm{tgt}} - z}{\max(T_{\mathrm{left}},\ \Delta t)},
+\end{equation}
+where $T_{\mathrm{left}} = t_a - t$. For the path angle, $\gamma^{\mathrm{tgt}}$ is the angle of the word until the aircraft is
+about to reach the height $H^{*}$; then it is the angle that stops the descent or the climb at $H^{*}$ without overshoot. The
+three laws run in a fixed order, lateral, vertical, speed, because the load factor depends on the bank and the thrust depends on
+the load factor.
+
+\paragraph{3. Wanted rate to wanted actuator values.} Put the wanted rates into the motion equations and solve for the
+actuators. The bank is solved from the turn rate alone; the load factor then carries the path-angle rate at that bank, and
+the thrust carries the speed rate at that load factor:
+\begin{align}
+\varphi^{*} &= \arctan\!\Big(\frac{V\,\dot{\psi}^{*}}{g}\Big), \qquad \dot{\psi}^{*} = -\dot{\chi}^{*}, \\
+n^{*} &= \frac{\dot{\gamma}^{*} V / g + \cos\gamma}{\cos\bar{\varphi}}, \\
+\delta^{*} &= \frac{m\,(\dot{V}^{*} + g\sin\gamma) + D(V,\, n^{*})}{T_{\max}}.
+\end{align}
+Here $\bar{\varphi}$ is the mean bank over the cycle, and the drag $D(V, n^{*})$ is the drag of the model at the load factor
+$n^{*}$. The bank is not allowed to change faster than $p = 15^\circ$/s, the largest roll rate: the wanted roll rate
+$\rho = (\varphi^{*} - \hat{\varphi})/\Delta t$ is clipped to $\pm p$, and the command is $u_\varphi = \hat{\varphi} + \tau_\varphi \rho$
+instead of the command of Step~4 ($\hat{\varphi}$ is the estimate of the bank defined there).
+
+\paragraph{4. Wanted values to commands, through the lag.} The executor cannot read its actuators. It keeps an estimate
+$\hat{a}$ of each one, which follows the model of the lag, Eq.~\eqref{eq:lag-step}, on the commands that the executor has sent:
+\begin{equation}
+\hat{a} \leftarrow u_a + (\hat{a} - u_a)\, e^{-\Delta t/\tau_a}.
+\end{equation}
+With this estimate, the command that brings the actuator to the wanted value $a^{*}$ at the end of the cycle is found by solving
+Eq.~\eqref{eq:lag-step} for $u_a$:
+\begin{equation}
+u_a = \frac{a^{*} - \hat{a}\, e^{-\Delta t/\tau_a}}{1 - e^{-\Delta t/\tau_a}}, \qquad a \in \{\delta,\ \varphi,\ n\}.
+\end{equation}
+
+\paragraph{Limits.} Only physical limits act. Each acts on the value that it bounds, and a binding limit is recorded.
+\begin{table}[h]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}l >{\raggedright\arraybackslash}p{5.4cm} >{\raggedright\arraybackslash}X@{}}
+\toprule
+Quantity & Limit & What a binding limit costs \\
+\midrule
+Bank $\varphi$ & $|\varphi| \le \min\!\big(\arccos(\cos\gamma / n_{\mathrm{up}}),\ 45^\circ\big)$; roll rate limited to $p$
+  & Turn rate, not path angle: the bank the wing can still hold at the path angle. \\
+Load factor $n$ & $0.5 \le n \le n_{\mathrm{up}} = \min(2.0,\ n_{\mathrm{stall}})$ at the airspeed of the end of the cycle
+  & The turn and the path angle get less than wanted. \\
+Thrust fraction $\delta$ & $-0.2 \le \delta \le 1.0$; the negative part stands for flaps, gear and speedbrakes
+  & Airspeed rate. \\
+\bottomrule
+\end{tabularx}
+\end{table}

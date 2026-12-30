@@ -1,0 +1,58 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_A9NM_Rev27.pdf  sha256: 22c5e7a157eede058f73453fe9d40da7ee5314dde36eeaad02be720b88bfe2aa
+# id: faa_tcds_a9nm_r27 | FAA | TCDS A9NM - Textron Aviation 650 (Citation III, VI, VII) | Revision 27, June 16, 2015
+# url: https://drs.faa.gov/browse/excelExternalWindow/B89D10951D2F3EB286257E6D0053B370.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 22-27  (match: /^I\. +Model 650, Citation III and Citation VI, \(Transport/)
+I.   Model 650, Citation III and Citation VI, (Transport Category), approved April 30, 1982
+
+     Engines                           Two Garrett TFE731-3B-100S (Standard)
+                                       Two Garrett TFE731-3BR-100S (Optional) (See NOTE 11)
+                                       Two Garrett TFE731-3C-100S (Standard) (See NOTE 18)
+                                       Two Garrett TFE731-3CR-100S (Optional) (See NOTE 18)
+
+--- PDF p1, lines 33-37  (match: /Engine Limits +Static thrust standard +TFE731-3B-100S/)
+     Engine Limits                     Static thrust standard                  TFE731-3B-100S        TFE731-3BR-100S
+                                       day, sea level:                         (Standard)            (Optional)
+                                        Takeoff (5 min.)                       3650 lb.              3850 lb.
+                                                                                                     (Emergency Only)
+                                           Max. continuous                     3650 lb.              3650 lb.
+
+--- PDF p4, lines 193-210  (match: /Maximum Weight +Airplanes S/N 650-0001 through 650-0093/)
+     Maximum Weight                   Airplanes S/N 650-0001 through 650-0093 [airplanes not incorporating SB650-32-13]:
+                                      Ramp                                 21,200 Pounds
+                                      Takeoff                              21,000 Pounds
+                                      Landing                              17,000 Pounds
+                                      Zero fuel                            14,650 Pounds
+                                      Design Zero Wing fuel (optional)     16,300 Pounds [See NOTE 8]
+
+                                      Airplanes S/N 650-0001 through 650-0093 [airplanes incorporating SB650-32-13]:
+                                      Ramp                                 21,700 Pounds
+                                      Takeoff                              21,500 Pounds
+                                      Landing                              19,000 Pounds
+                                      Zero Wing fuel                       16,300 Pounds [See NOTE 8]
+
+                                      Airplanes S/N 650-0094 through 650-0241:
+                                      Ramp                                 22,200 Pounds
+                                      Takeoff                              22,000 Pounds
+                                      Landing                              20,000 Pounds
+                                      Zero Wing fuel                       16,300 Pounds [See NOTE 8]
+
+--- PDF p8, lines 427-437  (match: /^II\. Model 650, Citation VII, \(Transport/)
+II. Model 650, Citation VII, (Transport Category), Approved January 23, 1992
+
+    Engines                        Two Garrett TFE731-4R-2S
+
+    Fuel                           Commercial kerosene Jet A, Jet B, Jet A-1, JP-4, JP-5, and JP-8 fuel, conforming to
+                                   AiResearch Manufacturing Co. Fuel Specifications EMS 53111, EMS 53112, or EMS
+                                   53116.
+
+    Engine Limits                  Static thrust standard day, sea level:      TFE731-4R-2S
+                                        Takeoff (5 min.)                         4080 lb.
+                                        Max. continuous                          4080 lb.
+
+--- PDF p9, lines 518-521  (match: /Maximum Weight +Ramp +23,200/)
+    Maximum Weight                     Ramp                                      23,200 Pounds
+                                       Takeoff                                   23,000 Pounds
+                                       Landing                                   20,000 Pounds
+                                       Zero fuel                                 16,500 Pounds

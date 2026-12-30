@@ -1,0 +1,27 @@
+# source: data/aircraft_performance/airframes/galaxy_aerospace/wayback_19991023092056_galaxy_specs.html  sha256: f504b24001adde3c57819629df79b31312fafee9fe02da2041540d927b59333d
+# id: galaxy_aerospace_galaxy_specs_1999 | Galaxy Aerospace Corporation (IAI Galaxy marketing/completion company) | About Galaxy Aerospace - Galaxy Specifications | web page, Wayback capture 1999-10-23
+# url: https://web.archive.org/web/19991023092056id_/http://www.galaxyaerospace.com:80/galaxy_specs.html
+# retrieved: 2026-11-01 from the Internet Archive (raw capture, id_ URL). Lines of the visible text (scripts/styles dropped, tags replaced by line breaks, blank lines dropped); line numbers are of that text.
+
+--- lines 9-24  (match: /^Galaxy Specifications$/)
+Galaxy Specifications
+DIMENSIONS
+Exterior
+Height
+21 ft 5 in
+6.53 m
+Length
+62 ft 3 in
+18.97 m
+Wingspan
+58 ft 1 in
+17.71 m
+Area
+369.0 sqft
+34.28 sqm
+Leading Edge Sweep
+
+--- lines 40-42  (match: /^Maximum Takeoff Weight$/)
+Maximum Takeoff Weight
+34,850 lb
+15,808 kg

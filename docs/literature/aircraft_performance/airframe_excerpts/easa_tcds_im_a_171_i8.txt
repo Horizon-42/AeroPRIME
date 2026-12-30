@@ -1,0 +1,26 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_171_EA500_Issue08.pdf  sha256: 140552aaf0f02b4d1b401a172a2399f2924e24ae3ae69f588774a23f1abbdab1
+# id: easa_tcds_im_a_171_i8 | EASA | TCDS EASA.IM.A.171 - Eclipse EA500 | Issue 08, 19 April 2021
+# url: https://www.easa.europa.eu/en/downloads/7274/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p7, lines 256-269  (match: /4\. Dimensions +Span 11\.56 m/)
+                4. Dimensions                                 Span 11.56 m (37 ft.11 in.)
+                                                              Length 10.19 m (33 ft. 5 in.)
+                                                              Height 3.35 m (11 ft.)
+
+                5. Engine
+                        5.1. Model                            Two Pratt & Whitney Canada PW610F-A,
+                        5.2 Type Certificate                  Type Certificate Data Sheet (TCDS) E00074EN
+                        5.3 Limitations
+
+                                                                         N1(%)               N2(%)         MAX ITT (°C)      Time Limit
+                                          Maximum Take-off                102                 100             795             5 minutes
+                                          Max. Continuous                 102                 100             795            Continuous
+                                          APR                             102                 100             795            10 minutes
+                                          Transient                       103                 102             850            20 seconds
+
+--- PDF p9, lines 354-357  (match: /13\. Maximum Masses/)
+                13. Maximum Masses                                          Max. Ramp                   2,737 kg (6,034 lbs)
+                                                                            Max. Take-off               2,722 kg (6,000 lbs)
+                                                                            Max. Landing                2,540 kg (5,600 lbs)
+                                                                            Max. Zero Fuel              2,233 kg (4,922 lbs)

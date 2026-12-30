@@ -1,0 +1,73 @@
+Stephenson, J. D. The Effects of Aerodynamic Brakes upon the Speed Characteristics of Airplanes. NACA Technical
+Note 1939, Ames Aeronautical Laboratory, September 1949. NASA NTRS 19930082614.
+File: NACA_TN1939_Stephenson_1949_aerodynamic_brakes.pdf (36 pp., scanned with OCR layer; the server delivers
+it with a 436-byte MacBinary-style header before %PDF, pdftotext reads it). Page numbers: printed / PDF
+(PDF = printed + 2). Table I read from the rendered page image (OCR of the table is garbled).
+Read in full text. NOTE: wartime/1940s brakes on fighter, bomber and generic wings, zero lift, M < 0.3 --
+not transport-aircraft flight spoilers.
+
+---------------------------------------------------------------------------------------------------
+p. 14 / PDF 16, "Drag characteristics of aerodynamic brakes"
+---------------------------------------------------------------------------------------------------
+"Geometric data and incremental drag coefficients for the aerodynamic brakes shown in figure 6 are presented
+in table I. These data indicate increments in the drag of the airplane which are small in comparison with the
+values required in a steep dive for an airplane having a moderate wing loading (fig. 4)."
+"Table I indicates that the drag coefficients (based upon the areas of the air brakes) vary over a wide range,
+depending upon the shape and location of the brake on the airplane. The lowest drag coefficient was measured
+for the picket-fence type of brake (type N). ... The highest drag resulted from solid brakes at forward
+positions on the wing (types F and G). This forward location of the brakes results in a spoiling action which
+causes changes in the lift as well as drag."
+p. 15 / PDF 17: "Apparently, therefore, the large drag values of the spoiler-type brakes result from changes in
+the flow over the wing."
+"There should be a smooth increase in drag as the brake is extended ... The variations of drag coefficient
+with percent extension for brakes of several types are shown in figure 7."
+"The effect of Mach number upon air-brake drag is dependent upon the particular installation. ... At an angle
+of attack of -1.0 deg, the rate of rise of drag with Mach number became greater as the Mach number increased
+from 0.3 to 0.775. At an angle of attack of 3.0 deg, the drag increased with Mach number up to a Mach number
+of 0.7 and then began to decrease. The drag coefficient due to the fuselage side brake, shown in figure 8,
+increased nearly uniformly with Mach number throughout the range of Mach numbers from 0.3 to 0.875. The drag
+coefficient due to the fuselage dive-recovery flaps (type P) increased rapidly with Mach number above 0.6,
+rising to 161 percent of its low-speed value at a Mach number of 0.8."
+
+---------------------------------------------------------------------------------------------------
+p. 20 / PDF 22, Table I "Summary of the drag characteristics of various aerodynamic brakes"
+(footnote a: "Data are for zero lift; Mach number less than 0.3.")
+Columns: type, description, component, brake angle, S_B/S, Delta C_D on wing area, Delta C_D_B on brake area
+---------------------------------------------------------------------------------------------------
+  A perforated split flaps, rect. wing, 90/90 deg,  S_B/S .2400  DeltaC_D .243  DeltaC_DB 1.01
+  A perforated split flaps, rect. wing, 90/90 deg,        .4000           .414            1.03
+  B perforated split flaps, tapered wing, 60/60 deg,      .2400           .190             .79
+  B perforated split flaps, tapered wing, 60/60 deg,      .4000           .329             .82
+  C solid split flaps, bomber wing, 48/54 deg,            .0863           .083             .96
+  D twelve small split flaps, rect. wing, 60/60 deg,      .0805           .072             .89
+  D twelve small split flaps, rect. wing, 60/60 deg,      .0612           .097            1.58
+  E solid split flaps (lower), bomber wing, 60 deg,       .1450           .093             .64
+  F solid spoilers upper+lower 0.16c, elliptical, 90 deg, .0165           .041            2.48  no gap
+  G solid spoilers lower 0.16c, elliptical, 90 deg,       .0165/.0220/.0330  .051/.051/.040  3.09/2.32/1.21
+                                                          (gap 0 / 0.25 c_B / 0.50 c_B)
+  G solid spoilers lower 0.30c, elliptical, 90 deg,       .0320/.0430/.0640  .066/.069/.063  2.06/1.60/.98
+  H solid spoiler lower 0.20c, rect. wing, 90 deg,        .0667           .114            1.71  no gap
+  I solid spoiler upper 0.20c, fighter wing, 90 deg,      .0342           .069            2.02  gap .33c_B
+  I solid spoiler lower 0.20c, fighter wing, 90 deg,      .0342           .052            1.52
+  I solid spoiler upper 0.50c, fighter wing, 90 deg,      .0342           .057            1.67
+  I solid spoiler lower 0.50c, fighter wing, 90 deg,      .0342           .044            1.29
+  J solid spoiler upper 0.75c, tapered wing, 90 deg,      .0137           .020            1.46  no gap
+  J solid spoiler upper+lower 0.75c, tapered, 90 deg,     .0274           .038            1.39  no gap
+  K perforated plate upper 0.63c, fighter wing, 90 deg,   .1180           .143            1.21
+  L double bars gap and slot 0.56c, tapered, 90 deg,      .0131/.0125     .012/.015        .92/1.20
+  M spoiler with vertical slots 0.56c, tapered, 90 deg,   .0131/.0125     .009/.011        .69/.88
+  N picket-fence brake, bomber wing, 92 deg,              .1220           .042             .34
+  O fuselage air brakes, bomber aft of wing, 90 deg,      .0444           .046            1.04
+  P fuselage dive-recovery brake, fighter, 80 deg,        .0536           .033             .62
+  Q fuselage air brakes, bomber fuselage, 60 deg,         .0570           .041             .72
+  R fuselage side brakes, fighter, 85 deg,                .0518           .053            1.02
+  Summary: on the brake's own area Delta C_D_B ~ 0.3-3.1 (spoilers 0.7-3.1); on wing area, for brake areas
+  of 1-7 % of S, Delta C_D(wing) = 0.009-0.114.
+
+p. 31 / PDF 33, Figure 7 "The variation of air-brake drag coefficient with percent of full brake deflection"
+(read from the plot): Delta C_D_B rises roughly linearly from about 0.1-0.4 at 20 % deflection to 1.0-2.0 at
+100 %, some curves flattening above about 80 % (types A, I, J, K, R).
+
+p. 15-16 / PDF 17-18, example calculation (hypothetical airplane, wing loading 50 lb/ft^2):
+"F = 0.060 ... F C_L^2 = 0.001, Delta C_D = 0.100, C_Dn = 0.114" (brake increment 0.100 on wing area in the
+worked example).

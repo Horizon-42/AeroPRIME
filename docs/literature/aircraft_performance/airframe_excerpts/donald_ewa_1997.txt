@@ -1,0 +1,45 @@
+# source: data/aircraft_performance/airframes/books/encyclopedia_of_world_aircraft_djvu.txt  sha256: a1b1a601a28c483aac9e2cd042a5765db3356e8da443a5b2d30ea1e83765dd5f
+# id: donald_ewa_1997 | Aerospace Publishing / Orbis Publishing (Prospero Books edition) | The Encyclopedia of World Aircraft, general editor David Donald, ISBN 1-8941-0224-X | Copyright 1997, reprinted 1998; Internet Archive item the-encyclopedia-of-world-aircraft_202609 (uploaded 2026-09-21)
+# url: https://archive.org/download/the-encyclopedia-of-world-aircraft_202609/The%20encyclopedia%20of%20world%20aircraft_djvu.txt (page image: .../page/n108_w1600.jpg)
+# retrieved: 2026-11-01. Lines of the Internet Archive OCR text (djvu.txt); line numbers are of that file. The 174 MB PDF was not kept; the page carrying the number was checked on the page image data/aircraft_performance/airframes/books/encyclopedia_of_world_aircraft_n108.jpg (sha256 e8b9bbfb571cafc9b47e1176cbd31fd234492c44de1442341a9245c07a5c1236, 214243 bytes; archive.org page index n108, printed page 105): heading 'Beech Model 400 Beechjet', 'Specification / Beechjet 400A', '... maximum take-off 7303 kg (16,100 lb) Dimensions: span 13.25 m (43 ft 6 in); length 14.75 m (48 ft 5 in); height 4.19 m (13 ft 9 in); wing area 22.43 m2 (241.4 sq ft)'. Also page index n210 (printed p. 207, image encyclopedia_of_world_aircraft_n210.jpg, sha256 49ad6eca3e1ce42dcde1b13c879b1c6f9320ce385b339b556d7500012b299425, 233683 bytes): heading 'British Aerospace 1000', 'Powerplant: two Pratt & Whitney Canada PW305 turbofans, developing 23.23 kN (5,200 lb) thrust each', 'Weights: empty 7629 kg (16,820 lb); maximum take-off 14060 kg (31,000 lb) Dimensions: span 15.66 m (51 ft 4 1/2 in); length 16.42 m (53 ft 10 1/2 in); height 5.21 m (17 ft 1 in); wing area 34.75 m2 (374.0 sq ft)' (H25C candidate, not used: one source only).
+
+--- lines 95-108  (match: /^Copyright © 1997 Orbis Publishing Ltd/)
+WORLD
+AIRCRAFT
+
+
+General Editor: David Donald
+
+
+DIVISION
+OF
+CHAPTERS INC
+
+
+Copyright © 1997 Orbis Publishing Ltd
+Copyright © 1997 Aerospace Publishing
+
+--- lines 133-133  (match: /^ISBN 1-8941-0224-X/)
+ISBN 1-8941-0224-X
+
+--- lines 23817-23817  (match: /^Beechjet 400A $/)
+Beechjet 400A
+
+--- lines 23874-23884  (match: /^\(16,100 Ib\) $/)
+(10,115lb); maximum take-off 7303 kg
+(16,100 Ib)
+Dimensions: span 13.25m (43 ft 6in);
+length 14.75m (48 ft 5in); height 4.19m
+(13
+ft 9in); wing area 22.43 m*
+
+
+(241.4 sq ft)
+
+
+
+--- lines 49623-49626  (match: /^34\.75 m\? \(374\.0 sq ft\) $/)
+
+
+height 5.21 m (17 ft 1 in); wing area
+34.75 m? (374.0 sq ft)

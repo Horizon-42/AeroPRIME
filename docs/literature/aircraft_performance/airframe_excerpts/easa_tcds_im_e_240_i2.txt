@@ -1,0 +1,27 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_240_CF6-80A_CF6-80C_Issue02.pdf  sha256: ef5a9c3e057e18c9df97db53e9ac23b46861709faaf66c65df777003d37d80cd
+# id: easa_tcds_im_e_240_i2 | EASA | TCDS EASA.IM.E.240 - General Electric CF6-80A / CF6-80C2 series engines | Issue 02, 23 July 2024
+# url: https://www.easa.europa.eu/en/downloads/136365/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p10, lines 464-474  (match: /^ *6\. Ratings *$/)
+                6. Ratings
+                                                              Thrust kN (lbf)
+                                                       Take-off             Maximum
+                  Models
+                                                     (5 minutes)           Continuous
+                  A                                208.755 (46930)       194.209 (43660)
+                  A1                               209.022 (46990)       193.987 (43610)
+                  A2                               216.494 (48670)       203.373 (45720)
+                  A3                               217.829 (48970)       203.728 (45800)
+                  C2A1                             257.374 (57860)       237.490 (53390)
+
+
+--- PDF p11, lines 483-490  (match: /^ +C2A2 +233\.354/)
+                     C2A2                            233.354 (52460)           213.870 (48080)
+                     C2A3                            262.223 (58950)           243.718 (54790)
+                     C2A5                            267.338 (60100)           250.034 (56210)
+                     C2A8                            257.374 (57860)           213.870 (48080)
+                     C2B1                            249.011 (55980)           220.409 (49550)
+                     C2B1F1                          267.027 (60030)           221.566 (49810)
+                     C2B2                            231.085 (51950)           218.052 (49020)
+                     C2B4                            254.349 (57180)           232.953 (52370)

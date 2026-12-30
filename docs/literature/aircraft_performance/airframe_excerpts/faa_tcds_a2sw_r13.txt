@@ -1,0 +1,32 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_A2SW_Rev13.pdf  sha256: 86911b77924b398998d77676b32fea64eac0ea6ae995664cee65fba68fae5b02
+# id: faa_tcds_a2sw_r13 | FAA | TCDS A2SW - Israel Aircraft Industries 1121, 1121A, 1121B, 1123, 1124, 1124A | Revision 13, April 17, 1980
+# url: https://drs.faa.gov/browse/excelExternalWindow/AD46ABF7E926A72F8525672700701087.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p14, lines 709-709  (match: /^VI - Model 1124 \(Transport Aircraft\)/)
+VI - Model 1124 (Transport Aircraft) Approved 17 March 1976
+
+--- PDF p14, lines 725-725  (match: /Engines +2 Garrett AiResearch TFE-731-3-1G/)
+    Engines                           2 Garrett AiResearch TFE-731-3-1G Turbofan Engines (FAA TCDS E6WE-1)
+
+--- PDF p15, lines 742-743  (match: /Static Thrust uninstalled/)
+     Engine limits         Static Thrust uninstalled (Standard Day, Sea Level)
+                                Takeoff (5 min.)              3,700 lbs.
+
+--- PDF p16, lines 809-810  (match: /Takeoff weight +23,500 lbs/)
+                                 Takeoff weight                   23,500 lbs.
+                                 Landing weight                   19,000 lbs.
+
+--- PDF p18, lines 916-916  (match: /^VII - Model 1124A \(Transport Aircraft\)/)
+VII - Model 1124A (Transport Aircraft) Approved April 17, 1980
+
+--- PDF p18, lines 924-924  (match: /Engines +2 Garrett AiResearch TFE-731-3-1G/)
+    Engines                          2 Garrett AiResearch TFE-731-3-1G Turbofan Engines (FAA TCDS E6WE-1)
+
+--- PDF p18, lines 938-939  (match: /Static Thrust uninstalled/)
+    Engine limits                    Static Thrust uninstalled (Standard Day, Sea Level)
+                                          Takeoff (5 min.)              3,700 lbs.
+
+--- PDF p20, lines 1006-1007  (match: /Takeoff weight +23,500 lbs/)
+                                 Takeoff weight             23,500 lbs.
+                                 Landing weight             19,000 lbs.

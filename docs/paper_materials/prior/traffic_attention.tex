@@ -1,0 +1,18 @@
+% Traffic attention of the post-trained prior (source: docs/learning/ts_transformer/two_tier/design/post_training.md §3;
+% code post/traffic_attention.py, post/edges.py; prior/model.py Layer.extend, Prior.add_at_each_layer).
+% Requires: \usepackage{amsmath,amssymb}
+% Paper names -> code names: neighbour features n_{i,j} = token of one other aircraft (post.edges.tokens, TOKEN_FEATURES; the
+%                            table in aircraft_features.tex);
+%                            token e_{i,j}              = the embedded features (TrafficTokens, one network, shared);
+%                            traffic attention          = TrafficAttention (one module in each of the 4 layers, `Layer.added`).
+% The row index is $i$, as in the equations of the model and in architecture/inputs.tex.
+% The base prior has no traffic attention: the module is added for the post-training, its output layer starts at zero.
+% No equation here on purpose; the layer equation of the model contains the term $\mathrm{T\text{-}Attn}$.
+
+Table~\ref{tab:aircraft-features} in Appendix~\ref{app:traffic} lists the features $\mathbf{n}_{i,j}$ of each neighboring
+aircraft $j \in \mathcal{N}_i$. A two-layer MLP embeds the features of each neighbor into a token $\mathbf{e}_{i,j}$.
+Each of the four Transformer layers contains a traffic attention, placed after the causal self-attention: the hidden
+state $\tilde{\mathbf{h}}_i^{(l)}$ of the commanded aircraft attends over the tokens of its neighbors and takes their
+weighted sum. The tokens are computed once and shared by the four traffic attentions, which have their own attention
+parameters. The neighbors form a set, so the attention has no order and no position code over them. A row without
+neighbors gets no change, so a flight alone in its window is generated as by the base prior.

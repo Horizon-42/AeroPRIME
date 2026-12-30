@@ -1,0 +1,34 @@
+Flight Safety Foundation. FSF ALAR Briefing Note 4.2 -- Energy Management. Approach-and-Landing Accident
+Reduction Tool Kit. Copyright 2009 Flight Safety Foundation (5 pp.). SKYbrary bookshelf item 857.
+File: FSF_ALAR_BN4.2_Energy_Management.pdf. Page numbers = printed = PDF page.
+Read in full text (pdftotext). Wording differs from the Airbus FOBN (airbus2005fobnenergy.txt) in two places,
+marked [differs].
+
+p. 1: "Drag (caused by speed brakes, slats/flaps and landing gear)"
+p. 1-2: "ATC instructions to maintain a high airspeed to the OM (160 knots to 200 knots, typically) are common
+at high-density airports, to increase the landing rate."
+
+p. 1-2, "Aircraft Deceleration Characteristics":
+"Although deceleration characteristics vary among aircraft types and their gross weights, the following
+typical values can be used:
+ - Deceleration in level flight:
+    - With approach flaps extended: 10 knots to 15 knots per nm; or,
+    - During extension of the landing gear and landing flaps: 20 knots to 30 knots per nm; and,   [differs]
+ - Deceleration on a three-degree glide path (for a typical 140-knot final approach groundspeed, a rule of
+   thumb is to maintain a descent gradient of 300 feet per nm/700 feet per minute [fpm]):
+    - With approach flaps and landing gear down, during extension of landing flaps: 10 knots to 20 knots per
+      nm;                                                                                        [differs]
+    - Decelerating on a three-degree glide path in a clean configuration is not possible usually; and,
+    - When capturing the glideslope with slats extended and no flaps, typically a 1,000-foot descent and three
+      nm are flown while establishing the landing configuration and stabilizing the final approach speed.
+Speed brakes may be used to achieve a faster deceleration of some aircraft (usually, the use of speed brakes
+is not recommended or not permitted below 1,000 feet above airport elevation or with landing flaps
+extended).
+Typically, slats should be extended not later than three nm from the final approach fix (FAF).
+Figure 1 shows aircraft deceleration capability and the maximum airspeed at the OM based on a conservative
+deceleration rate of 10 knots per nm on a three-degree glide path."
+p. 2: "10 knots per nm x (6 nm - 3 nm) = 30 knots." ... "130 knots + 30 knots = 160 knots."
+p. 2, box "Recommended Elements of a Stabilized Approach": "All flights must be stabilized by 1,000 ft above
+airport elevation in IMC and by 500 ft above airport elevation in VMC"; "The aircraft speed is not more than
+VREF + 20 kt indicated airspeed and not less than VREF"; "Sink rate is no greater than 1,000 fpm".
+No number for the deceleration WITH speed brakes is given.

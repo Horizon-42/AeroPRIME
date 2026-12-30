@@ -1,0 +1,18 @@
+# source: data/aircraft_performance/airframes/bombardier/wayback_20100524190759_global_5000_factsheet.pdf  sha256: db4a145a5b33ea471cf2e4ed4f43d154eaf8575abc8fe3cd32d37c4ed5d2f8db
+# id: bbd_global5000_factsheet_2009 | Bombardier Business Aircraft | Global 5000 factsheet (archived copy) | (c)2009, Internet Archive capture 2010-05-24
+# url: http://web.archive.org/web/20100524190759/http://businessaircraft.bombardier.com:80/en/3_0/3_2/pdf/global_5000_factsheet.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p2, lines 7-7  (match: /Wing area:/)
+                                                                                                                                                                                                                             Wing area: 1,022 ft2 (94.9 m2)
+
+--- PDF p2, lines 13-14  (match: /Thrust: 14,750/)
+                                                                                                                                                        Typical                                                              Interior
+                                                                                 Thrust: 14,750 lb (65.6 kN)                                            cruise speed 0.85                  488        562        904         Cabin length: 45.66 ft (13.92 m)
+
+--- PDF p2, lines 41-42  (match: /Maximum takeoff weight/)
+                                                                                       and in flight, OMS minimizes                                     Lateral: 89.7                                                        B.	Maximum takeoff weight:
+                                                                                       troubleshooting workload and                                                                                                             92,500 lb (41,957 kg)
+
+--- PDF p2, lines 72-72  (match: /©2009/)
+                                                                                 ©2009 Bombardier Inc. All rights reserved. * Registered Trademark(s) or Trademark(s) of Bombardier Inc. or its subsidiaries.

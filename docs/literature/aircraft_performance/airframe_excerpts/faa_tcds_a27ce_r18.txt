@@ -1,0 +1,26 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_A27CE_Rev18.pdf  sha256: 5b355465e706a7f3ee8f67d05734432e7e606a9b65471cab1cf2fb53ad945b66
+# id: faa_tcds_a27ce_r18 | FAA | TCDS A27CE - Textron Aviation 501, 551 | Revision 18, July 29, 2015
+# url: https://drs.faa.gov/browse/excelExternalWindow/CD6DBCFFEE6F70ED86257ED7005D8575.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 23-26  (match: /^I\. +Model 501, Citation/)
+I.   Model 501, Citation (Normal Category), Approved January 7, 1977
+
+     Engines                             Two Pratt & Whitney Aircraft of Canada, Ltd. JT15D-1A or JT15D-1B turbofans used in
+                                         any combination (See Note 13).
+
+--- PDF p1, lines 35-38  (match: /Engine Limits +Static thrust standard day, sea level:/)
+     Engine Limits                       Static thrust standard day, sea level:
+
+                                                Takeoff (5 min.)                                              2200 lb.
+                                                Max. continuous                                               2090 lb.
+
+--- PDF p2, lines 89-90  (match: /MAC +79\.61 in\./)
+     MAC                     79.61 in. (L.E. of MAC at Sta. +232.04)
+                             Note this is reference MAC for basic wing without tip
+
+--- PDF p2, lines 92-95  (match: /Maximum Weight +Takeoff +11,850 lb\./)
+     Maximum Weight          Takeoff                                                                 11,850 lb.
+                             Landing                                                                 11,350 lb.
+                             Zero fuel*                                                               8,400 lb.
+                             Ramp                                                                    12,000 lb.

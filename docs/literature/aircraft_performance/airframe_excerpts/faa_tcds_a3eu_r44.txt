@@ -1,0 +1,52 @@
+# source: data/reference_speeds/faa/FAA_TCDS_A3EU_Rev44.pdf  sha256: b771840f4c82b7d83a1ca8c836666a50b46b7c63ab48242c3f9090e46a670dae
+# id: faa_tcds_a3eu_r44 | FAA | TCDS A3EU - Hawker / BAe 125 series (DH.125 ... Hawker 900XP, Hawker 750) | Revision 44
+# url: https://drs.faa.gov/browse/excelExternalWindow/5871EF1C07FE2CFC862581D300724B70.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+# note: file reused from the reference-speeds pack (docs/reference_speeds/), re-hashed 2026-11-01
+
+--- PDF p26, lines 1501-1502  (match: /^IX\. Beechcraft Hawker Model BH.125 Series 600A/)
+IX. Beechcraft Hawker Model BH.125 Series 600A (Transport Aircraft) Approved August 17, 1972 (See NOTE 17)
+    Hawker Siddeley Model HS.125 Series 600B (Transport Aircraft), Approved May 28, 1999. (See NOTES 17 & 54)
+
+--- PDF p27, lines 1530-1530  (match: /Viper 601-22 turbine engines$/)
+Engines                             2 Rolls Royce (1971) Ltd., Bristol Engine Division Viper 601-22 turbine engines
+
+--- PDF p27, lines 1537-1540  (match: /conditions \(5 minutes maximum\) lbs\. +3,675/)
+Engine Limits                       Take-off static thrust, standard day, sea level
+                                    conditions (5 minutes maximum) lbs.                                  3,675
+                                    Maximum continuous static thrust, standard day,
+                                    sea level conditions (unrestricted) lbs.                             3,675
+
+--- PDF p29, lines 1679-1683  (match: /Maximum Brake-Release Weight +25,000 lbs\./)
+Maximum Weights                                                                                   (With Mod 252320)
+                                   Maximum Ramp Weight                        25,000 lbs.              25,500 lbs.
+                                   Maximum Brake-Release Weight               25,000 lbs.              25,500 lbs.
+                                   Maximum Landing Weight                     22,000 lbs.              22,000 lbs.
+                                   Maximum Zero Fuel Weight                   15,550 lbs.              16,050 lbs.
+
+--- PDF p63, lines 3344-3344  (match: /^XVII\. British Aerospace Model BAe.125 Series 1000A/)
+XVII. British Aerospace Model BAe.125 Series 1000A (Transport Aircraft) Approved October 31, 1991 (See NOTES 39,
+
+--- PDF p63, lines 3358-3360  (match: /2 Pratt & Whitney Canada \(P&WC\) PW305 turbofan engines, or/)
+Engines                                2 Pratt & Whitney Canada (P&WC) PW305 turbofan engines, or
+                                       2 Pratt & Whitney Canada (P&WC) PW305B turbofan engines (Post Mod. 253650A) (See
+                                       NOTE 43)
+
+--- PDF p63, lines 3367-3376  (match: /Engine Limits +PW305 engine +PW305B engine/)
+Engine Limits                                                                             PW305 engine        PW305B engine
+                                       Normal take-off static thrust
+                                        (to 15OC OAT) lbs.                                        5,225         5,204
+
+                                       Maximum take-off static thrust
+                                        (to 22OC OAT) lbs.                                        5,225           -
+
+                                       Maximum take-off static thrust
+                                        (to 23.5OC OAT) lbs.                                        -           5,266
+
+
+--- PDF p66, lines 3520-3524  (match: /Maximum ramp weight +31,100 lbs/)
+Maximum Weights                                                                                253379A
+                                  Maximum ramp weight                         31,100 lbs.     31,100 lbs.
+                                  Maximum brake release weight                31,000 lbs.     31,000 lbs.
+                                  Maximum landing weight                      25,000 lbs.     25,000 lbs.
+                                  Maximum zero fuel weight                    19,800 lbs.     20,300 lbs. (See NOTES 38 & 44)

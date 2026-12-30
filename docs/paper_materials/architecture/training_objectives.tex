@@ -1,0 +1,108 @@
+% Training objectives of the prior: the pre-training loss (stage B) and the GRPO reward and loss of the post-training
+% (stage C).
+% Sources: docs/learning/ts_transformer/two_tier/design/prior.md §5, D75; post_training.md §2 items 2, 3, 5, 12,
+%          D30, D91, D107, D115, D221, §0.4 item 1 (the method of stage C is GRPO `spread`);
+%          readouts/2026-10-18_mc15_grpo.zh.md (K = 8).
+% Code:    prior/train.py step_nll, batch_nll, train; prior/model.py Prior.column_logit (the classes blocked at the first
+%          predicted step); post/reward.py reward; post/branches.py Group.advantages, Group.spread, Group.informative;
+%          experiments/post_campaign.py (the scale 1/spread); post/loss.py _surrogate_words, _pull_words, data_term,
+%          update_step (CLIP = 0.2, KL_WEIGHT = 0.04, DATA_WEIGHT = 1.0).
+% Requires: \usepackage{amsmath,amssymb}
+% Paper names -> code names: instruction = word; instruction sequence = sentence; asked row = rows.asked;
+%                            counted row = Samples.counted; draw = a window's sentence of `sampled_round`.
+
+\paragraph{Notation.}
+An instruction sequence $n$ has one row every $\Delta = 4\,\mathrm{s}$. Each row $i$ holds five instructions, one in
+each column $c \in \{1,\dots,5\}$ (runway, heading, altitude, angle, speed, in this order). The rows before the first
+predicted step $i_0^n$ are observed only. The asked rows are $\mathcal{A}_n = \{\, i : i \ge i_0^n \,\}$. We write
+$y_{n,i,c}$ for the instruction of column $c$ at row $i$, $\mathbf{x}_{n,\le i}$ for the inputs of rows $0,\dots,i$
+(the aircraft kinematic state, the runway vectors and the instructions in force), and $y_{n,i,<c}$ for the instructions
+of the earlier columns of row $i$. The head of column $c$ gives the logits $\mathbf{z}_{n,i,c}(\theta)$.
+
+% ---------------------------------------------------------------------------------------------------------------------
+\paragraph{Pre-training loss (teacher forcing).}
+The prior is trained on the closed-loop instruction sequences of the selection \texttt{landed}: the sequences whose own
+instructions land when the executor flies them. Each head reads the true instructions of the earlier columns of its
+row. The probability of a class $a$ is the softmax over all classes of the column,
+\begin{equation}
+  p_\theta\!\left(a \mid \mathbf{x}_{n,\le i},\, y_{n,i,<c}\right)
+  = \frac{\exp z_{n,i,c,a}(\theta)}{\sum_{a'} \exp z_{n,i,c,a'}(\theta)},
+  \label{eq:prior-softmax}
+\end{equation}
+where the model itself sets $z = -\infty$ for a padded runway slot and, at the first predicted step, for
+``unchanged'' in every column and ``go-around'' in the runway column. The instruction rules and the procedure masks
+of the speaker are not part of this loss. The loss of a batch $\mathcal{B}$ is the cross entropy summed over its asked
+rows and the five columns, divided by the number of asked rows (the per-step loss):
+\begin{equation}
+  \mathcal{L}_{\mathrm{pre}}(\theta;\mathcal{B})
+  = \frac{1}{\sum_{n \in \mathcal{B}} |\mathcal{A}_n|}
+    \sum_{n \in \mathcal{B}} \sum_{i \in \mathcal{A}_n} \sum_{c=1}^{5}
+    -\log p_\theta\!\left(y_{n,i,c} \mid \mathbf{x}_{n,\le i},\, y_{n,i,<c}\right).
+  \label{eq:pretraining-loss}
+\end{equation}
+The run keeps the weights of the epoch with the smallest $\mathcal{L}_{\mathrm{pre}}$ on the select days, and stops
+after 15 epochs without a smaller one (at most 150 epochs).
+
+% ---------------------------------------------------------------------------------------------------------------------
+\paragraph{GRPO reward.}
+In the post-training, the prior issues the instructions of one commanded aircraft in a window of recorded traffic, the
+executor flies them, and the judge gives the outcome. The reward of an instruction sequence $o$ comes only from that
+outcome:
+\begin{equation}
+  r(o) =
+  \begin{cases}
+    0.9^{\,g(o)} & \text{if $o$ ends in \texttt{landed} and has no loss of separation,}\\[2pt]
+    0            & \text{otherwise (every other outcome, every loss of separation),}
+  \end{cases}
+  \label{eq:grpo-reward}
+\end{equation}
+where $g(o) \in \{0, 1, 2\}$ is the number of go-arounds of $o$ (after the second, ``go-around'' is masked). A landing
+on any candidate runway counts, and a go-around without a landing gets no reward.
+
+\paragraph{Group advantage.}
+Each window $w$ is flown $K = 8$ times from its start, each draw $k$ with its own random numbers. The $K$ draws are one
+group. With the group mean $\bar r_w$ and the group standard deviation $\sigma_w$ (over the $K$ draws),
+\begin{equation}
+  \bar r_w = \frac{1}{K}\sum_{k=1}^{K} r(o_{w,k}),
+  \qquad
+  \sigma_w = \sqrt{\frac{1}{K}\sum_{k=1}^{K}\bigl(r(o_{w,k}) - \bar r_w\bigr)^2},
+  \qquad
+  \hat A_{w,k} = \frac{r(o_{w,k}) - \bar r_w}{\sigma_w}.
+  \label{eq:grpo-advantage}
+\end{equation}
+A group with $\sigma_w = 0$ (all rewards the same) gives no sample, so the division needs no small constant. Every
+instruction that draw $o_{w,k}$ issued, from its first predicted step to the end of the sequence, takes the same
+advantage $\hat A_{w,k}$.
+
+\paragraph{GRPO loss.}
+The policy $\pi_\theta$ is the masked distribution that the speaker drew from: Eq.~\eqref{eq:prior-softmax} restricted
+to the set $\mathcal{P}$ of classes that every mask permitted (the instruction rules, the procedure masks and the masks
+of the window loop), at temperature 1. For an instruction $a$ issued in state $h$, the ratio to the model
+$\theta_{\mathrm{old}}$ that issued it (the model at the start of the pass) and the gap to the base model are
+\begin{equation}
+  \rho = \frac{\pi_\theta(a \mid h)}{\pi_{\theta_{\mathrm{old}}}(a \mid h)},
+  \qquad
+  \delta = \log \pi_{\mathrm{base}}(a \mid h) - \log \pi_\theta(a \mid h).
+  \label{eq:grpo-ratio}
+\end{equation}
+Each instruction adds the clipped-ratio loss and a sample estimate of the KL to the base,
+\begin{equation}
+  \ell^{\mathrm{clip}} = -\min\!\bigl(\rho \hat A,\ \operatorname{clip}(\rho,\, 1-\varepsilon,\, 1+\varepsilon)\, \hat A\bigr),
+  \qquad
+  \ell^{\mathrm{KL}} = e^{\delta} - \delta - 1 \;\ge 0.
+  \label{eq:grpo-terms}
+\end{equation}
+The loss of an update $U$ (a set of groups) sums these terms over the instructions of its counted rows $\mathcal{C}_U$,
+divides by the number of counted rows of the whole update, and adds the pre-training loss on a batch $\mathcal{D}$ of
+the \texttt{landed} instruction sequences of the train days:
+\begin{equation}
+  \mathcal{L}_{\mathrm{GRPO}}(\theta)
+  = \frac{1}{|\mathcal{C}_U|} \sum_{(w,k,i) \in \mathcal{C}_U} \sum_{c=1}^{5}
+    \Bigl(\ell^{\mathrm{clip}}_{w,k,i,c} + \beta\, \ell^{\mathrm{KL}}_{w,k,i,c}\Bigr)
+  + \lambda\, \mathcal{L}_{\mathrm{pre}}(\theta;\mathcal{D}),
+  \qquad \varepsilon = 0.2,\ \beta = 0.04,\ \lambda = 1.
+  \label{eq:grpo-loss}
+\end{equation}
+Every counted row weighs the same, whatever the length of its sequence. The ratio and the KL are computed with dropout
+off, as the speaker issued the instructions; the data term $\mathcal{L}_{\mathrm{pre}}$ keeps the dropout of the
+pre-training (0.1).

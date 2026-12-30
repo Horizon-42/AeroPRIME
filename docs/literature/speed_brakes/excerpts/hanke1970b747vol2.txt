@@ -1,0 +1,90 @@
+Hanke, C. R.; Nordwall, D. R. The Simulation of a Jumbo Jet Transport Aircraft. Volume II: Modeling Data.
+The Boeing Company, Wichita Division, Boeing document D6-30643 Vol. II, September 1970, for NASA Ames Research
+Center (contract NAS2-5524). NASA CR-114494. NTRS 19730001300.
+File: Hanke_1970_B747_simulation_vol2_modeling_data.pdf (636 pp., scanned; 73 MB). This is the B747-100 data
+that Rosenow et al. 2022 digitised ("Hanke [30]"; they cite Volume I, the mathematical model).
+Page numbers: Boeing page / PDF page. The drag plots and tables were read from page renders (OCR is unusable
+there); text pages via pdftotext.
+
+---------------------------------------------------------------------------------------------------
+Boeing p. 1.2 / PDF 31-32 -- spoiler system
+---------------------------------------------------------------------------------------------------
+"There are six spoiler panels on each wing, five which are modulated with lateral control and speedbrake
+inputs and one (the most inboard panel) which is an unmodulated speedbrake only."
+"Moving the speedbrake handle to the "inflight" detent will raise spoiler panels 3, 4, 5 and 8, 9, 10 which
+are controlled through one mixer box to full deflection or blowdown angle. Before the "inflight" detent is
+reached, moving the speedbrake handle will raise spoiler panels 6 and 7 which are controlled directly by a two
+position solenoid valve to full deflection or blowdown angle. Further handle movement to the ground detent
+position is possible only on the ground and will raise the remaining panels through the other mixer box."
+Boeing p. 9.2-2 / PDF 253: "Panels 3, 4, 5, 6, 7, 8, 9, 10 are used as Inflight speed brakes (intermediate
+and inflight speed brake handle positions). The remaining panels 1, 2, 11, 12 operate only as ground speed
+brakes (ground speed brake handle position). Spoiler panels 6 and 7, which operate symmetrically as speed
+brakes only, cannot be modulated. These surfaces are either fully extended or fully retracted depending on
+the position of the speed brake handle."
+  (Panels numbered 1-12 across the span, 1 and 12 outermost, 6 and 7 innermost.)
+
+---------------------------------------------------------------------------------------------------
+Boeing p. 1.3-7 / PDF 42 -- "Maximum control surface deflection and rates" (table, read from render)
+---------------------------------------------------------------------------------------------------
+  Spoilers panels 1,2,3,4 / 9,10,11,12   max 45 deg   rate 75 deg/sec (normal operation, full boost)
+  Panels 5,8                             max 20 deg   rate 75 deg/sec
+  Panels 6,7 (Speedbrakes only)          max 20 deg   rate 25 deg/sec
+  "Note: The deflection rates shown above are average values applicable to all flight conditions. The actual
+  non-linear deflection rate response characteristics are presented in D6-13336 ..."
+  Footnote 1: "NASA simulation used a control wheel rate limit of 100 deg/sec in place of individual control
+  rate limits."
+  (Collector's arithmetic: 45 deg at 75 deg/s = 0.6 s; 20 deg at 25 deg/s = 0.8 s -- surface travel is under
+  one second.)
+
+---------------------------------------------------------------------------------------------------
+Boeing p. 3.0-2 / PDF 88 -- the drag increment
+---------------------------------------------------------------------------------------------------
+"Delta C_D,SPOILERS = Change in drag coefficient due to spoiler or speedbrake deflection.
+   Delta C_D,SPOILERS = Delta C_D,SP [1 + F_D K^B_GE] + .05 F_D K^B_GE (1 / 45n) sum_(operating spoiler panels) delta_SP
+ where Delta C_D,SP is the change in drag coefficient due to spoiler or speedbrake deflection in free air.
+   Delta C_D,SP = sum_(operating spoiler panels) [ (Delta C_D,SP)_alpha_W.D.P.=4deg
+                  + d(Delta C_D,SP)/d alpha (alpha_W.D.P. - 4 deg) ] (C_D,SP)_M / (C_D,SP)_M=0
+ where (Delta C_D,SP)_alpha_W.D.P.=4deg is the change in drag coefficient at alpha_W.D.P. = 4 deg due to
+ deflecting the operating spoiler panels. ... is plotted for spoilers on page 3.0-10 and is tabulated for
+ ground spoilers on page 3.0-12. d(Delta C_D,SP)/d alpha ... is plotted for spoilers on page 3.0-11 and is
+ tabulated for ground spoilers on page 3.0-12. The Mach number effect ... is plotted on page 3.0-13. The
+ ground effect lateral control factor, F_D, is plotted on page 3.0-14. The ground effect height factor,
+ K^B_GE, is plotted on page 2.0-51. n is the number of operating spoiler panels."
+
+---------------------------------------------------------------------------------------------------
+Boeing p. 3.0-12 / PDF 98 -- "Drag coefficient, effect of spoilers (6 and 7)" (printed table)
+"Note 1. Data shown for both panels operating at 20 deg."
+---------------------------------------------------------------------------------------------------
+  flap   (Delta C_D,SP) at alpha_WDP = 4 deg    d(Delta C_D,SP)/d alpha [per deg]
+  UP       0.0008                                -0.00013
+  1        0.0008                                -0.00013
+  5        0.0020                                -0.00012
+  10       0.0020                                -0.00016
+  15       0.0016                                -0.00032
+  20      -0.0008                                -0.00056
+  25      -0.0036                                -0.00060
+  30      -0.0054                                -0.00106
+
+---------------------------------------------------------------------------------------------------
+Boeing p. 3.0-10 / PDF 96 -- "Drag coefficient, effect of spoilers" (plots, READ FROM PLOT, +-0.0003)
+---------------------------------------------------------------------------------------------------
+Upper plot "Spoiler panel 8 or 5": "Data shown for individual panels 8 or 5; for panel 12 or 1, multiply by
+0.50; panels 8 & 5 limited to 20 deg max deflection." Flaps up/1: about +0.001 at 20 deg (the curve runs to
+about +0.0045 at 45 deg); flaps 30: negative, about -0.003 near 25-30 deg.
+Lower plot "Spoiler panel group 9,10,11 or 2,3,4": "Total effect of spoiler group 9,10,11 (or 2,3,4) shown;
+with hydraulic system No. 2 off, multiply by 0.30; with hydraulic system No. 3 off, multiply by 0.70; for
+spoiler group 9,10 (or 3,4), multiply by 0.65." Flaps up/1 at 45 deg about +0.006; flaps 5/10 about +0.0065;
+flaps 20/25/30 about +0.008 to +0.0083 at 45 deg. All curves are near zero or slightly negative up to about
+10-15 deg (flaps 30 down to about -0.0045 at 12 deg) and rise roughly linearly from about 20 deg.
+  (Collector's sum, not in the source, flaps up, alpha_WDP = 4 deg, M below about 0.5 where the Mach factor
+  is 1: in-flight speed brake = 2 x 0.65 x 0.006 (panels 3,4 and 9,10 at 45 deg) + 2 x 0.001 (panels 5 and 8
+  at 20 deg) + 0.0008 (panels 6 and 7 at 20 deg) = about 0.011.)
+
+Boeing p. 3.0-11 / PDF 97 -- "Effect of angle of attack on spoilers": d(Delta C_D,SP)/d alpha is NEGATIVE
+(axis -.0005 ... -.0025 per deg); for group 9,10,11 flaps up about -0.0007 per deg at 45 deg, flaps 30 about
+-0.0023 per deg. (The increment shrinks as alpha rises above 4 deg.)
+
+Boeing p. 3.0-13 / PDF 99 -- "Effect of Mach number on spoilers" ("use for all spoiler panels, use for all
+flap settings"), plotted for alpha_WDP = 0, 2, 4, 6, 8 deg: the ratio (C_D,SP)_M / (C_D,SP)_M=0 is 1.0 from
+M = 0 to about 0.5; at M 0.8-0.9 it rises to about 1.2 for alpha 0-2 deg and falls (to below zero) for
+alpha 4-8 deg. (Read from the rotated plot.)

@@ -1,0 +1,17 @@
+# source: data/aircraft_performance/airframes/nasa/NASA_NTRS_20080018649.pdf  sha256: e8eb74bd9edd576383cfcba8dfff3928f619f635500d0b89c3b4c76cf2a6c820
+# id: nasa_ntrs_20080018649 | NASA Langley Research Center / Gulfstream Aerospace (AIAA) | Preliminary Analysis of Acoustic Measurements from the NASA-Gulfstream Airframe Noise Flight Test, Khorrami, Lockard, Humphreys, Choudhari, Van de Ven, AIAA 2008-2814 | conference paper, 2008 (NTRS 20080018649)
+# url: https://ntrs.nasa.gov/api/citations/20080018649/downloads/20080018649.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p2, lines 77-87  (match: /Table I\. G550 Dimensions/)
+                                                    Table I. G550 Dimensions
+
+                                   Overall Length                    96.42 ft      29.39 m
+
+                                   Height                            25.83 ft       7.87 m
+
+                                   Wing Span                         93.5 ft        28.5 m
+
+                                   Gross Wing Area                 1137 sq ft     105.63 sq m
+
+                                   MAC                               13.86 ft       4.22 m

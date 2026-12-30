@@ -1,0 +1,28 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_502_C510_Issue03.pdf  sha256: fb271a68a86058a71f334d08fdab2c43adaa68c2988d82caa4141108a10a2866
+# id: easa_tcds_im_a_502_i3 | EASA | TCDS EASA.IM.A.502 - Cessna 510 (Citation Mustang) | Issue 03, 21 June 2018
+# url: https://www.easa.europa.eu/en/downloads/7108/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p4, lines 157-169  (match: /^ *4\. Dimensions:/)
+               4. Dimensions:
+                         Span                                                13.16 m (43 ft. 2 in.)
+                         Length                                              12.37 m (40 ft. 7 in.)
+                         Height                                               4.09 m (13 ft. 5 in.)
+                         Wing Area                                           19.51 sq.m (210 sq. ft.)
+
+               5. Engines:                                                   Two Pratt & Whitney Canada PW615F-A turbofans
+                                                                             (TCDS EASA.IM.E.025)
+
+                       Engine Limits:                                        Static thrust standard day, sea level:
+                                                                             Takeoff*:                                        662 kg (1,460 lbs)
+
+                                                                             * Other engine limitations: refer to the engine TC
+
+--- PDF p6, lines 249-255  (match: /13 Maximum Certified Weights/)
+               13 Maximum Certified Weights in kg (lbs)
+
+                                  Aircraft Serial            Max.                  Max.                     Max.                      Max.
+                                     Number                Zero Fuel            Ramp Weight            Take-Off Weight           Landing Weight
+                                                            Weight
+                             525-0001 and on              1728 kg                  3960 kg                  3921 kg                  3629 kg
+                                                         (6750 lbs)               (8730 lbs)               (8645 lbs)               (8000 lbs)

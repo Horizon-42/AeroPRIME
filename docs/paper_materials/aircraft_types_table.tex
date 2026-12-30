@@ -1,0 +1,40 @@
+% Aircraft types flown in training, by the source of their type parameters (excluded types are not listed).
+% Requires: \usepackage{booktabs,tabularx}
+% Source: train split of 4dTrajectory/outputs/POOLED/instruction_language/v19_20261014 (the B21 prior's data) on the workstation,
+% closed_loop/train_4s.npz: the flight list read 2026-10-31 (flown under the index sha256 6427f28d...), classified under
+% the 2026-11-01 simulation/aircraft/performance_index.json (sha256 fc5b67d7...), read 2026-11-01.
+% Full counts, including the excluded types: data_source.md section 3.1 (same folder).
+
+\begin{table}[t]
+\centering
+\caption{Aircraft types flown in training (training split). The executor reads three type-specific quantities: mass,
+wing area and installed thrust. The mass is the maximum allowable landing weight (MALW), and the approach speed is the
+published speed at MALW, both from the FAA Aircraft Characteristics Database (ACD). Types without usable parameters
+are excluded and are not listed.}
+\label{tab:aircraft-types}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}l r r l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Parameter source & Types & Flights (\%) & Wing area, thrust & Most frequent types \\
+\midrule
+OpenAP 2.4\textsuperscript{a} & 29 & 32{,}010 (79.0) & OpenAP 2.4 & B38M, B737, B738 \\
+Own published data & 54 & 7{,}732 (19.1) & TCDS, manufacturer\textsuperscript{b} & BCS3, CRJ7, E55P \\
+Substitute airframe\textsuperscript{c} & 22 & 784 (1.9) & The substitute's & GLF4, G280, GLF5 \\
+\midrule
+Total & 105 & 40{,}526 (100) & & \\
+\bottomrule
+\end{tabularx}
+
+\vspace{2pt}
+\begin{minipage}{\linewidth}
+\footnotesize
+\textsuperscript{a}\,A320, B77W and C172 use hand-tuned presets; C172 is not in OpenAP.
+\textsuperscript{b}\,FAA and EASA type-certificate data sheets and manufacturers' documents, with the FAA ACD and the
+Poll--Schumann parameter file; a wing area from a secondary source only where two independent sources agree (5 types).
+A type flies its own parameters whenever its mass, wing area and thrust are all documented.
+\textsuperscript{c}\,The modelled airframe of the same propulsion class and FAA approach category with the nearest
+approach speed and thrust-to-weight ratio (e.g.\ GLF4 as CRJ9, G280 as E170); the type is flown as that airframe,
+with its mass and approach speed.
+\end{minipage}
+\end{table}

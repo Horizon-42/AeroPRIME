@@ -1,0 +1,14 @@
+# source: data/aircraft_performance/airframes/bombardier/wayback_20260301032808_Global_7500_Factsheet_Sep_2022_EN.pdf  sha256: 0511995c31c93743adfcffb1108be268c135ca73b68e4183158f76a7312b39a9
+# id: bbd_global7500_factsheet_2022 | Bombardier | Global 7500 Factsheet Sep 2022 EN (archived copy) | (c)2022, Internet Archive capture 2026-03-01
+# url: http://web.archive.org/web/20260301032808/https://bombardier.com/sites/default/files/2022-10/Global_7500_Factsheet_Sep_2022_EN.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+# note: cited for the thrust cross-check and for "prints wingspan only, no wing area" (no line of the text layer contains "Wing area").
+
+--- PDF p2, lines 11-11  (match: /Thrust: 18,920/)
+                       Smoothest ride                                                                                                                       Thrust: 18,920 lbf (84.16 kN)                                                                             • Head-Up Display (HUD), Enhanced Vision System (EVS)
+
+--- PDF p2, lines 49-49  (match: /Wingspan/)
+                                                                                                                                                            Cabin width                                                8 ft 0 in            2.44 m                    Wingspan                              104 ft     31.7 m
+
+--- PDF p2, lines 57-57  (match: /© 2022 Bombardier/)
+Global 7500, Bombardier Vision, Bombardier Pũr Air, Nuage, Soleil, Smooth Flĕx Wing, Bombardier’s l’Opéra and Exceptional by design are registered or unregistered trademarks of Bombardier Inc. or its subsidiaries. © 2022 Bombardier Inc. All rights reserved. Printed in Canada.

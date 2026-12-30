@@ -1,0 +1,40 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_A7EU_Rev18.pdf  sha256: 91c787dd7400fb9e789e47cdddc5b7a1d366a6641c4cd7dee2a92c529ef4eac4
+# id: faa_tcds_a7eu_r18 | FAA | TCDS A7EU - Dassault Fan Jet Falcon / Mystere-Falcon 20 / 200 | Revision 18, March 20, 2024
+# url: https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID195973622420240321131225.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p7, lines 344-344  (match: /^IV\. Model FAN JET FALCON SERIES E/)
+IV. Model FAN JET FALCON SERIES E (Transport Aircraft), approved 24 February 1970.
+
+--- PDF p7, lines 352-368  (match: /^Engines\. +2 General Electric CF-700-2D-2/)
+Engines.                             2 General Electric CF-700-2D-2 Turbine Engines.
+
+Engine Limits.                       Maximum continuous static thrust, standard day,
+                                     sea level conditions, lb. (unrestricted)                              4,120
+
+                                     Maximum take-off static thrust, standard day,
+                                     sea level conditions, lb. (5 minutes)                                 4,390
+
+                                     Maximum take-off static thrust, sea level,
+                                     temperature below 48ºF, lb. (5 minutes)                       4,453
+
+                                     The CF-700-2D-2 engine will develop: maximum take-off
+                                     static thrust, sea level, up to 86ºF                                  4,315
+
+                                     The CF-700-2D-2 engines, when modified according to
+                                     S.B. GE CF-700-12-128, will develop maximum static
+                                     thrust, sea level, up to 59ºF, lb.                                    4,500
+
+--- PDF p8, lines 432-432  (match: /Maximum ramp and take-off weight +28,660 lb/)
+Maximum Weights.         Maximum ramp and take-off weight                     28,660 lb.
+
+--- PDF p9, lines 485-485  (match: /^V\. +Model FAN JET FALCON SERIES F/)
+V.   Model FAN JET FALCON SERIES F (Transport Aircraft), approved 24 February 1970.
+
+--- PDF p9, lines 491-493  (match: /^Engines\. +2 General Electric CF-700-2D-2/)
+Engines.                              2 General Electric CF-700-2D-2 Turbine Engines.
+
+Engine Limits.                        See Engine Limits under Section IV.
+
+--- PDF p10, lines 519-519  (match: /Maximum ramp and take-off weight +28,660 lb/)
+Maximum Weights.     Maximum ramp and take-off weight                                            28,660 lb.

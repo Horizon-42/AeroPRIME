@@ -1,0 +1,29 @@
+# source: data/aircraft_performance/airframes/hawker_beechcraft/Hawker_4000_Spec_Perf_2006_wayback20060719.pdf  sha256: c84c52f9648d4ce4ab8caae91e927172507c5e4b9d1f96d74b083d72d882e0ca
+# id: hawker_4000_specperf_2006 | Raytheon Aircraft (Hawker Beechcraft) | Hawker 4000 Specifications and Performance (All Data Preliminary) | 2006 (Wayback capture 20060719133056)
+# url: https://web.archive.org/web/20060719133056/http://www.raytheonaircraft.com:80/hawker/aircraft/hawker_4000/4000_Spec_Perf.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 29-29  (match: /All Data Preliminary/)
+                                                            All Data Preliminary                                                      1
+
+--- PDF p2, lines 35-54  (match: /Wing Loading/)
+  Seating (Crew + Pax) ....................................................................... 2 + 8 / 14
+  Wing Loading ........................................................................... 70.6 lb./Sq. ft.
+  Power Loading ...................................................................... 2.72 lb./lb. thrust
+External Dimensions
+  Length ............................................................................................. 69 ft. 2 in.      (21.08 m)
+  Height .............................................................................................. 19 ft. 7 in.      (5.97 m)
+  Span................................................................................................. 61 ft. 9 in.     (18.82 m)
+Engines
+  Manufacturer ........................................................... Pratt & Whitney (Canada)
+  Model ................................................................................................ PW308A
+  Output .................................................................................. 6,900/ISA+20°C
+  Inspection Interval (TBO) ................................................................. 6,000 hrs.
+Weights
+  Max Ramp ........................................................................................ 37,700 lb.         (17,100 kg.)
+  Max Takeoff ..................................................................................... 37,500 lb.         (17,010 kg.)
+  Max Landing..................................................................................... 33,500 lb.          (15,195 kg.)
+  Max Zero Fuel .................................................................................. 25,000 lb.          (11,340 kg.)
+  Standard Aircraft Basic Operating * ................................................. 22,475 lb.                     (10,194 kg.)
+  * Basic Operating Weight includes standard interior, avionics, unusable fuel, oil, two crew, and a 300 lb. allowance
+  for typical options, manuals, water, galley provisions, etc.

@@ -1,0 +1,64 @@
+% The two-tier base model against the baselines, on the test days: 1000 flights inside the base model's selection (read
+% again 2026-11-15, the user; first read 2026-11-07 drew 986 inside). Explanation and sources: baselines_comparison.md.
+% Optimization row: read 2026-11-16 on the same 1000 flights (recipe_solve_it1000, IPOPT 1000 iterations).
+% Requires: \usepackage{booktabs,multirow,graphicx}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Landing of the two-tier base model and the baselines on the test days, flown from the same start to the
+  threshold. Distances are mean / median of the absolute value, in metres, at the end of the trajectory against the
+  landing gate of the runway the trajectory ends on. All distances are computed from the geodetic coordinates.}
+  \label{tab:baselines_landing}
+  \small
+  \begin{tabular}{lrrcccc}
+    \toprule
+    \multirow{2}{*}{Model} & \multirow{2}{*}{Trajectories} & \multirow{2}{*}{Landed (\%)} &
+      Distance to gate & Along-course & Cross-track & Vertical \\
+     & & & (m) & (m) & (m) & (m) \\
+    \midrule
+    Two-tier base model                  & 1\,000 & \textbf{97.4} & 180 / 0           & 151 / 0           & 52 / 6      & 13 / 4 \\
+    Optimization$^{\dagger\ddagger}$      & 904    & 54.0          & 357 / 0           & 222 / 0           & 210 / 3     & 12 / 3 \\
+    \midrule
+    PatchTST + runway$^{\dagger}$        & 1\,000 & 0.0           & 1\,331 / 1\,146   & 870 / 696         & 623 / 652   & 644 / 645 \\
+    iTransformer + runway$^{\dagger}$    & 1\,000 & 0.1           & 119 / 56          & 59 / 0            & 48 / 40     & 78 / 72 \\
+    MAIFormer + runway$^{\dagger}$       & 1\,000 & 1.5           & 305 / 60          & 283 / 0           & 48 / 42     & 29 / 20 \\
+    \bottomrule
+  \end{tabular}
+  \par\smallskip
+  \parbox{0.95\linewidth}{\footnotesize
+    $^{\dagger}$Given the runway the aircraft actually landed on, which is known only after the flight; the two-tier
+    model chooses its runway itself.
+    $^{\ddagger}$The trajectory optimizer: a minimum-time solve constrained by the published approach procedure of that
+    runway, flown open loop on the executor's dynamics. 96 of the 1\,000 flights have no solution and no trajectory;
+    they count as not landed (the landed share is of all 1\,000 flights). Every solved plan meets its constraints and ends on
+    the threshold, but the landing is judged on the replay: the solved commands flown again, open loop, on the same
+    dynamics at a fine time step. The solve enforces the dynamics only at its collocation points, about 3\,s apart,
+    while the actuators respond in 0.8--2\,s, the probable source of a small difference between the two integrations;
+    with no feedback it grows along the flight, so the replay drifts from the plan, mostly sideways: 299 of the 309 failed landings cross
+    the threshold outside the runway half-width. The drift grows with the length of the flight: of the flights that
+    end within 3\,min, 99\,\% land; of those longer than 5\,min, 11\,\%.}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{The baselines without and with the landed runway, on the test days. Shares of the flights (\%); errors in
+  metres, computed from the geodetic coordinates.}
+  \label{tab:baselines_runway}
+  \small
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{llrrrrrrrr}
+    \toprule
+    Model & Runway & Landed & Reached threshold & In gate & Ground contact & Timeout & Lost sep. &
+      arc ADE (median) & 2-min ADE (mean) \\
+    \midrule
+    \multirow{2}{*}{PatchTST}     & ---          & 0.0 & 7.6  & 0.0 & 34.3 & 58.0 & 20.5 & 5\,765 & 1\,216 \\
+                                  & $\checkmark$ & 0.0 & 22.8 & 0.0 & 0.0  & 74.5 & 19.8 & 1\,437 & 1\,155 \\
+    \midrule
+    \multirow{2}{*}{iTransformer} & ---          & 0.0 & 5.2  & 0.1 & 85.7 & 8.1  & 16.9 & 4\,712 & 967 \\
+                                  & $\checkmark$ & 0.1 & 91.5 & 4.1 & 0.2  & 8.2  & 17.6 & 262    & 471 \\
+    \midrule
+    \multirow{2}{*}{MAIFormer}    & ---          & 0.3 & 14.3 & 0.5 & 63.7 & 21.3 & 16.4 & 2\,505 & 884 \\
+                                  & $\checkmark$ & 1.5 & 57.5 & 6.3 & 38.5 & 4.0  & 11.4 & 371    & 557 \\
+    \bottomrule
+  \end{tabular}}
+\end{table}

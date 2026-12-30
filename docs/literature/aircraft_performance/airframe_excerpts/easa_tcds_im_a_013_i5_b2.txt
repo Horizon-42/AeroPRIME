@@ -1,0 +1,16 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_013_G200_Issue05.pdf  sha256: 6a13a864bd47bdf822dd0efabe12c857014e456e3ddd75d77b94912e3902e2f6
+# id: easa_tcds_im_a_013_i5_b2 | EASA | TCDS EASA.IM.A.013 - Galaxy / Gulfstream 200 (batch-2 lines: model identity, MTOW) | Issue 05, 26 May 2025
+# url: https://www.easa.europa.eu/en/downloads/7500/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+# note: same file as the earlier pack's easa_tcds_im_a_013_i5 (re-hashed 2026-11-01)
+
+--- PDF p10, lines 409-413  (match: /The GALAXY is a corporate long range jet/)
+                                  The GALAXY is a corporate long range jet, with a swept high speed wing, conventional
+                                  empennage and a MTOW of 16.080 kg (35.450 lbs) (with MOD 7166), respectively MTOW of
+                                  16.171 kg (35650 lbs) with additional MOD G2-10082. The Maximum Certificated Passenger
+                                  Seating Configuration is 19 passengers, the Maximum Operating Altitude 45.000 ft. The
+                                  aircraft is powered by two Pratt & Whitney PW306A engines.
+
+--- PDF p15, lines 687-688  (match: /The Model GALP GULFSTREAM 200 is identical to the IAI Model GALAXY/)
+                The Model GALP GULFSTREAM 200 is identical to the IAI Model GALAXY except for the model
+                designation. The only difference is the model designation (name) used on the data plate and associated

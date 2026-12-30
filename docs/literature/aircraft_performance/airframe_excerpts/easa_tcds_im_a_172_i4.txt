@@ -1,0 +1,26 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_172_Hawker4000_Issue04.pdf  sha256: 56e130e23b88e5821e3372e3cb218ebf059a0632a202dddf1585cf39f77d1219
+# id: easa_tcds_im_a_172_i4 | EASA | TCDS EASA.IM.A.172 - Hawker Beechcraft Model 4000 | Issue 04, 16 March 2018
+# url: https://www.easa.europa.eu/en/downloads/7272/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p7, lines 229-237  (match: /2\. Description +The Model 4000 is a twin engine/)
+                2. Description                                              The Model 4000 is a twin engine, swept wing, super
+                                                                            mid-sized executive jet with a design maximum take-
+                                                                            off weight of 39,500 lbs (17,916 Kgs). The maximum
+                                                                            operating speed is 350 kts (Mach 0.84) and maximum
+                                                                            operating altitude of 45,000ft. The aeroplane is
+                                                                            powered by two Pratt & Whitney Canada turbofan
+                                                                            engines (PW308A) with a maximum sea level takeoff
+                                                                            thrust rating of 6,904 lbs. The airframe is an all
+                                                                            metallic wing and composite fuselage and composite/
+
+--- PDF p7, lines 247-249  (match: /4\.1\. Model +Two Pratt and Whitney Canada/)
+                        4.1. Model                                          Two Pratt and Whitney Canada (P&WC) PW308A
+                                                                            Turbofan Powerplants
+                                  4.2 Type Certificate                      EASA Engine Type Certificate No. EASA.IM.E.057
+
+--- PDF p10, lines 396-399  (match: /12\. Maximum Certified Masses/)
+                12. Maximum Certified Masses                                Max Ramp Weight      39,700 lbs (18,007 kg)
+                                                                            Max Takeoff Weight 39,500 lbs (17,916 kg)
+                                                                            Max Landing Weight 33,500 lbs (15,195 kg)
+                                                                            Max Zero Fuel Weight 26,000 lbs (11,793 kg)

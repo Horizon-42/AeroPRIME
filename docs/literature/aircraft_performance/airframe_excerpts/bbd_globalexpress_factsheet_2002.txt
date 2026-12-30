@@ -1,0 +1,18 @@
+# source: data/aircraft_performance/airframes/bombardier/wayback_20030417233302_Global_Express_Fact_Sheet_en.pdf  sha256: d463b2b3d0f3adde669ce6e2e7c1ea794b585a02b4a32b94e1f4b9e7be7e55bf
+# id: bbd_globalexpress_factsheet_2002 | Bombardier Aerospace | Global Express Fact Sheet (archived copy) | (c)2002 "08/02/USA", Internet Archive capture 2003-04-17
+# url: http://web.archive.org/web/20030417233302/http://www.aerospace.bombardier.com:80/en/3_0/3_2/pdf/Global_Express_Fact_Sheet_en.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p2, lines 9-9  (match: /Thrust: 14,750/)
+                                                       Thrust: 14,750 pounds (65.6 kN) thrust at takeoff
+
+--- PDF p2, lines 15-15  (match: /Wing area:/)
+                                                       • Central Aircraft Information Maintenance System              Wing area:                                1,022 ft2 (94.94 m2)
+
+--- PDF p2, lines 42-44  (match: /Maximum takeoff weight/)
+Canada) airworthiness authorities, the                                                                                B. Maximum takeoff weight:             95,000 lb (43,091 kg)
+                                                       Typical cruise speed         0.85     488     562       904
+                                                                                                                      C. Maximum landing weight: 78,600 lb (35,652 kg)
+
+--- PDF p2, lines 72-72  (match: /©2002/)
+©2002 BOMBARDIER INC. ALL RIGHTS RESERVED. 08/02/USA

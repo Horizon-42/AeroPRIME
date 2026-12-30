@@ -1,0 +1,35 @@
+% Speaking with and without the key-value cache of the time attention (prior D304; read 2026-11-12).
+% Requires: \usepackage{booktabs}
+% Intent, data sources and notes: kv_cache.md. Numbers: 4dTrajectory/outputs/POOLED/kv_cache/*_20261112/kv_cache.json.
+
+\begin{table}[t]
+\centering
+\caption{Speaking with and without the key-value cache of the time attention: the same model, inputs and random
+numbers in both runs. Batch: aircraft spoken together in one closed loop. Same words: aircraft whose words are the
+same in both runs. $\max|\Delta\log p|$: largest difference of a word's log-probability between the runs. Time: all
+closed loops of a run, in seconds; ratio: without over with the cache.}
+\label{tab:kv-cache}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l r r r r r r@{}}
+\toprule
+ & & & & \multicolumn{3}{c}{Time (s)} \\
+\cmidrule(l){5-7}
+Device & Batch & Same words & $\max|\Delta\log p|$ & With cache & Without & Ratio \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{(a) Prior, 250 single flights}} \\
+CPU & 1 & 250 / 250 & $5.0\times10^{-5}$ & 69.5 & 109.8 & 1.58 \\
+CPU & 8 & 250 / 250 & $2.8\times10^{-5}$ & 16.1 & 89.8 & 5.57 \\
+GPU & 1 & 250 / 250 & $1.4\times10^{-4}$ & 116.6 & 123.4 & 1.06 \\
+GPU & 8 & 250 / 250 & $2.5\times10^{-4}$ & 24.3 & 25.8 & 1.06 \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{(b) Multi-aircraft control, 380 controlled aircraft in 100 traffic windows}} \\
+CPU & 1 & 380 / 380 & $1.1\times10^{-5}$ & 132.5 & 1{,}237.4 & 9.34 \\
+CPU & 8 & 380 / 380 & $1.4\times10^{-5}$ & 99.6 & 1{,}361.1 & 13.67 \\
+CPU & 24 & 380 / 380 & $1.3\times10^{-5}$ & 50.9 & 1{,}675.1 & 32.89 \\
+GPU & 1 & 380 / 380 & $3.3\times10^{-5}$ & 182.9 & 294.9 & 1.61 \\
+GPU & 8 & 380 / 380 & $3.8\times10^{-5}$ & 127.8 & 218.9 & 1.71 \\
+GPU & 24 & 380 / 380 & $4.6\times10^{-5}$ & 58.3 & 126.1 & 2.16 \\
+\bottomrule
+\end{tabular}
+\end{table}

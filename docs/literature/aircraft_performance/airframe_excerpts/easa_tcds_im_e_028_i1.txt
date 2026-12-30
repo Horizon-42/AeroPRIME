@@ -1,0 +1,11 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_028_PW610_Issue01.pdf  sha256: ddce69b55a05201138224e31d0bf9e702e7000e64bb73531ea14ae821ceb039a
+# id: easa_tcds_im_e_028_i1 | EASA | TCDS EASA.IM.E.028 - Pratt & Whitney Canada PW610 series (PW610F-A) | Issue 01, 12 March 2007
+# url: https://www.easa.europa.eu/en/downloads/7747/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p4, lines 144-148  (match: /6\. Ratings \(see Note 2 and Note 8\):/)
+6. Ratings (see Note 2 and Note 8):
+
+      Take-off:                    422,6 daN
+      Normal Take-off:             422,6 daN
+      Max. Continuous:             378,1 daN

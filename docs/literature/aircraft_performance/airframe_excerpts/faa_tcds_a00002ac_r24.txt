@@ -1,0 +1,23 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_A00002AC_Rev24.pdf  sha256: bf15c4f11afbc84ac6a7ddc1d4562fdb19fff100d5f67da7f3dc5b9a2517db17
+# id: faa_tcds_a00002ac_r24 | FAA | TCDS A00002AC - Eclipse Aerospace EA500 | Revision 24, June 6, 2024
+# url: https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID149083011920240716175118.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 28-32  (match: /I\. Model EA500, \(Eclipse 500\)/)
+  I. Model EA500, (Eclipse 500) (Normal Category), Approved September 30, 2006 (Serial Numbers 000001 through
+  000038)
+
+ Engines                 Two Pratt & Whitney Canada PW610F-A,
+                         Type Certificate Data Sheet (TCDS) E00074EN
+
+--- PDF p2, lines 79-82  (match: /Maximum Weights +Max\. Ramp +5,800 lbs/)
+ Maximum Weights             Max. Ramp                 5,800 lbs
+                             Max. Takeoff              5,760 lbs
+                             Max. Landing              5,415 lbs
+                             Max. Zero Fuel            4,860 lbs
+
+--- PDF p4, lines 163-166  (match: /Maximum Weights +Max\. Ramp +6,029 lbs/)
+ Maximum Weights             Max. Ramp                 6,029 lbs
+                             Max. Takeoff              5,995 lbs
+                             Max. Landing              5,600 lbs
+                             Max. Zero Fuel            4,922 lbs

@@ -1,0 +1,118 @@
+{
+ "directory": "outputs/learning/POOLED/instruction_language/v24_20261101/closed_loop",
+ "executor": "4dTrajectory/outputs/POOLED/executor/v31_20261101",
+ "splits_pooled": [
+  "train",
+  "select"
+ ],
+ "tolerances_m": {
+  "closed_loop_lateral_m": 30.0,
+  "closed_loop_final_lateral_m": 15.0,
+  "closed_loop_vertical_m": 15.0,
+  "closed_loop_final_vertical_m": 7.5
+ },
+ "intervals": {
+  "2": {
+   "sentences": {
+    "train": 40528,
+    "select": 6199,
+    "total": 46727
+   },
+   "steps_per_sentence": 182.89074838958203,
+   "instructions_per_sentence": 69.52489995077792,
+   "corrections_per_sentence": {
+    "runway": 0.0,
+    "heading": 29.345795792582447,
+    "altitude": 0.0,
+    "angle": 15.89913754360434,
+    "speed": 0.0
+   },
+   "outside_the_tolerance_all_steps": {
+    "lateral": {
+     "steps_with_a_reference": 8545936,
+     "outside": 1006997,
+     "share": 0.11783343568217688
+    },
+    "vertical": {
+     "steps_with_a_reference": 8545890,
+     "outside": 1765932,
+     "share": 0.20664108711907128
+    }
+   },
+   "end_offset_m": {
+    "p50": 6.458584891296063,
+    "p95": 13.925163610808927,
+    "n": 46727
+   },
+   "landed_share": 0.9940291480300468
+  },
+  "4": {
+   "sentences": {
+    "train": 40527,
+    "select": 6199,
+    "total": 46726
+   },
+   "steps_per_sentence": 91.41182639215855,
+   "instructions_per_sentence": 56.30056071566152,
+   "corrections_per_sentence": {
+    "runway": 0.0,
+    "heading": 21.629799255232633,
+    "altitude": 0.0,
+    "angle": 13.061742926850147,
+    "speed": 0.0
+   },
+   "outside_the_tolerance_all_steps": {
+    "lateral": {
+     "steps_with_a_reference": 4271309,
+     "outside": 612046,
+     "share": 0.14329237243196408
+    },
+    "vertical": {
+     "steps_with_a_reference": 4271288,
+     "outside": 945164,
+     "share": 0.22128313520418197
+    }
+   },
+   "end_offset_m": {
+    "p50": 6.51632239563348,
+    "p95": 14.09079704967439,
+    "n": 46726
+   },
+   "landed_share": 0.9940718229679407
+  },
+  "8": {
+   "sentences": {
+    "train": 40527,
+    "select": 6199,
+    "total": 46726
+   },
+   "steps_per_sentence": 45.70213585584043,
+   "instructions_per_sentence": 52.97001669306168,
+   "corrections_per_sentence": {
+    "runway": 0.0,
+    "heading": 23.807066729443992,
+    "altitude": 0.0,
+    "angle": 10.812031845225356,
+    "speed": 0.0
+   },
+   "outside_the_tolerance_all_steps": {
+    "lateral": {
+     "steps_with_a_reference": 2135478,
+     "outside": 838860,
+     "share": 0.3928207174225162
+    },
+    "vertical": {
+     "steps_with_a_reference": 2135466,
+     "outside": 599225,
+     "share": 0.28060620023919836
+    }
+   },
+   "end_offset_m": {
+    "p50": 10.171756582310248,
+    "p95": 32.44059403518806,
+    "n": 46726
+   },
+   "landed_share": 0.8137439541154817
+  }
+ }
+}

@@ -1,0 +1,99 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_A10CE_Rev69.pdf  sha256: 8708c9528b545749c9f7ca7d05c3c0d490bfb7f1a01e8d69e81e39e7575a8d2d
+# id: faa_tcds_a10ce_r69 | FAA | TCDS A10CE - Learjet 24 ... 31, 31A, 35, 35A, 36, 36A, 55, 55B, 55C, 60 | Revision 69, July 5, 2026
+# url: https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID196537233720260710142246.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 23-23  (match: /TYPE CERTIFICATE DATA SHEET NO\. A10CE/)
+                                     TYPE CERTIFICATE DATA SHEET NO. A10CE
+
+--- PDF p1, lines 21-21  (match: /July 5, 2026/)
+                                                                                                                  July 5, 2026        |
+
+--- PDF p8, lines 472-487  (match: /^IV\. Model 35 \(Transport/)
+IV. Model 35 (Transport Aircraft), Approved June 28, 1974
+    Model 36 (Transport Aircraft), Approved June 28, 1974
+    Model 35A (Transport Aircraft), Approved April 30, 1976
+    (Military C-21A, Transport Aircraft (see NOTE 24))
+    Model 36A (Transport Aircraft), Approved April 30, 1976
+
+    Engines                        Two Garrett TFE 731-2-2B
+
+    Fuel                           See NOTE 5(b)
+
+    Fuel Control Computers         P/N 2118002-202 (Model C21A only)
+
+    Engine Limits                  Thrust ratings (lb.)                         3500
+                                      Takeoff (standard day), static
+                                      Sea level (5 min.)
+                                   Maximum continuous climb (lb.)               3500
+
+--- PDF p10, lines 568-572  (match: /Model 35/36/35A +1495 option/)
+                                                          Model 35/36/35A              1495 option
+                                    Ramp                  17,250 lb.                   18,250 lb.
+                                    Takeoff               17,000 lb.                   18,000 lb.
+                                    Landing               14,300 lb.                   14,300 lb.
+                                    Zero wing fuel        13,500 lb. (See NOTE 25)     13,500 lb. (See NOTE 25)
+
+--- PDF p36, lines 1811-1812  (match: /^NOTE 17\./)
+NOTE 17.   Models 35/36 and 35A/36A configured per ECR 2234 or modified per AAK 80-2, are eligible for a Takeoff
+           Gross Weight of 18,300 lbs., and Maximum Ramp Weight of 18,500 lbs.
+
+--- PDF p13, lines 723-730  (match: /^VI\. Model 55 \(Transport/)
+VI. Model 55 (Transport Aircraft), Approved March 18, 1981
+    Model 55B (Transport Aircraft), Approved August 29, 1986
+    Model 55C (Transport Aircraft), Approved December 20, 1988
+    (see NOTE 21)
+
+       Engines                       Model 55
+                                     (Standard)    Two Garrett TFE-731-3A-2B1
+                                     (Optional)    Two Garrett TFE-731-3A-2B (with fuel heaters)
+
+--- PDF p13, lines 747-754  (match: /TFE-731-3A-2B or +TFE-731-3AR-3B or/)
+                                                                                             TFE-731-3AR-2B1 or
+                                                                       TFE-731-3A-2B or      TFE-731-3AR-3B or
+                                                                       TFE-731-3A-2B1        TFE-731-3AR-3B1
+                                     Thrust ratings (lb.)                   3700                    3880
+                                     Takeoff (standard day), static
+                                         Sea level (5 min.)
+                                     Maximum continuous, static             3700                     3700
+                                         Sea level
+
+--- PDF p19, lines 874-877  (match: /Maximum Weights +Model 55 +Model 55B/)
+    Maximum Weights                                     Model 55       Model 55B              Model 55C
+                                   Ramp                 19,750 lb.     21,750 lb.             21,250 lb.
+                                   Takeoff              19,500 lb.     21,500 lb.             21,000 lb.
+                                   Landing              17,000 lb.     18,000 lb.             18,000 lb.
+
+--- PDF p19, lines 924-927  (match: /^VII\. Model 31 \(Transport/)
+VII. Model 31 (Transport Aircraft), Approved August 17, 1988
+     Model 31A (Transport Aircraft), Approved July 25, 1991
+
+    Engines                        Standard:     Two Honeywell TFE-731-2-3B, P/N 3073610-1 (w/o fuel heaters)
+
+--- PDF p20, lines 943-945  (match: /Thrust ratings +3500 lb\./)
+    Engine Limits                   Thrust ratings                               3500 lb.
+                                       Takeoff (standard day), static
+                                       Sea level (5 min.)
+
+--- PDF p22, lines 1010-1012  (match: /Takeoff +15,500 lb\./)
+    Maximum Weight                  Ramp                15,750 lb.
+                                    Takeoff             15,500 lb.
+                                    Landing             15,300 lb.
+
+--- PDF p22, lines 1063-1067  (match: /^VIII\. Model 60 \(Transport/)
+VIII. Model 60 (Transport Aircraft), Approved January 15, 1993
+      Learjet 60XR (S/N 60-294, 60-307 and 60-319 and On) (See NOTE 49).
+
+    Engines                         Two Pratt & Whitney Canada PW305A (P/N 31B4067-01)
+                              or    Two P&W Canada PW305A (P/N 31B4067-02) (See NOTE 38)
+
+--- PDF p23, lines 1076-1078  (match: /Takeoff \(standard day\), static +4679/)
+                            Thrust ratings (lb.)
+                            Takeoff (standard day), static               4679
+                            Sea level (5 min.)
+
+--- PDF p25, lines 1138-1141  (match: /Takeoff +22,750 lb\./)
+    Maximum Weights                                Standard
+                                  Ramp             23,000 lb.
+                                  Takeoff          22,750 lb.
+                                  Landing          19,500 lb.

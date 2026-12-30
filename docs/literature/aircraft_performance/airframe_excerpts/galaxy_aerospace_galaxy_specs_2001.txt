@@ -1,0 +1,35 @@
+# source: data/aircraft_performance/airframes/galaxy_aerospace/wayback_20010301043053_galaxy_specifications.html  sha256: 358084b1e35ad0f3fbd6ab38ef909301ac961956ed3272589cfbe029bab3c889
+# id: galaxy_aerospace_galaxy_specs_2001 | Galaxy Aerospace Corporation (IAI Galaxy marketing/completion company) | Galaxy Business Jet - Specifications | web page, Wayback capture 2001-03-01
+# url: https://web.archive.org/web/20010301043053id_/http://galaxyaerospace.com:80/galaxy/specifications.html
+# retrieved: 2026-11-01 from the Internet Archive (raw capture, id_ URL). Lines of the visible text (scripts/styles dropped, tags replaced by line breaks, blank lines dropped); line numbers are of that text.
+
+--- lines 1-17  (match: /^Galaxy Specifications$/)
+Galaxy Business Jet - Specifications
+Galaxy Specifications
+DIMENSIONS
+Exterior
+Height
+21 ft 5 in
+6.53 m
+Length
+62 ft 3 in
+18.97 m
+Wing Span
+58 ft 1 in
+17.70 m
+Wing Area
+369.0 sq ft
+34.28 m
+Cabin
+
+--- lines 31-33  (match: /^Maximum Takeoff Weight$/)
+Maximum Takeoff Weight
+34,850 lb
+15,808 kg
+
+--- lines 53-57  (match: /^ENGINES$/)
+ENGINES
+Pratt & Whitney Canada
+PW306A
+Thrust Rating per Engine
+6,040 lb ISA + 10°C

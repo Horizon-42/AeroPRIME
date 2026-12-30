@@ -1,0 +1,41 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_A_594_PC-24_Issue08.pdf  sha256: 77a5331e3a6c9d795be5c156240ae719fd3b1ab87c30cad71cf43a461f82faf3
+# id: easa_tcds_a_594_i8 | EASA | TCDS EASA.A.594 - Pilatus PC-24 | Issue 08, 13 Oct 2023
+# url: https://www.easa.europa.eu/en/downloads/44366/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p6, lines 223-225  (match: /Williams FJ44-4A-QPM twin spool turbofan engines of 3,420 lbs/)
+                  2. Description: The PC-24 is a low-wing Business aircraft, powered by two rear-mounted
+                                   Williams FJ44-4A-QPM twin spool turbofan engines of 3,420 lbs take-off thrust
+                                   rating, with a T-tail configuration and a retractable undercarriage.
+
+--- PDF p6, lines 240-245  (match: /Main Wing Span:/)
+                  3. Dimensions:
+                        Main Wing Span:                                    17’000 mm         (55 ft 9 in)
+                        Length:                                            16’800 mm         (55 ft 1 in)
+                        Height:                                             5’400 mm         (17 ft 4 in)
+                        Total Wing Area:                                   30.91 m2          (332.7 ft2)
+
+
+--- PDF p7, lines 256-259  (match: /2 Williams International FJ44-4A-QPM Turbofan/)
+                  4. Engines:
+                        Model:                                             2 Williams International FJ44-4A-QPM Turbofan
+                                                                           engines of 3,420 lbf normal take-off thrust each,
+                                                                           situated in nacelles on each side of the rear
+
+--- PDF p8, lines 336-351  (match: /11\. Maximum Weight:/)
+                  11. Maximum Weight:
+                      For aircraft with Design Weight Increase MSN 501 and up
+                         Taxi and ramp         8’545 kg       (18'840 lbs)
+                         Take-off               8’500 kg      (18’740 lbs)
+                         Landing               7’865 kg       (17’340 lbs)
+                         Zero fuel              6’650 kg      (14’660 lbs)
+
+
+                           For aircraft MSN P03, MSN 101 through 130 - Post SB 42-002, and MSN 131 through 500
+                              Taxi and ramp       8’345 kg      (18'400 lbs)
+                              Take-off            8’300 kg      (18’300 lbs)
+                              Landing             7’665 kg      (16’900 lbs)
+                              Zero fuel           6’450 kg      (14’220 lbs)
+
+
+

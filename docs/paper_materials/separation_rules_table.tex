@@ -1,0 +1,77 @@
+% The loss-of-separation judge of the closed loop (stages C and D): the minima it applies, and where it departs from
+% the text of the order.
+% Requires: \usepackage{booktabs,tabularx}; bib key faa7110 (docs/literature_review/related_work_official.bib).
+% Source: learning/ts_transformer/inference/runway_schedule.py (the constants, lines 158-222, and the comment block
+% "The FAA arrival minima"), inference/separation.py (judged_pairs, wake_at_threshold; module docstring),
+% post/established.py (D92), post/traffic.py; the one IFR reading (VISUAL deleted, the user 2026-11-01).
+% Paragraph text: docs/literature/arrival_separation/README.md and the saved 7110.65BB pages in its papers/ folder
+% (5-5-4 a, g, h re-read 2026-11-01).
+
+\begin{table}[t]
+\centering
+\caption{Separation minima applied by the loss-of-separation judge, from FAA Order JO 7110.65BB, Change 3
+\cite{faa7110}. A pair is judged at every 4\,s row of the closed loop. \emph{Established}: inside the final approach
+fix and the LPV cone, with the track within 20\textdegree{} of the runway course (Table~\ref{tab:separation-readings},
+item 6). Where vertical separation is allowed, a pair loses separation only when it is under both the horizontal
+minimum and 1{,}000\,ft (4-5-1\,a, 5-5-5).}
+\label{tab:separation-minima}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{0.27\linewidth}
+  c l l@{}}
+\toprule
+Pair & Horizontal minimum & 1{,}000\,ft & Measured & Paragraph \\
+\midrule
+In trail on one final (same runway, or parallels $<$2{,}500\,ft apart), both established
+  & max(3\,NM, wake directly behind: 3--8\,NM by CWT pair) & no & straight line & 5-5-4\,a, g; 5-9-6\,a5 \\
+Dependent parallels (2{,}500--3{,}600\,ft / 3{,}600--4{,}300\,ft), both established
+  & 1.0\,NM / 1.5\,NM diagonal & yes & straight line & 5-9-6\,a2, a3 \\
+Independent parallels ($\geq$4{,}300\,ft), both established
+  & none & --- & --- & 5-9-7 \\
+Any other pair (not both established, runways of other directions, no runway yet)
+  & 3\,NM & yes & straight line & 5-5-4\,a, 5-5-5 \\
+Leader over the threshold, next established aircraft behind it on the same runway
+  & wake on approach: 3--8\,NM by CWT pair & no & along the course & 5-5-4\,h \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Where the judge departs from the text of the order. \emph{Stricter}: a pair the order may allow is judged
+lost. \emph{Looser}: a pair the order may not allow is not judged lost. Item 6 decides which row of
+Table~\ref{tab:separation-minima} applies to a pair.}
+\label{tab:separation-readings}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}r >{\raggedright\arraybackslash}X l@{}}
+\toprule
+\# & Departure from the text & Effect \\
+\midrule
+1 & The reduced 2.5\,NM on one final (5-5-4\,j) is not used: it needs a facility authorization that was not checked. & Stricter \\
+2 & Parallels 3{,}600--4{,}300\,ft apart are dependent. Independent approaches there need a final monitor and PRM
+    approaches (5-9-7\,c1, 5-9-8\,b), which are not assumed. & Stricter \\
+3 & The reduced diagonal for closely spaced parallels (JO 7110.308E, which lists KSTL) is not applied. & Stricter \\
+4 & Neither visual separation (7-2-1) nor a visual approach clearance (7-4-4\,c) is assumed: visual separation
+    needs a traffic-in-sight report and an instruction to keep it, which are not in the instruction vocabulary, and
+    ADS-B does not show which approaches were visual. Parallels $\geq$2{,}500\,ft apart keep their minima after both
+    aircraft have turned in, and two aircraft established on finals of runways of other directions are judged. & Stricter \\
+5 & Applying 3\,NM to the two runways of a parallel pair $<$2{,}500\,ft apart is a reading: the NOTE to 5-5-4\,h
+    joins them as one runway for wake only. & Stricter \\
+6 & \emph{Established} is defined by geometry: inside the final approach fix and the LPV cone, track within
+    20\textdegree{} of the course (5-9-2, TBL 5-9-1). The order gives no numeric definition. Outside the final
+    approach fix, two aircraft in trail are judged against 3\,NM or 1{,}000\,ft, not against the wake minimum. & Looser \\
+7 & Intersecting runways: the threshold gate of 3-10-4 is not modelled. & Looser \\
+8 & An aircraft without a wake category: in trail it is judged against 3\,NM only, and it is not judged at the
+    threshold. & Looser \\
+\bottomrule
+\end{tabularx}
+
+\vspace{2pt}
+\begin{minipage}{\linewidth}
+\footnotesize
+Measurement: positions and heights are ADS-B (geometric height, where the order uses barometric altitude, 1-2-1\,j);
+pairs are judged at each row, so a loss that lasts less than one row interval can be missed. The aircraft answering for a loss (the follower in trail, the joining aircraft, or both)
+is the model's attribution: the order makes the controller responsible for separation.
+\end{minipage}
+\end{table}

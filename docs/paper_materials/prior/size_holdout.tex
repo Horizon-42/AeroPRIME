@@ -1,0 +1,33 @@
+% Model size of the prior (stage B, the base) on one holdout of days, after the relabel (sentences v24), each size at its
+% own learning rate (prior design D261, milestone B22; read 2026-11-01). One holdout, NOT a cross-validation.
+% Requires: \usepackage{booktabs}
+% Source (read-only): 4dTrajectory/outputs/POOLED/prior/prior_holdout_b2_20261101/
+%   choice.json (runs.<c>.<seed>: score, best_epoch, seconds, parameters; lr_range.<c>.chosen_learning_rate; chosen),
+%   <c>/s1337/config.json (model_config: d_model, layers, heads, feedforward), <c>/s1337/history.json (epochs[].seconds).
+% Intent, the cell-by-cell sources and the text the paper must give: size_holdout.md. Figure: learning_rate_selection.tex.
+
+\begin{table}[t]
+\centering
+\caption{Model size of the prior on one holdout: trained on the training days, scored on the validation days.
+$d$: model width; $L$: layers; $h$: attention heads; $d_{\mathrm{ff}}$: feed-forward width; $\eta$: peak learning
+rate of the configuration, from its range test (Figure~\ref{fig:prior-lr-range}). Validation loss: cross-entropy per
+sentence row on the validation days at the best epoch (in parentheses, of 120); lower is better. s/epoch: mean time of
+one epoch at seed 1337. ---: not run. Bold: the chosen configuration.}
+\label{tab:prior-size-holdout}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l r r r r r r r r r@{}}
+\toprule
+Configuration & $d$ & $L$ & $h$ & $d_{\mathrm{ff}}$ & Parameters & $\eta$ ($10^{-3}$)
+  & \multicolumn{2}{c}{Validation loss (best epoch)} & s/epoch \\
+\cmidrule(lr){8-9}
+ & & & & & & & Seed 1337 & Seed 2024 & \\
+\midrule
+\textbf{A} & 128 & 4 & 4 & 512 & 0.99\,M & 3.88 & \textbf{1.0255} (119) & \textbf{1.0249} (116) & 15.8 \\
+B & 192 & 2 & 6 & 768 & 1.28\,M & 2.66 & 1.0492 (117) & 1.0516 (116) & 18.0 \\
+C & 192 & 4 & 6 & 768 & 2.17\,M & 3.88 & 1.0618 (74) & --- & 26.0 \\
+D & 192 & 8 & 6 & 768 & 3.95\,M & 1.82 & 1.1189 (48) & --- & 41.9 \\
+E & 256 & 4 & 8 & 1{,}024 & 3.80\,M & 1.82 & 1.1003 (45) & --- & 36.6 \\
+\bottomrule
+\end{tabular}
+\end{table}

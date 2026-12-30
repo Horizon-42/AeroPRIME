@@ -1,0 +1,30 @@
+% The methods on the fixed multi-aircraft test windows (test_windows_v24_20261115, rule-4 rebuild).
+% Explanation and sources: windows_comparison.md. MAIFormer rows: read 2026-11-15 19:17-19:33 (each model and list once).
+% Optimization row: read 2026-11-16 (recipe_traffic_windows_it1000). The two-tier model row is left empty until its test read.
+% Requires: \usepackage{booktabs,multirow}
+
+\begin{table}[htbp]
+  \centering
+  \caption{The methods on the multi-aircraft test windows. Landed and lost separation are shares of the commanded
+  aircraft (\%); time is the mean wall-clock time per window (s).}
+  \label{tab:windows_comparison}
+  \small
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    \multirow{2}{*}{Method} & \multicolumn{3}{c}{Real windows} & \multicolumn{3}{c}{Augmented windows} \\
+    \cmidrule(lr){2-4} \cmidrule(lr){5-7}
+     & Landed & Lost sep. & Time & Landed & Lost sep. & Time \\
+    \midrule
+    Two-tier model                  &     &      &       &     &      &       \\
+    Optimization$^{\dagger\ddagger}$ & 53.2 & 5.7 & 20.5  & 48.6 & 9.0  & 30.0  \\
+    \midrule
+    MAIFormer                       & 3.2 & 18.2 & 0.151 & 3.0 & 26.0 & 0.155 \\
+    MAIFormer + runway$^{\dagger}$  & 9.2 & 18.4 & 0.154 & 8.1 & 26.2 & 0.163 \\
+    \bottomrule
+  \end{tabular}
+  \par\smallskip
+  \parbox{0.95\linewidth}{\footnotesize
+    $^{\dagger}$Given the runway the aircraft actually landed on, which is known only after the flight.
+    $^{\ddagger}$Time of one joint solve of the window on one CPU core; the learned models' time is the throughput mean
+    of a batched GPU read. Aircraft with no solution (real 9.3\,\%, augmented 10.7\,\%) count as not landed.}
+\end{table}

@@ -1,0 +1,23 @@
+# source: data/aircraft_performance/airframes/nasa/NASA_NTRS_20140008316.pdf  sha256: 97afd216f779a51583c3533c2efafd42ae81844fcdee416223b552dc21fec457
+# id: nasa_ntrs_20140008316 | NASA Dryden Flight Research Center (AIAA) | An Overview of NASA's SubsoniC Research Aircraft Testbed (SCRAT), Baumann, Hernandez, Ruhf, AIAA Atmospheric Flight Mechanics Conference 2013 | conference paper, 19 August 2013 (NTRS 20140008316)
+# url: https://ntrs.nasa.gov/api/citations/20140008316/downloads/20140008316.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 9-9  (match: /acquired a Gulfstream III \(GIII\) aircraft/)
+        acquired a Gulfstream III (GIII) aircraft to serve as a testbed for aeronautics flight research
+
+--- PDF p5, lines 175-188  (match: /Table 1\. SCRAT dimensions and operating limits/)
+                              Table 1. SCRAT dimensions and operating limits.
+
+                          Length                               83 ft 2 in
+                          Wingspan                             77 ft 10 in
+                          Height                               24 ft 4.5 in
+          Dimensions      Wing area                            934.6 ft2
+                          Mean aerodynamic chord               12 ft 3 in
+                          Aspect ratio                         6:1
+                          Wing sweep                           36 degrees
+                          Empty weight                         38,000 lb
+           Weights        Max takeoff weight                   69,700 lb
+                          Max landing weight                   58,500 lb
+           Altitude       Max operating altitude               45,000 ft
+                          Vmo (max operating velocity)         392 mph/340 knots       Below 28,000 ft

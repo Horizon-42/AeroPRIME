@@ -1,0 +1,46 @@
+% Training windows of the post-training: the real window and the four augmented kinds, with their counts per round.
+% Requires: \usepackage{booktabs,tabularx}
+% Sources and code index: training_windows.md (same folder). Counts read from campaign.json on the workstation (2026-10-31):
+%   C: post/post_grpo_spread_r24_20261018;  D: multi/multi_d255_nodata_from_d252_20261028 (D235 and D241: 200 a kind);
+%   compressed further: multi/multi_d259_further400_from_d255_20261030 (from D255 round 51, multi-aircraft control D259).
+
+\begin{table}[t]
+\centering
+\caption{Training windows of stages C and D. Every window is built from a real window of the training days: its
+commanded aircraft and the recorded traffic of the same airport, replayed from ADS-B. The augmented kinds change the
+real window; every time shift is a whole number of instruction rows ($\Delta = 4$\,s), drawn uniformly in the range
+given. A window whose commanded aircraft already loses separation at its start is left out.}
+\label{tab:training-windows}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{2.1cm} r r@{}}
+\toprule
+ & & & \multicolumn{2}{c}{Per round} \\
+\cmidrule(l){4-5}
+Kind & Change to the real window & Range & C & D \\
+\midrule
+Real & None & --- & 1{,}000 & 400 \\
+Inserted aircraft & A flight landing over 1\,h apart is shifted to land near the commanded aircraft & $\pm180$\,s & 1{,}000 & 400 \\
+Leader shifted & The aircraft ahead on the approach is shifted in time & $\pm120$\,s, $\neq 0$ & 1{,}000 & 400 \\
+Perturbed start & The commanded aircraft's start is turned about the airport, raised or lowered, and its speed scaled & $\pm15^\circ$; $\pm300$\,m; speed $\times(1\pm0.1)$ & 1{,}000 & 400 \\
+Compressed & Every other flight's time offset from the commanded aircraft is scaled by $c$ & $c\in[0.8,1)$ & --- & 400 \\
+Compressed further & As compressed, with a smaller $c$ & $c\in[0.6,0.8)$ & --- & 400\textsuperscript{a} \\
+\midrule
+Total & & & 4{,}000 & 2{,}400\textsuperscript{a} \\
+\bottomrule
+\end{tabularx}
+
+\vspace{2pt}
+\begin{minipage}{\linewidth}
+\footnotesize
+\textsuperscript{a}\,Added from round 51 of run D255 on (run D259); before it, a round of stage D had
+2{,}000 windows.\par
+Windows are not cut from a clock grid: each starts at the record of an anchor flight, drawn in a random order of the
+training flights each round, and runs until every commanded aircraft has landed, failed or answered for a loss of
+separation. In stage D the window also has a span $L$ of 5, 10 or 20\,min, drawn for each anchor and kind (each kind's
+count split equally). $L$ chooses the commanded aircraft, not the window's length: the anchor, every arrival whose
+record starts within $L$ after the anchor's, and every arrival already in the air at the anchor's first predicted step
+(taken over there); the others fly their records. On average a window commands 3.0, 4.1 and 6.0 aircraft for
+$L=5$, 10 and 20\,min.
+\end{minipage}
+\end{table}

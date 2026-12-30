@@ -1,0 +1,17 @@
+# source: data/aircraft_performance/airframes/bombardier/wayback_20121021082318_Challenger_605_factsheet.pdf  sha256: 0a39963753bbcfce1c49a3ab02b2d621ea82cbd228086570c6b539c17f81cf18
+# id: bbd_c605_factsheet_2011 | Bombardier Business Aircraft | Challenger 605 factsheet (archived copy) | (c)2011, Internet Archive capture 2012-10-21
+# url: http://web.archive.org/web/20121021082318/http://businessaircraft.bombardier.com:80/content/dam/bombardier/en/aircraft/challenger/Fact%20Sheet/Challenger%20605%20factsheet.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p2, lines 9-9  (match: /Wing area:/)
+                                                                              Engines                                                                fuel. Actual range will be affected by speed, weather,               Wing area: 450 ft2 (41.8 m2)
+
+--- PDF p2, lines 13-14  (match: /Thrust: 8,729/)
+                                                                              Thrust: 8,729 lb (38.84 kN)                                            High-speed             0.82         471       541        870
+                                                                              Thrust with APR: 9,220 lb (41.0 kN)                                                                                                         Interior
+
+--- PDF p2, lines 41-41  (match: /Challenger\* 605/)
+Next-generation by design, the Bombardier* Challenger* 605 widebody                                                                                                                                                           48,200 lb (21,863 kg)
+
+--- PDF p2, lines 68-68  (match: /©2011/)
+                                                                              ©2011 Bombardier Inc. All rights reserved. *Registered Trademark(s) or Trademark(s) of Bombardier Inc. or its subsidiaries.

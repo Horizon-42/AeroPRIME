@@ -1,0 +1,66 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_T00011AT_Rev38.pdf  sha256: 15ec7a1450419af7d67883828b20689185a704349a3f43232f578ef37f9fead9
+# id: faa_tcds_t00011at_r38 | FAA | TCDS T00011AT - Embraer EMB-145 / EMB-135 family (incl. EMB-135BJ) | Revision 38, January 21, 2022
+# url: https://drs.faa.gov/browse/excelExternalWindow/E44EA5DBB7CB644C862587D4004E7A3F.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p12, lines 667-667  (match: /^6\. - Model EMB-135LR/)
+6. - Model EMB-135LR, (Transport Category), Approved July 15, 1999
+
+--- PDF p13, lines 760-763  (match: /Takeoff +44,092 lbs\. +\(20,000 kgf\)/)
+        Maximum Weights                Ramp                       44,312 lbs.   (20,100 kgf)
+                                       Takeoff                    44,092 lbs.   (20,000 kgf)
+                                       Landing                    40,785 lbs.   (18,500 kgf)
+                                       Zero fuel                  35,274 lbs.   (16,000 kgf)
+
+--- PDF p17, lines 986-1016  (match: /^9\. - Model EMB-135BJ/)
+9. - Model EMB-135BJ – This model has two unique configurations, Legacy 600 and Legacy 650
+
+   9(a) Legacy 600, (Transport Category), Approved August 23, 2002.
+
+        Engine                         Two – Rolls Royce Corporation (See Note 16.)
+                                       Model: AE 3007A1P
+
+        For S/N 145625 and on          Two – Rolls Royce Corporation (See Note 16.)
+                                       Model: AE 3007A1E
+
+        Fuel                           Brazilian Specification CNP-08/QAV1.
+                                       ASTM Specification D-1655 JET A or JET A1
+                                       MIL-T-83133A JP-8.
+
+        APU                            Sundstrand Aerospace Model T-62-T-40C14
+                                       Limitations as stated in Sundstrand Doc. No. ESR 1112
+
+        Oil                            Engine:            MIL-L-7808 or MIL-L-23699
+Revision 38                                         Page 18 of 40                                                     T00011AT
+
+
+
+                                         APU:             MIL-L-7808 or MIL-L-23699
+
+        Engine Model AE3007A1P Limits
+
+              Operating Conditions      Static Thrust (lb.)       Rotor Speed (%)                     Temperature Interturbine (°C)
+                                        -1000ft SL                N1       N2                         ITT
+              Takeoff                   8,338      8,195          100(2)   102.5(3)                     948(1) (1738° F)
+              Maximum Continuous        6,852      6,759          100      102.5                      901 (1653° F)
+              Ground                                                       57 (min), 102.5 (max)
+
+--- PDF p18, lines 1022-1028  (match: /Engine Model AE3007A1E Limits/)
+        Engine Model AE3007A1E Limits
+
+              Operating Conditions      Static Thrust (lb.)       Rotor Speed (%)                     Temperature Interturbine (°C)
+                                        -1000ft    SL             N1       N2                         ITT
+              Takeoff                   8,895       8,765         100(2)   103.8(3)                     970(1)(6) (1778° F)
+              Maximum Continuous        7,354      7,222          100      102.5                      935 (1715° F)
+              Ground                                                       57 (min), 103.8 (max)
+
+--- PDF p19, lines 1105-1113  (match: /For S/N 145625 and on +Ramp +49,758/)
+        Maximum Weights               Ramp                    49,097 lbs. (22,270 kgf)
+                                      Takeoff                 48,943 lbs. (22,200 kgf)
+                                      Landing                 40,786 lbs. (18,500 kgf)
+                                      Zero fuel               35,274 lbs. (16,000 kgf)
+
+        For S/N 145625 and on         Ramp                    49,758 lbs. (22,570 kgf)
+                                      Takeoff                 49,604 lbs. (22,500 kgf)
+                                      Landing                 40,786 lbs. (18,500 kgf)
+                                      Zero fuel               35,274 lbs. (16,000 kgf)

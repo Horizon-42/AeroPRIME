@@ -1,0 +1,56 @@
+*.pdf
+.DS_Store
+
+# node 
+node_modules
+
+data
+# `ts_transformer/data/` is the learned-prediction package's data PLANE (code), not a data directory
+!learning/ts_transformer/data/
+!the thesis repository
+!apps/frontend/src/data/
+!apps/frontend/src/data/**
+!apps/frontend/public/data/
+apps/frontend/public/data/*
+!apps/frontend/public/data/common/
+!apps/frontend/public/data/airports
+# the link to the stages' publications (outputs/published/), served at /published/
+!apps/frontend/public/published
+!apps/frontend/public/data/common/airports.csv
+!apps/frontend/public/data/common/runways.csv
+
+.vscode
+
+# python 
+__pycache__
+
+# ENV
+.env
+# Dynamics Comparison run history (generated at runtime; outputs/apps/ since the data move)
+dynamics_comparison_history/
+
+# Conda env spec backups (regenerate aeroviz from these; see CLAUDE.md Environment)
+.env-backup/
+# `./py -m evaluation` writes its report to CWD by default; a run from the repo
+# root drops one here. Batch reports belong beside their records, not at the root.
+evaluation_report.json
+
+.aeroviz-fullstack.log
+
+# The products of the learning, optimization and apps stages and the published files (architecture step 3, data_roots.py)
+/outputs
+
+# the Python venv of setup_env.sh (machines without conda)
+/.venv/
+
+# local secrets (the Cesium ion token): apps/frontend/.env.example shows the key
+apps/frontend/.env
+
+# the models: real copies, shipped in the data snapshot, not in git (models/README.md)
+/models/*
+!/models/README.md
+
+# local working notes and handovers, never published
+/notes/
+/.claude/worktrees/
+/.claude/settings.local.json

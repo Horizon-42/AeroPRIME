@@ -1,0 +1,21 @@
+# source: data/reference_speeds/bombardier/Global_5000_Fact_Sheet.pdf  sha256: ce6f73149633d4036398da600015f2c60df7ff992ea401d027208bfa9148da5d
+# id: bombardier_global5000_factsheet | Bombardier | Global 5000 Fact Sheet | served as 2018-10/Global_5000_Fact_Sheet_0.pdf, (c) 2017
+# url: https://bombardier.com/en/media/2531/download
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+# note: file reused from the reference-speeds pack (retrieved there 2026-09-07), re-read and re-hashed 2026-11-01.
+
+--- PDF p2, lines 10-13  (match: /Rolls-Royce BR710A2-20 turbofans/)
+                                                                                                               Rolls-Royce BR710A2-20 turbofans
+                                                                                                                                                                                                                                       and Synthetic Vision System (SVS)
+                                                                                                               Thrust: 14,750 lbf (65.6kN)
+                                                                                                                                                                                                                                     • Graphical flight planning
+
+--- PDF p2, lines 49-50  (match: /Wing area/)
+                                                                                                               Wing area                                                       1,021 ft      2
+                                                                                                                                                                                                      94.8 m      2
+
+--- PDF p2, lines 38-38  (match: /Maximum takeoff weight +92,500/)
+Safe access to baggage                                                                                         Cabin width                                                    7 ft 11 in               2.41 m                        Maximum takeoff weight             92,500 lb   41,957 kg
+
+--- PDF p2, lines 59-59  (match: /© 2017 Bombardier/)
+MultiScan is a registered trademark of Rockwell Collins. Bombardier, Global, Global 5000, Bombardier Vision and Exceptional by design are trademarks of Bombardier Inc. or its subsidiaries. © 2017 Bombardier Inc. All rights reserved.

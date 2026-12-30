@@ -1,0 +1,31 @@
+EUROCONTROL. pyBADA (Python implementation of BADA 3 / BADA 4 / BADA H), open source,
+https://github.com/eurocontrol-bada/pybada, read at commit 3392198f42940e6fdf13008b3d543d592d4143e2 (HEAD on
+2026-10-31). Source files read as text only (curl of raw.githubusercontent.com), not stored, not executed.
+NOTE: this is EUROCONTROL's software, NOT the BADA 4 User Manual. The BADA 4 manual and model files are
+licensed (not public); its speed-brake term could not be read. The public BADA 3 manual (Rev 3.11, cited by
+MITRE) is the source of MITRE's configuration drag; nothing on speed brakes was looked up there.
+
+src/pyBADA/bada4.py, class BADA4 method CD(HLid, LG, CL, M, expedite=False, speedBrakes=None), lines 1620-1681:
+  docstring: ":param speedBrakes: SpeedBrakes object containing the deployment percentage. Default is None.
+             and their value. Default: {"deployed": False, "value": 0.03}."
+  clean (HLid == 0 and LG == "LGUP"): CD = CDClean(M, CL) (with a compressibility extension above M_max)
+  non-clean: CD = d[HLid][LG][0] + d[HLid][LG][1]*CL + d[HLid][LG][2]*CL*CL
+  "# implementation of a simple speed brakes model
+   if speedBrakes is not None and speedBrakes.coefficient > 0.0:
+       CD = CD + speedBrakes.coefficient
+       return CD
+   # implementation of expedite descent
+   if expedite:
+       CD = CD + 0.03
+       return CD"
+
+src/pyBADA/myTypes.py, lines 49-64:
+  "class SpeedBrakes:
+       percent: float | None = None
+       # Define the conversion factor for drag increment to be used later
+       MAX_DRAG_INCREMENT: float = 0.03
+       def coefficient(self) -> float:
+           ... capped_percent = min(self.percent, 100.0)
+           return (capped_percent / 100.0) * self.MAX_DRAG_INCREMENT"
+  -> pyBADA: Delta C_D = 0.03 x (deployment percent / 100), linear, type-independent, no lift change, no lag;
+     "expedite descent" adds the same +0.03.

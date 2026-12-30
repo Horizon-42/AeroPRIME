@@ -1,0 +1,20 @@
+# source: data/aircraft_performance/airframes/embraer/APM-145-1100_Rev16_2024.pdf  sha256: ec296dd33fa30ab4ddb60bcab8cacd5b36f73d5db284ef9d8a3d699fd42ef8d9
+# id: embraer_apm145_r16 | Embraer | Airport Planning Manual APM-145/1100 (EMB-145 models) | Revision 16, 29 November 2024
+# url: https://www.embraer.com/media/2q1d040a/erj-emb-145_apm_140.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p3, lines 26-27  (match: /APPLI-/)
+TO: HOLDERS OF THE PUBLICATION No. A.P.M. 145/1100 - ″AIRPORT PLANNING MANUAL″, APPLI-
+    CABLE TO EMB-145 AIRCRAFT MODELS.
+
+--- PDF p18, lines 487-496  (match: /Overall span \(EMB-145EP/)
+Overall span (EMB-145EP/ER/EU/MP/MK/LR/LU) ................................................ 20.04 m (65 ft 9 in)
+Overall span (EMB-145XR) .................................................................................. 21.00 m (69 ft 11 in)
+Height (maximum) ................................................................................................... 6.75 m (22 ft 2 in)
+Overall length       ........................................................................................................ 29.87 m (98 ft 0 in)
+
+2.2.2        Wing
+
+Reference area ........................................................................................................ 51.18 m2 (551 ft2)
+Reference aspect ratio           .................................................................................................................... 7.8
+

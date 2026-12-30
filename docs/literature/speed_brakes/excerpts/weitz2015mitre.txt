@@ -1,0 +1,65 @@
+Weitz, L. A. Derivation of a Point-Mass Aircraft Model used for Fast-Time Simulation. MITRE Technical Report
+MTR150184, approved for public release, case PR 15-1318. The MITRE Corporation, McLean, VA, April 2015.
+Sponsor: FAA (FIM SPR / MOPS development).
+File: MITRE_PR15-1318_point_mass_model.pdf (33 pp.), from the Wayback Machine capture of 2025-07-16 (mitre.org
+answers scripts with HTTP 403). Page numbers: printed page / PDF page (PDF = printed + 6).
+Read in full text (pdftotext).
+
+---------------------------------------------------------------------------------------------------
+p. 7 / PDF 13, Section 4 -- the speed brake model
+---------------------------------------------------------------------------------------------------
+"A speed brake model is also included to increase drag in cases when the aircraft needs to decelerate (in the
+speed control using thrust mode) or decrease its altitude (in the speed control using pitch mode), but is
+limited by the current state of the aircraft and/or its control inputs. When the speed brake is fully
+deployed, the drag coefficient is increased by 60%. To model the non-instantaneous deployment of the speed
+brake, the speed brake deployment fraction, b, is modeled as a first-order differential equation as shown.
+                                       b_dot = k_speedbrake (b_c - b)                          (40)
+Here, k_speedbrake prescribes the rate of deployment and b_c is the commanded speed brake deployment fraction
+(e.g., 1.0 indicates full deployment and 0.5 indicates that the speed brake is only deployed halfway)."
+  (The text does not write the drag formula; read literally: C_D x (1 + 0.6 b). Not stated whether the 60 %
+  scales C_D0 only or the whole C_D.)
+
+p. 13 / PDF 19, Table 1 "Control Gains and Parameter Values":
+  k_T = 0.352 s^-1, k_phi = 0.4 s^-1, k_speedbrake = 0.10 s^-1, k_psi = 3.0, k_xtrk = 5e-4 m^-1,
+  k_V = 0.1136 s^-1, k_alt = 0.20 s^-1, h_threshold = 500 ft, V_threshold = 10 kt.
+  (k = 0.10 s^-1 is a first-order lag with a 10 s time constant: 63 % of the command after 10 s.)
+
+---------------------------------------------------------------------------------------------------
+p. 10 / PDF 16 -- when the speed brake is used (speed on thrust)
+---------------------------------------------------------------------------------------------------
+"If the commanded thrust, T_c, is less than T_min, the current CAS is checked against the upper CAS limit for
+the next flaps configuration to determine if the flight crew can deploy the next flaps setting to increase
+drag. The speed brake is deployed if the minimum thrust is commanded for more than 15 seconds and if the
+current TAS is more than 5 kt faster than V_c. The speed brake is deployed for at least 30 seconds or until
+the commanded thrust is greater than the minimum thrust (i.e., T_c > T_min)."
+Algorithm 2 "Speed Brake Deployment Logic (Speed on Thrust)":
+  if (minThrustCounter > 15 AND (V_c - V) < -5.0 kt) then
+     if (newFlapConfig == {CR, AP, LDG}) then ... b_c = 0.5 ... else b_c = 0, speedBrakeOn = false
+  -> the commanded fraction is b_c = 0.5 (half deployment), and the speed brake is never commanded in
+     LDG+GEAR.
+Footnote 1: "The aircraft model is assumed to have four potential flaps configurations: cruise (CR),
+approach (AP), landing (LDG), and landing with gear (LDG+GEAR)".
+p. 11 / PDF 17, Algorithm 3 retraction: speed brake held for > 30 counter steps, then b_c = 0 when
+minThrustCounter == 0, else b_c = 0.5.
+p. 13 / PDF 19, Algorithm 6 (speed on pitch): if T_c == T_min and e_alt > h_threshold and no further flap
+configuration is available and config in {CR, AP, LDG}: b_c = 0.5.
+
+---------------------------------------------------------------------------------------------------
+p. 20-21 / PDF 26-27, Section 6 -- configuration drag (BADA 3.11)
+---------------------------------------------------------------------------------------------------
+"The drag parameters, C_D0 and C_D2, are given in the OPF by configuration. For modeling descent trajectories,
+the cruise (C_D0,CR, C_D2,CR), approach (C_D0,AP, C_D2,AP), and landing (C_D0,LDG, C_D2,LDG) configurations
+are used. The landing gear configuration is modeled by adding the drag coefficient for the landing gear,
+C_D0,DeltaLDG, to the drag coefficients for the landing configuration. The drag coefficients, C_D, in the
+cruise, approach, and landing configurations are given by equations (BADA:3.6-2)-(BADA3.6-4)."
+"The minimum transition speeds for each configuration are described in BADA: Section 3.5 (b) as a function of
+the stall speed for each configuration (corrected using the mass of the aircraft and assuming a stall speed
+margin)."
+Algorithm 8 (getConfig): CR -> AP when V_CAS <= V_AP,trans and (h - h_FAF) < 10,000 ft; AP -> LDG when
+V_CAS <= V_LDG,trans; LDG -> LDG+GEAR when V_CAS < V_LDG+GEAR,trans; all only when (h - h_FAF) < 10,000 ft.
+Algorithm 9 (getConfigForDrag): the next configuration may be taken early to add drag when V_CAS is below that
+configuration's upper limit (V_AP,max, V_LDG,max, V_LDG+GEAR,max) and (h - h_FAF) < 10,000 ft.
+Reference [2]: "User manual for the base of aircraft data (BADA) revision 3.11", EEC Technical/Scientific
+Report No. 13/04/16-01, May 2013.
+p. 12 / PDF 18: Energy Share Factor bounds 0.3 (decelerate) and 1.7 (accelerate) in speed-on-pitch descent,
+"The ESF values used in this logic are proposed in EUROCONTROL's BADA user's manual [2]."

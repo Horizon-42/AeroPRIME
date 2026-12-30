@@ -1,0 +1,33 @@
+% The threshold gates on the observed arrivals that a model can fly (the flyable baseline, EV25/EV26).
+% Source: data/harvest/<A>/approach/evaluation_report_flyable.json (KMSY KRDU KSJC KSMF KSTL) and
+% data/harvest-heldout/KAUS/approach/evaluation_report_flyable.json, rebuilt 2026-11-14 (two-tier2 c2262148), read the
+% same day. Explanation and per-airport numbers: observed_gates.md. Requires: \usepackage{booktabs}
+
+\begin{table}[htbp]
+  \centering
+  \caption{The threshold gates on the observed arrivals of the six airports whose aircraft a model can fly (92\,164 of
+  101\,453 arrivals). A flight passes when $|y_{\mathrm c}| \le w/2$, $|h_{\mathrm c}| \le 22$\,m and
+  $V_{\mathrm c} \in [V_{\min}, V_{\max}]$ at the threshold crossing. $y_{\mathrm c}$: lateral offset; $w$: published
+  runway width; $h_{\mathrm c}$: height above the published glidepath; $V_{\mathrm c}$: crossing speed;
+  $[V_{\min}, V_{\max}]$: speed window of the aircraft type. Share: of all 92\,164 flights.}
+  \label{tab:observed_gates}
+  \small
+  \begin{tabular}{llrr}
+    \toprule
+    Outcome & Cause & Flights & Share (\%) \\
+    \midrule
+    \textbf{Pass}          & all three gates met                         & 88\,544 & \textbf{96.07} \\
+    \midrule
+    \textbf{Fail}$^{\dagger}$ &                                                   & 3\,558  & 3.86 \\
+    \quad speed            & $V_{\mathrm c} \notin [V_{\min}, V_{\max}]$          & 3\,140  & 3.41 \\
+    \quad vertical         & $|h_{\mathrm c}| > 22$\,m                            & 422     & 0.46 \\
+    \quad lateral          & $|y_{\mathrm c}| > w/2$                              & 36      & 0.04 \\
+    \midrule
+    \textbf{Indeterminate} & a gate cannot be read                                & 62      & 0.07 \\
+    \bottomrule
+  \end{tabular}
+  \par\smallskip
+  \parbox{0.9\linewidth}{\footnotesize
+    $^{\dagger}$A flight that fails more than one gate is counted under each (40 flights), so the causes add up to
+    3\,598.}
+\end{table}

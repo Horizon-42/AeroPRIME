@@ -1,0 +1,36 @@
+# source: data/reference_speeds/easa/EASA_TCDS_A_062_MF50_MF900_F900EX_Issue10.pdf  sha256: d42d1e5425ae4718eb1077a530b7d0c9e17c4e52520923c1ba0bf0c5a739ed5a
+# id: easa_tcds_a_062_i10_b3 | EASA | TCDS EASA.A.062 - Mystere-Falcon 50, Mystere-Falcon 900, Falcon 900EX | Issue 10, 15 September 2026
+# url: https://www.easa.europa.eu/en/downloads/7401/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+# Second excerpt of the file easa_tcds_a_062_i10 (batch 3, 2026-11-01): Falcon 50 / 50EX lines and the 900EX take-off weight.
+
+--- PDF p12, lines 471-471  (match: /Maximum takeoff static thrust up to 24° C - Sea level condition \(5 minutes\): 3\.700 lbs/)
+                            - Maximum takeoff static thrust up to 24° C - Sea level condition (5 minutes): 3.700 lbs (1.646 daN).
+
+--- PDF p20, lines 875-885  (match: /2\.8 +Falcon 50EX version/)
+                2.8         Falcon 50EX version
+                            F50EX designation for Mystère Falcon 50 airplane does not correspond to a new model designation.
+                            This is only a commercial designation for Mystère Falcon 50 airplanes on which the six following
+                            major modifications are embodied on assembly line:
+
+                                   M1810: new engines - assembly line configuration - TFE 731-40
+                                   M1939: new engines control EIED
+                                   M1890: new avionics - EFIS
+                                   M1940: bleed air system computer
+                                   M2159: ADC New calibration (Reduce Vertical Separation Minimum)
+                                   M1200: increase of rudder control authority
+
+--- PDF p22, lines 1016-1021  (match: /Type: ALLIED SIGNAL / HONEYWELL TFE 731-40/)
+                            Type: ALLIED SIGNAL / HONEYWELL TFE 731-40 (EASA TCDS IM.E.011).
+
+                            Number: 3
+
+                            Engine limits
+                            Maximum takeoff static thrust up to 24° C - Sea level condition (5 mn): 1.646 daN (3700 lbs).
+
+--- PDF p23, lines 1089-1090  (match: /- Maximum takeoff +: +18\.008 kg/)
+                                           - Maximum ramp          :      18.008 kg (39.700 lbs)
+                                           - Maximum takeoff       :      18.008 kg (39.700 lbs)
+
+--- PDF p47, lines 2354-2354  (match: /Maximum takeoff +22 226 +49 000/)
+                                  Maximum takeoff                       22 226            49 000               13                21,35

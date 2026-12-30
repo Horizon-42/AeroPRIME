@@ -1,0 +1,6 @@
+# the C++ masks' build tree and module (`vocabulary/cpp/CMakeLists.txt`)
+vocabulary/cpp/build/
+vocabulary/_masks_cpp*.so
+# the C++ executor's build tree and module (`executor/cpp/CMakeLists.txt`)
+executor/cpp/build/
+executor/_executor_cpp*.so

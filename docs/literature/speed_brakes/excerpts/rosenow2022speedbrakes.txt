@@ -1,0 +1,194 @@
+Rosenow, J.; Sachwitz, T.; Kamo, S.; Chen, G.; Fricke, H. Aircraft-Type-Specific Impact of Speed Brakes on
+Lift and Drag. Aerospace 2022, 9(5), 263. doi:10.3390/aerospace9050263. CC BY 4.0.
+File: Rosenow_2022_Aerospace_speed_brakes.pdf (19 pp.). Page numbers are the journal's "N of 19" = PDF page.
+Read in full text (pdftotext; Figures 4 and 5 read from the rendered page).
+
+---------------------------------------------------------------------------------------------------
+p. 2, Section 1.1 (State of the Art) -- the constant model used elsewhere
+---------------------------------------------------------------------------------------------------
+"Probably for this reason, the impact of speed brakes is often not in the focus [3,5-13] of the relevant
+models, or is approximated by a constant factor of Delta c_D = 0.02 and Delta c_L = 0.00 [14]."
+  [14] = Saez, R.; Prats, X. Comparison of Fuel Consumption of Continuous Descent Operations with Required
+         Times of Arrival: Path Stretching vs. Powered Descents. ICRAT 2020.
+  [3]  = Sun, Hoekstra, Ellerbroek, OpenAP, Aerospace 2020 (listed among models where speed brakes are
+         "not in the focus").
+
+---------------------------------------------------------------------------------------------------
+p. 2, earlier studies with numbers (all 2-D / wind-tunnel / CFD, not whole-aircraft)
+---------------------------------------------------------------------------------------------------
+Mclachlan [15] (2-D transport airfoil-spoiler, NASA Ames 1985):
+"reported a decrease in lift coefficient c_L up to Delta c_L,alpha=0 = -1.2 for a speed brake deflection
+angle of delta = 60 deg, and an angle of attack of alpha = 0 deg. For an increasing angle of attack up to
+alpha = 16 deg, the impact of speed brakes on lift coefficient decreases to Delta c_L,alpha=16 = -0.8."
+
+Abdelrahman et al. [17] (B-747 model, wind shear, J. Aircr. 1994):
+"They published experimentally gained values of Delta c_L,alpha=16,delta=90 = 1.25, corresponding to -70 %
+of c_L,alpha=16,delta=0 and Delta c_L,alpha=4,delta=90 = 0.6 which is -1 % of c_L,alpha=4,delta=0."
+  (signs and the "-1 %" as printed)
+
+Lindsay et al. [18] (spoiler on NACA 2412, 2018):
+"at high angles of attack (alpha > 16 deg) and high deflection angles (delta > 25 deg), the spoiler airfoil
+on top of a NACA 2412 airfoil created even less drag and more lift than in a clean configuration. Beyond
+these extreme conditions, they gained similar results for the increase in a lift (Delta c_L = -0.375 and
+Delta c_D = 0.05)."
+
+Geisbauer [19] (DLR TAU CFD, DLR-F15DS 2-D wall-to-wall wing, low speed, 2020):
+"gained results in the range of Delta c_L,alpha=0,delta=60 = -0.35 and Delta c_D,alpha=0,delta=60 = 0.05."
+
+p. 3:
+"However, all experiments show a greater influence of speed brakes on lift Delta c_L = 0.00 and drag
+Delta c_D = 0.02 than assumed by [14]."
+Barnes [21] (RAE100/RAE102 airfoils, 1966): "Therewith, he calculated Delta c_L = -0.2."
+"Kalligas [22] observed that the drag response is slower than the lift response."
+"Consigny et al. [24] discovered that, unlike deflection, quick retraction of a spoiler had no negative
+consequences."
+Hanke [30] (NASA, 1971): "quantified the impact of spoilers on flight performance (i.e., the impact on lift
+and drag) in a granular manner, for a research project of the National Aeronautics and Space Administration
+(NASA) on a modern aircraft type (B747-100). In this study, this NASA model is transferred to twelve
+aircraft types."
+
+---------------------------------------------------------------------------------------------------
+p. 4-5, operating detents
+---------------------------------------------------------------------------------------------------
+"the manufacturers Airbus and Bombardier have fixed detents for the various angles on the selection lever
+for the speed brakes [34,35], while Boeing and Embraer allow the pilot to adjust them continuously [36,37]."
+p. 9: "Airbus, Bombardier and Embraer only enable discrete values of delta_i in full, three quarter, half and
+quarter positions [34], except for A310, which has 11 positions [35]."
+
+p. 5: "the time delay between the deflection of the spoiler and the reduction in lift causes a delay in the
+aircraft's response to speed brake deflection." (no number given)
+
+---------------------------------------------------------------------------------------------------
+p. 6, Eq. (6) and (8): increments summed over panels
+---------------------------------------------------------------------------------------------------
+Delta c_D = 2 Delta F_D / (v^2 rho A) = 2 sum_i Delta F_D,i / (v^2 rho A)          (6)
+Delta c_L = 2 Delta F_L / (v^2 rho A) = 2 sum_i Delta F_L,i / (v^2 rho A)          (8)
+
+---------------------------------------------------------------------------------------------------
+p. 7, Section 3.1 -- the reference model (Hanke 1971, NASA B747-100), per panel i
+---------------------------------------------------------------------------------------------------
+"The B747 consists of six speed brakes per wing (see Figure 3). Six speed brakes per wing are extended
+synchronously, whereby the inner sped brakes can only be extended by 20 deg compared to the outer speed
+brakes with a maximum angle of 45 deg (see Table 1). ... Hanke [30] calculates the modified coefficients for
+each speed brake panel i separately using Boeing-specific performance coefficients. These coefficients depend
+on speed brake angle delta_i, altitude, angle of attack alpha, flap configuration, and speed. The values are
+digitized based on the graphic representation by Hanke. We interpolate these coefficients between provided
+discretized values with increments of 10,000 feet for altitude, 5 deg for speed brake angle, and 5 deg for
+the angle of attack, as well as for Mach numbers (0.5 < Mach < 0.85) with Delta Mach = 0.1."
+
+Delta c_L,i = K_delta,i (Delta c_L,i)_45 [(c_L,i)_M / (c_L,i)_M0] [L_E,i / L_R,i] F_L,GE          (13)
+  "K_delta,i determines speed-brake-specific effectiveness factors and (Delta c_L,i)_45 describes the change
+  in lift coefficient due to a speed brake extension to 45 deg. Speed effects are considered with
+  (c_L,i)_M/(c_L,i)_M0 as change in the lift coefficient due to Mach number M compared to the change in the
+  lift coefficient at M = 0 ... The aeroelastic effect is considered with L_E,i/L_R,i. The ground effect
+  factor K^B_GE only effects Delta c_L,i below an altitude of 90 feet"
+
+Delta c_D,i = Delta c_D,i(alpha = 4) + d(Delta c_D,i)/d alpha * (alpha - 4) * [(c_D,i)_M / (c_D,i)_M0]   (14)
+  "the change in drag coefficient Delta c_D,i depends on the change of the drag coefficient by extending the
+  speed brakes at an angle of attack of 4 deg (Delta c_D,i(alpha = 4)) and on the rate of change of drag
+  coefficient with angle of attack d(Delta c_D,i)/d alpha [30]."
+  (The paper prints no numeric values of K_delta,i, (Delta c_L,i)_45, Delta c_D,i(alpha=4) or the Mach ratios;
+  they are digitised from Hanke's graphs and not tabulated.)
+
+p. 8: "Further tests by NASA in the subsonic range up to a Mach number of 0.94 result in a speed brake-induced
+loss of lift between Delta c_L = 0.0015 and Delta c_L = 0.0025 for small and large extension angles,
+respectively [42]." [42] = Mineck, AIAA 2001.
+
+---------------------------------------------------------------------------------------------------
+p. 9, Eq. (18): transfer to other types by equal effective area
+---------------------------------------------------------------------------------------------------
+"the speed brake angle delta_i,B747 is calculated for the respective B747 reference panel with which it
+reaches the same effective area A_i [m^2]
+      A_i = b_i l_i sin delta_i,B747                                                         (18)
+where b_i and l_i are the speed brake width [m] and speed brake length [m], respectively."
+Assignment of each panel to a B747 panel is by the mean wing depth l_w,i (max airfoil thickness argument, p. 8).
+
+Table 1 (p. 9), B747-100 panels, numbered outside to inside (one wing):
+  Panel  l_i[m]  b_i[m]  max delta[deg]  max A_i[m^2]  l_w,i[m]
+  1-4    1.109   1.905   45              1.495         0.37/0.377/0.488/0.559
+  5-6    1.397   2.286   20              1.092         0.936/1.187
+
+Table 2 (p. 10) and Table 3 (p. 11), one wing, only panels with speed-brake function
+(columns: b_i, l_i, delta_i,max, A_i,max, B747 panel No, l_w,i, delta_i,B747):
+  A320 1: 1.763 0.626 12.5 0.633 2 0.381 17.434
+       2: 1.661 0.625 25   0.596 1 0.343 16.37
+       3: 1.528 0.625 25   0.548 1 0.297 15.016
+       4: 1.531 0.627 0    0.55  1 0.251 15.096
+  A319 as A320 except panel 1 delta_max 17.5; A321 panel 1 delta_max 25, panel 2 A_max 0.438.
+  A330 panels 1-6: delta_max 25,30,30,30,30,30; A_max 0.711..0.902 m^2.
+  B737 2: 1.05 0.567 19.5 0.199 3 0.499 4.495
+       3: 1.5  0.594 19.5 0.297 3 0.509 6.732
+       4: 1.012 0.612 24.5 0.257 3 0.538 5.807
+       5: 1.008 0.632 24.5 0.264 3 0.529 5.973
+  B777 1-7: delta_max 60,60,60,45,0,60,60; A_max 1.13,1.082,1.13,0.893,1.131,1.747,1.747 m^2.
+  E170/E190 3-5: delta_max 30; A_max 0.521, 0.439, 0.353 m^2.
+  (No B738, B744 or B748 row; the B747-100 is the reference, a B748F flight is the validation case.)
+
+---------------------------------------------------------------------------------------------------
+p. 11-12, Figures 4 and 5 (the only per-type results; given only as plots)
+---------------------------------------------------------------------------------------------------
+p. 11: "Figure 4 depicts the change in the lift coefficient Delta c_L,i and the drag coefficient Delta c_D,i
+for an Airbus A310 aircraft. depending on speed brake angle, at 30,000 feet altitude and Mach 0.82, with the
+flaps in clean configuration and the angle of attack at alpha = 0 deg. As expected, the total lift
+coefficient decreases and the drag coefficient slightly increases with increasing speed brake angle. ... the
+effect of extended speed brake on Delta c_L,i and Delta c_D,i increases with increasing speed brake angle
+delta_i."
+Figure 4 (read from the plot, per panel): Delta c_D,i rises about linearly from 0 to about +0.001 at 35 deg;
+Delta c_L,i falls to between about -0.004 and -0.009 per panel at 35 deg.
+
+Figure 5 caption (p. 12): "Change in maximum total drag coefficient Delta c_D (top) and maximum total lift
+coefficient Delta c_L (bottom) depending on maximum speed brake area A for thirteen different aircraft types
+assuming a clean flap configuration, a Mach number of 0.82, an angle of attack of alpha = 0 deg, and an
+altitude of 30,000 ft."
+Values READ FROM THE PLOT by this collector (400 dpi render; about +-0.001 for Delta c_D, +-0.005 for
+Delta c_L; NOT printed as numbers in the paper):
+  type        max area [m^2]   max Delta c_D   max Delta c_L
+  CRJ9        ~0.5             ~0.0015         ~-0.008
+  B737        ~2.0             ~0.0017         ~-0.012
+  A319/A320   ~2.2             ~0.0053         ~-0.013
+  A321        ~2.5             ~0.006          ~-0.015
+  E170/E190   ~2.6             ~0.006-0.0072   ~-0.016
+  A310        ~6.1             ~0.010          ~-0.044
+  B767        ~6.7             ~0.0113         ~-0.045
+  A330        ~9.1             ~0.0152         ~-0.061
+  B747 (ref)  ~10.4            ~0.019          ~-0.129
+  B777        ~15.5            ~0.020          ~-0.103
+  A380        ~17.6            ~0.030          ~-0.177
+  (The x-axis areas do not equal the per-wing table sums for every type, e.g. B737 table sum 1.02 m^2 per
+  wing; the paper does not say how the plotted area is formed.)
+
+---------------------------------------------------------------------------------------------------
+p. 12-13, trajectory use (B777, 10,000 ft deceleration segment to 240 kt, gamma <= 0.5 deg, idle)
+---------------------------------------------------------------------------------------------------
+"B777 benefits from its large speed brake area and that it thus achieves a maximum reduction in descent time
+of 265 s. This results in a reduction of the descent distance of 50.81 km between retracted flaps (orange)
+and maximum flap position (black)." (Here "flaps" means speed brakes.)
+p. 13: "blowdown effect, in which the speed brakes cannot be extended to these angles despite being set
+higher, because the air pressure on the surfaces pushes them downwards [58]" -- not modelled.
+
+---------------------------------------------------------------------------------------------------
+p. 14-16, validation: one B748F descent (FODA), Frankfurt-Boston, March 2018
+---------------------------------------------------------------------------------------------------
+p. 15: "According to the FODA, speed brakes were deflected at 11,000 ft altitude for 733 s (12.2 min),
+indicated by speed brake handle up to delta = 35 deg. Thereby, v_TAS was reduced by 79 kt from 248 to
+169 kt. Afterwards, the speed brakes were set to delta = 4.5 deg for the remaining flight."
+  (Collector's arithmetic, not in the paper: 79 kt / 733 s = 0.055 m/s^2 mean, while also descending.)
+p. 15: "We applied the given speed brake angle delta equally and synchronously to all speed brakes, whereby
+the inner speed brake can be extended to a maximum of delta = 20 deg."
+p. 16: "Besides the vertical difference between the real data and the modelled flights with differences up
+to 1150 ft in the case of Delta c_D = 0.02 and Delta c_L = 0.00 (orange), ... the improvement of using the
+aircraft-type-specific speed brake model (blue) can by quantified to a maximum difference in altitude of
+800 ft (Figure 11)."
+p. 16: "the modelled impact on the lift coefficient results in slightly lower values of c_L (mean
+c_D = 0.476) compared to neglecting the speed brake influence on the lift coefficient (orange, mean
+c_D = 0.479)." (printed "c_D", means c_L)
+Figure 12 (plot): c_D during the descent lies roughly between 0.02 and 0.07.
+p. 17: "compared the resultant profile following our modelled impact on c_L and c_D with the modelled profile
+assuming a constant factor of c_D = 0.02 for maximum speed brake deflection and c_L = 0."
+
+---------------------------------------------------------------------------------------------------
+p. 12, drag polar source of the trajectory model
+---------------------------------------------------------------------------------------------------
+"SOPHIA applies the methodology published in [2], but obtains data for the drag polar and the maximum
+available thrust as a function of altitude and speed from the open-source flight performance model OpenAp
+[3]." -- no statement on OpenAP's non-clean drag accuracy.

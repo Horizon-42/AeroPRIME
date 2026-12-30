@@ -1,0 +1,29 @@
+% Ablation of the traffic module and the joint module in multi-aircraft control (stage D; read 2026-10-25).
+% Requires: \usepackage{booktabs,tabularx}
+% Intent, data sources and notes: multi_modules.md. Numbers: measured/ablation_numbers.json (scripts/ablation_numbers.py).
+
+\begin{table}[t]
+\centering
+\caption{Ablation of the modules through which an aircraft's model reads the other aircraft, in multi-aircraft
+control: shares (\%) of the controlled aircraft in the same 1{,}500 traffic windows of the validation days. (a) The
+traffic module switched off at reading time in the trained model; $\Delta$: difference to the model with the module
+on, with its 95\,\% paired-bootstrap interval. (b) Two trainings that differ only in the joint module: mean of rounds
+1--6, their range in brackets; $\Delta$: difference of the means.}
+\label{tab:ablation-multi-modules}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}X r r r r@{}}
+\toprule
+Model & Landed & Lost separation & $\Delta$ landed & $\Delta$ lost separation \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{(a) Traffic module, switched off at reading time}} \\
+Trained, traffic module on & \textbf{88.9} & \textbf{9.7} & --- & --- \\
+Trained, traffic module off & 81.8 & 16.6 & $-7.1$ [$-8.1$, $-6.1$] & $+6.9$ [$+5.9$, $+7.8$] \\
+Start of multi-aircraft training & 86.5 & 12.0 & $-2.4$ [$-3.3$, $-1.6$] & $+2.3$ [$+1.5$, $+3.1$] \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{(b) Joint module, in training (rounds 1--6)}} \\
+Without joint module & 86.3 [86.0, 86.5] & 12.3 [12.1, 12.7] & --- & --- \\
+With joint module & 86.4 [86.0, 86.8] & 11.7 [11.3, 12.0] & $+0.1$ & $-0.6$ \\
+\bottomrule
+\end{tabularx}
+\end{table}

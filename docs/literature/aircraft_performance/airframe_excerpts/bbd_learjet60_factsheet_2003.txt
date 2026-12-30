@@ -1,0 +1,21 @@
+# source: data/aircraft_performance/airframes/bombardier/wayback_20040616152131_Learjet_60_Fact_Sheet_en.pdf  sha256: ae249d59e4ed8cf37ac61508848c8965cb48f7837ee0ec77057392ea16237c56
+# id: bbd_learjet60_factsheet_2003 | Bombardier Aerospace | Learjet 60 Fact Sheet (archived copy) | (c)2003, Internet Archive capture 2004-06-16
+# url: http://web.archive.org/web/20040616152131/http://www.aerospace.bombardier.com:80/en/3_0/3_2/pdf/Learjet_60_Fact_Sheet_en.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p2, lines 8-10  (match: /Thrust: 4,600/)
+                                                        Pratt & Whitney Canada PW305A turbofans                    DIMENSIONS
+                                                        Thrust: 4,600 pounds (20.46 kN) thrust at
+                                                                                                                   External
+
+--- PDF p2, lines 15-15  (match: /Wing area:/)
+                                                                                                                   Wing area:                        264.5 ft2 (24.57 m2)
+
+--- PDF p2, lines 41-41  (match: /Maximum takeoff weight/)
+                                                        Balanced field length                                      B. Maximum takeoff weight: 23,500 lb (10,659 kg)
+
+--- PDF p2, lines 26-26  (match: /Learjet\* 60/)
+strategies, the Bombardier* Learjet* 60                 PERFORMANCE                                                Cabin maximum width:                  5.95 ft (1.81 m)
+
+--- PDF p2, lines 68-68  (match: /©2003/)
+    ©2003 BOMBARDIER INC. ALL RIGHTS RESERVED.

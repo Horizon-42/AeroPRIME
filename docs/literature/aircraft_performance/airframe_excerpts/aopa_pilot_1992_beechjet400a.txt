@@ -1,0 +1,24 @@
+# source: data/aircraft_performance/airframes/aopa/aopa_pilot_1992-03_beechjet-400a.html  sha256: ff355578fc2927069851092a9c86010d8cc8c6779116f33904e106f6a90592f8
+# id: aopa_pilot_1992_beechjet400a | AOPA (AOPA Pilot magazine) | Beechjet 400A - Fast and with a Star Wars panel (pilot report with Specifications box) | AOPA Pilot, March 5, 1992; web page as served 2026-11-01
+# url: https://www.aopa.org/news-and-media/all-news/1992/march/pilot/beechjet-400a
+# retrieved: 2026-11-01. Lines of the visible text (scripts/styles dropped, tags replaced by line breaks, blank lines dropped); line numbers are of that text.
+
+--- lines 257-259  (match: /^Beechjet 400A$/)
+Beechjet 400A
+Fast and with a Star Wars panel
+March 5, 1992
+
+--- lines 284-292  (match: /^Specifications$/)
+Specifications
+Length
+48.4 ft
+Height
+13.9 ft
+Wingspan
+43.5 ft
+Wing area
+241.4 sq ft
+
+--- lines 309-310  (match: /^Max takeoff weight$/)
+Max takeoff weight
+16,100 lb

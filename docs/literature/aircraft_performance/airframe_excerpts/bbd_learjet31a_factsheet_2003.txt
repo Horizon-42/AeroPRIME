@@ -1,0 +1,20 @@
+# source: data/aircraft_performance/airframes/bombardier/wayback_20030331150028_Learjet_31A_Fact_Sheet_en.pdf  sha256: b787def77668ceb600083800ce7d3b775f09de9e2bc43776665f64465156fc90
+# id: bbd_learjet31a_factsheet_2003 | Bombardier Aerospace | Learjet 31A Fact Sheet (archived copy) | undated (text: "some 225 aircraft in service by late 2001"), Internet Archive capture 2003-03-31
+# url: http://web.archive.org/web/20030331150028/http://www.aerospace.bombardier.com:80/en/3_0/3_2/pdf/Learjet_31A_Fact_Sheet_en.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 2-2  (match: /^ *Learjet 31A/)
+                                                                                       Learjet 31A
+
+--- PDF p1, lines 8-8  (match: /some 225 aircraft/)
+The proven Bombardier Learjet® 31A is the performance and flexibility leader in its class, with some 225 aircraft in service by late 2001. Combining its potential
+
+--- PDF p2, lines 23-26  (match: /Wing area \(basic\)/)
+Engines                                                                                     Wing area (basic)                                           264.5 ft2           24.6 m2
+Number                                              2 Honeywell TFE731-2 turbofans          Height overall                                              12.08 ft            3.68 m
+Thrust                                              3,500 pounds (15.56 kN)                 Fuselage maximum diameter                                    5.33 ft            1.62 m
+                                                    thrust at takeoff
+
+--- PDF p2, lines 44-45  (match: /Maximum takeoff weight/)
+Speed                                      Mach           kts.         mph           km/h   B. Maximum takeoff weight (1)                             17,000 lb            7,711 kg
+High speed cruise                           0.81          463          533            858   C. Maximum landing weight                                 16,000 lb            7,257 kg

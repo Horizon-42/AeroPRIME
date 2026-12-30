@@ -1,0 +1,20 @@
+# source: data/aircraft_performance/airframes/bombardier/wayback_20040715160851_Challenger_604_Fact_Sheet_en.pdf  sha256: fd0ca7a706d803e6515fe33a37c62507d541e32b3c897ebd2c38f850f18a6c15
+# id: bbd_c604_factsheet_2004 | Bombardier Aerospace | Challenger 604 Fact Sheet (archived copy) | undated sheet, Internet Archive capture 2004-07-15
+# url: http://web.archive.org/web/20040715160851/http://www.aerospace.bombardier.com:80/en/3_0/3_2/pdf/Challenger_604_Fact_Sheet_en.pdf
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p2, lines 9-12  (match: /Thrust: 8,729 pounds/)
+                                                                                                                          DIMENSIONS
+                                                           Thrust: 8,729 pounds (38.84 kN) thrust at takeoff
+                                                                                                                          External
+                                                           9,220 pounds (41.0 kN) thrust APR
+
+--- PDF p2, lines 16-16  (match: /Wing area:/)
+                                                           Avionics                                                       Wing area:                           492 ft2 (45.71 m2)
+
+--- PDF p2, lines 42-43  (match: /Maximum takeoff weight/)
+  cruise speed of Mach 0.82 (541 mph;                      High-speed cruise            0.82     470     541       870 B. Maximum takeoff weight: 48,200 lb (21,863 kg)
+                                                           Typical cruise speed         0.80     459     528       850 C. Maximum landing weight: 38,000 lb (17,237 kg)
+
+--- PDF p2, lines 48-48  (match: /Challenger 604 is/)
+  the Bombardier Challenger 604 is well                    Balanced field length                                          F. Maximum fuel weight:           20,000 lb (9,072 kg)

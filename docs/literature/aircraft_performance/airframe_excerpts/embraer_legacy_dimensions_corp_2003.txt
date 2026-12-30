@@ -1,0 +1,24 @@
+# source: data/aircraft_performance/airframes/embraer/Legacy_dimensoes_ext_corp_wayback20030817.html  sha256: be1f6a1c41cc1012dc37f7a47c583996f66e4c609cf325d505aaeae4475452d1
+# id: embraer_legacy_dimensions_corp_2003 | Embraer | Legacy specifications - External Dimensions - Corporate Shuttle page | Wayback capture 20030817134821
+# url: https://web.archive.org/web/20030817134821/http://www.embraer.com:80/english/content/aeronaves/aviacao_corporativa/legacy/especificacoes/dimensoes_ext_corp.asp
+# retrieved: 2026-11-01. Visible text of the HTML (tags stripped, one text node per line, written next to the HTML as .txt); line numbers are of that .txt.
+# note: Negative evidence: no wing area.
+
+--- lines 12-28  (match: /^Overall length$/)
+Location
+Specifications |
+External Dimensions
+- Corporate Shuttle
+Overall length
+86ft 5in
+26,33m
+Span
+65ft 9in
+20,04m
+Height
+22ft 2in
+6,76m
+Horizontal stabilizer span
+24ft 9in
+7,55m
+This data is for general information only and is subject to  change without prior notice.

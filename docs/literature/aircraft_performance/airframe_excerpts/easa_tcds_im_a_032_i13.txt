@@ -1,0 +1,46 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_032_EMB-145_Issue13.pdf  sha256: 4a8cf8cec4ee7609fbc53399776594db8ea46eae5bfd61c933ca60ccd706d8af
+# id: easa_tcds_im_a_032_i13 | EASA | TCDS EASA.IM.A.032 - Embraer EMB-145 family (incl. EMB-135BJ Legacy) | Issue 13, 30 Nov 2022
+# url: https://www.easa.europa.eu/en/downloads/7461/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p15, lines 753-755  (match: /Two \(2\) Rolls-Royce Corp\. USA AE3007A1E or/)
+             EMB-135BJ:
+             Two (2) Rolls-Royce Corp. USA AE3007A1E or
+             Two (2) Rolls-Royce Corp. US AE3007A2 turbofan engines (see Section IV “Notes” – 2.2)
+
+--- PDF p16, lines 808-816  (match: /MODEL +EMB-135ER +EMB-135LR +EMB-135BJ 1\)/)
+              MODEL                     EMB-135ER              EMB-135LR               EMB-135BJ 1)            EMB-135BJ 3)
+              Taxi and ramp             19090 kg 5)            20090 kg                22570 kg                24370 kg
+              Take-off                  18990 kg 5)            19990 kg                22500 kg 2)             24300 Kg
+              Landing                   18500 kg               18500 kg                18500 kg                20000 kg
+                                        15600 kg
+              Zero fuel                                        16000 kg                16000 kg                16400 kg
+                                        16000 kg 4)
+
+             1) see Section IV “Notes” – 2.1
+
+--- PDF p21, lines 1047-1055  (match: /Engine Model AE3007A1E Limits/)
+             Engine Model AE3007A1E Limits
+
+              Operating Conditions        -1000ft Static     Rotor Speed (%)       Rotor Speed (%)         Temperature
+                                            Thrust (lb)             N1                    N2                Limits (°C)
+                                                                                                               ITT
+              Take Off                         8895                 100                  103.8                 970
+              Maximum Continuous               7354                 100                  103.8                 935
+              Ground                                                                 57.0 to 103.8
+              Starting                                                                                           800
+
+--- PDF p22, lines 1111-1123  (match: /2\.1 EMB-135BJ below S/N 145625/)
+      2.1 EMB-135BJ below S/N 145625
+
+            Engines: Two Rolls-Royce Corp. USA AE3007A1P turbofan engines
+
+            Maximum certified weights
+
+              MODEL                   EMB-135BJ
+                                      below SN 145625
+              Taxi and ramp           22270 kg
+              Take-off                22200 kg*
+              Landing                 18500 kg
+              Zero fuel               16000 kg
+

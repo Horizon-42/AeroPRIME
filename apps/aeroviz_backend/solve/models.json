@@ -1,0 +1,17 @@
+{
+  "schema": "aeroviz-solve-models-v1",
+  "lines": [
+    {
+      "id": "2026-11",
+      "label": "November 2026",
+      "singleControl": {
+        "campaign": "models/stage_c_final",
+        "round": 45
+      },
+      "multiControl": {
+        "campaign": "models/stage_d_final",
+        "round": 7
+      }
+    }
+  ]
+}

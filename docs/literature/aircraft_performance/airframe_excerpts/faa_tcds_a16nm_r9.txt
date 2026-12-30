@@ -1,0 +1,67 @@
+# source: data/aircraft_performance/airframes/faa/FAA_TCDS_A16NM_Rev9.pdf  sha256: 8bef8ee3082433ab22bc01f033dbe87e1246fdbf10fd4c12b63ae61e369ef07d
+# id: faa_tcds_a16nm_r9 | FAA | TCDS A16NM - Gulfstream 1125 Westwind Astra, Astra SPX, Gulfstream 100, Gulfstream G150 | Revision 9, October 26, 2022
+# url: https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID185926348620221028150119.0001
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p1, lines 26-29  (match: /^I\. Model 1125 Westwind Astra/)
+I. Model 1125 Westwind Astra (Transport Category), Approved August 29, 1985.
+
+Engines.                                 Two Honeywell (formerly AlliedSignal and Garrett) TFE 731-3A-200G or TFE 731-3C-
+                                         200G per FAA Type Certificate Data Sheet E6WE
+
+--- PDF p1, lines 37-39  (match: /^Engine Limits\. +Static thrust at sea level, LBS/)
+Engine Limits.                           Static thrust at sea level, LBS
+                                         - Maximum continuous                                                      3,700
+                                         - Take-off (5 minutes)                                                    3,700
+
+--- PDF p4, lines 222-228  (match: /^Maximum Weight:/)
+Maximum Weight:
+                                                                                1125 BASIC             1125 IW, Astra SPX, &
+                                                                                                          Gulfstream 100
+                                   - Ramp Gross Weight                           23650 lbs                   24800 lbs
+                                   - Max Takeoff Weight                          23500 lbs                   24650 lbs
+                                   - Max Landing Weight                          20700 lbs                   20700 lbs
+                                   - Max Zero Fuel Weight                        16000 lbs                   17000 lbs
+
+--- PDF p2, lines 106-110  (match: /^II\. Model Astra SPX/)
+II. Model Astra SPX (Transport Category) Approved January 8, 1996
+
+The Model Astra SPX is a derivative of the Model 1125 Westwind Astra. The changes include: installation of Honeywell (formerly
+AlliedSignal) TFE 731-40R-200G engines; installation of winglets and minor structural modifications to the wing; installation of
+Collins pro-line 4 avionics; and a new Airplane Flight Manual to take credit for the aerodynamic and performance improvements.
+
+--- PDF p2, lines 112-115  (match: /^III\. Model Gulfstream 100/)
+III. Model Gulfstream 100 (Transport Category) Approved August 9, 2002
+
+The Model Gulfstream 100 type design is identical to the Model Astra SPX type design except for the model designation. The only
+difference is the model designation (name) used on the data plate and associated manuals. The type design of the Model Gulfstream
+
+--- PDF p2, lines 118-126  (match: /^IV\. Model Gulfstream G150/)
+IV. Model Gulfstream G150 (Transport Category) Approved November 7, 2005
+
+The “GULFSTREAM G150” is a derivative model of the former “GULFSTREAM G100”. The changes include:
+- A 5.5% increase of maximum takeoff weight
+- A12-inch increase in the passenger cabin width
+-A16 inch fuselage “Plug” aft of rear pressure bulkhead
+- A modified cockpit and nose section with enhanced pilot accommodation and visibility
+- COLLINS PROLINE 21 avionics in lieu of the COLLINS PROLINE 4
+- Modification of the Engine Electronic Control (EEC) to achieve an increase of up to 6% in thrust
+
+--- PDF p5, lines 296-298  (match: /^Data Pertinent to Model GULFSTREAM G150/)
+Data Pertinent to Model GULFSTREAM G150
+
+Engines            2 Honeywell (formerly Allied Signal) TFE 731-40AR-200G FAA Type Certificate E1NM
+
+--- PDF p5, lines 306-308  (match: /^Engine Limits +Static Thrust at Sea Level/)
+Engine Limits                  Static Thrust at Sea Level                                                           LBS
+                               Maximum Continuous                                                                   4420
+                               Take-off (5 minute)                                                                  4420
+
+--- PDF p5, lines 315-317  (match: /Take-off \(5 minutes\) with APR ON/)
+                                        Maximum Continuous                                                          990
+                                        Take-off (5 minutes)                                                        1004
+                                        Take-off (5 minutes) with APR ON                                            1022
+
+--- PDF p7, lines 384-385  (match: /- Max Takeoff Weight +26,100 LBS/)
+Maximum Weights             - Ramp Gross Weight                                                    26,250 LBS
+                            - Max Takeoff Weight                                                   26,100 LBS

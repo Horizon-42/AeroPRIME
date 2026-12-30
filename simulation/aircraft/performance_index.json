@@ -1,0 +1,1880 @@
+{
+ "schema": "aircraft-performance-index-v2",
+ "generated": "2026-09-26",
+ "decisions": "docs/aircraft_performance/2026-09-23_missing_performance_substitution.zh.md",
+ "sources": {
+  "airbus_a220_acp_i013": {
+   "title": "A220 Aircraft Characteristics Publication (ACP)",
+   "publisher": "Airbus",
+   "revision": "Issue 013-00, 27 November 2025 (BD500-3AB48-13800-00)",
+   "url": "https://www.aircraft.airbus.com/sites/g/files/jlcbta126/files/2025-12/A220-ACP-Issue013-00-27Nov2025.pdf",
+   "local_path": "data/reference_speeds/airbus/A220-ACP-Issue013-00-27Nov2025.pdf",
+   "sha256": "ac489084ac6fd0b68f7d8df65bde42f01644442dc6069b9c0562b42bc7ae678b"
+  },
+  "airbus_a300_specs_2002": {
+   "title": "Airbus - Aircraft Families - A300 - Characteristics (archived page)",
+   "publisher": "Airbus",
+   "revision": "Internet Archive capture 2002-08-05",
+   "url": "https://web.archive.org/web/20020805073032/http://www.airbus.com:80/product/a300_specifications.asp",
+   "local_path": "data/aircraft_performance/airframes/airbus/wayback_20020805073032_airbus_a300_specifications.html",
+   "sha256": "87191adc0b9358334886d24f28cc36ed9218b7dec691c893f26fc3ca4a00bdfa"
+  },
+  "bbd_c604_factsheet_2004": {
+   "title": "Challenger 604 Fact Sheet",
+   "publisher": "Bombardier Aerospace",
+   "revision": "undated; Internet Archive capture 2004-07-15",
+   "url": "http://web.archive.org/web/20040715160851/http://www.aerospace.bombardier.com:80/en/3_0/3_2/pdf/Challenger_604_Fact_Sheet_en.pdf",
+   "local_path": "data/aircraft_performance/airframes/bombardier/wayback_20040715160851_Challenger_604_Fact_Sheet_en.pdf",
+   "sha256": "fd0ca7a706d803e6515fe33a37c62507d541e32b3c897ebd2c38f850f18a6c15"
+  },
+  "bbd_crj200_specs_page_2006": {
+   "title": "Bombardier CRJ200 - Specifications (crj.bombardier.com)",
+   "publisher": "Bombardier Aerospace",
+   "revision": "page footer \"(c) Bombardier 1997-2005\"; Internet Archive capture 2006-03-17",
+   "url": "http://web.archive.org/web/20060317041750/http://www.crj.bombardier.com/CRJ/en/specifications.jsp?langId=en&crjId=200",
+   "local_path": "data/aircraft_performance/airframes/bombardier/wayback_20060317041750_crj200_specifications.html",
+   "sha256": "dbe182dc2cfa0b02b500f212dd5828e47a3f66b04961221772504fd3f031e571"
+  },
+  "bbd_global6000_factsheet_2015": {
+   "title": "Global 6000 Factsheet ENG",
+   "publisher": "Bombardier Business Aircraft",
+   "revision": "(c) 2015; Internet Archive capture 2015-08-24",
+   "url": "http://web.archive.org/web/20150824084920/http://businessaircraft.bombardier.com:80/content/dam/bombardier/en/aircraft/global/Fact%20Sheets/Global%206000%20Factsheet%20ENG.pdf",
+   "local_path": "data/aircraft_performance/airframes/bombardier/wayback_20150824084920_Global_6000_Factsheet_ENG.pdf",
+   "sha256": "1965dccda61ebd1b041802b755f6fbfcb61d204429f30f8960e058bb4d8b5fbd"
+  },
+  "bbd_learjet31a_factsheet_2003": {
+   "title": "Learjet 31A Fact Sheet",
+   "publisher": "Bombardier Aerospace",
+   "revision": "undated (text: \"some 225 aircraft in service by late 2001\"); Internet Archive capture 2003-03-31",
+   "url": "http://web.archive.org/web/20030331150028/http://www.aerospace.bombardier.com:80/en/3_0/3_2/pdf/Learjet_31A_Fact_Sheet_en.pdf",
+   "local_path": "data/aircraft_performance/airframes/bombardier/wayback_20030331150028_Learjet_31A_Fact_Sheet_en.pdf",
+   "sha256": "b787def77668ceb600083800ce7d3b775f09de9e2bc43776665f64465156fc90"
+  },
+  "bbd_learjet40xr_factsheet_2009": {
+   "title": "Learjet 40 XR factsheet",
+   "publisher": "Bombardier Business Aircraft",
+   "revision": "(c)2009; Internet Archive capture 2010-05-24",
+   "url": "http://web.archive.org/web/20100524190931/http://businessaircraft.bombardier.com:80/en/3_0/3_2/pdf/learjet_40_xr_factsheet.pdf",
+   "local_path": "data/aircraft_performance/airframes/bombardier/wayback_20100524190931_learjet_40_xr_factsheet.pdf",
+   "sha256": "3d8b3921f55b6ed38ee49ab7e7250a3d902b5726893b5b78ebe149a42fc2397f"
+  },
+  "bbd_learjet45xr_factsheet_2009": {
+   "title": "Learjet 45 XR factsheet",
+   "publisher": "Bombardier Business Aircraft",
+   "revision": "(c)2009; Internet Archive capture 2010-06-12",
+   "url": "http://web.archive.org/web/20100612165243/http://businessaircraft.bombardier.com:80/en/3_0/3_2/pdf/learjet_45_xr_factsheet.pdf",
+   "local_path": "data/aircraft_performance/airframes/bombardier/wayback_20100612165243_learjet_45_xr_factsheet.pdf",
+   "sha256": "24cc92de715e0f35f90b65e9c495ff8008b691a4a8f6d51b92cb8d3886fcdcf9"
+  },
+  "bbd_learjet60_factsheet_2003": {
+   "title": "Learjet 60 Fact Sheet",
+   "publisher": "Bombardier Aerospace",
+   "revision": "(c)2003; Internet Archive capture 2004-06-16",
+   "url": "http://web.archive.org/web/20040616152131/http://www.aerospace.bombardier.com:80/en/3_0/3_2/pdf/Learjet_60_Fact_Sheet_en.pdf",
+   "local_path": "data/aircraft_performance/airframes/bombardier/wayback_20040616152131_Learjet_60_Fact_Sheet_en.pdf",
+   "sha256": "ae249d59e4ed8cf37ac61508848c8965cb48f7837ee0ec77057392ea16237c56"
+  },
+  "bombardier_crj700_apm_r15": {
+   "title": "CRJ700 Airport Planning Manual",
+   "publisher": "Bombardier",
+   "revision": "CSP B-020 Rev 15 (page 00-02-02 dated Dec 18/2014)",
+   "url": "https://customer.aero.bombardier.com/webd/BAG/CustSite/BRAD/RACSDocument.nsf/51aae8b2b3bfdf6685256c300045ff31/ec63f8639ff3ab9d85257c1500635bd8/$FILE/ATTE8Q23.pdf/CRJ700APMR15.pdf",
+   "local_path": "data/reference_speeds/bombardier/CRJ700APMR15.pdf",
+   "sha256": "195e92c0b358f347342a51d4f084a13f721fc099015b82439f7acd22b7ad45ce"
+  },
+  "bombardier_global5000_factsheet": {
+   "title": "Global 5000 Fact Sheet",
+   "publisher": "Bombardier",
+   "revision": "served as 2018-10/Global_5000_Fact_Sheet_0.pdf, (c) 2017",
+   "url": "https://bombardier.com/en/media/2531/download",
+   "local_path": "data/reference_speeds/bombardier/Global_5000_Fact_Sheet.pdf",
+   "sha256": "ce6f73149633d4036398da600015f2c60df7ff992ea401d027208bfa9148da5d"
+  },
+  "donald_ewa_1997": {
+   "title": "The Encyclopedia of World Aircraft, gen. ed. David Donald, ISBN 1-8941-0224-X",
+   "publisher": "Aerospace Publishing / Orbis Publishing (Prospero Books)",
+   "revision": "Copyright 1997, reprinted 1998; Internet Archive user upload of 2026-09-21",
+   "url": "https://archive.org/download/the-encyclopedia-of-world-aircraft_202609/The%20encyclopedia%20of%20world%20aircraft_djvu.txt",
+   "local_path": "data/aircraft_performance/airframes/books/encyclopedia_of_world_aircraft_djvu.txt",
+   "sha256": "a1b1a601a28c483aac9e2cd042a5765db3356e8da443a5b2d30ea1e83765dd5f"
+  },
+  "easa_tcds_a_008_i13": {
+   "title": "TCDS EASA.A.008 - Dassault Falcon 2000, Falcon 2000EX",
+   "publisher": "EASA",
+   "revision": "Issue 13, 15 September 2026",
+   "url": "https://www.easa.europa.eu/en/downloads/7510/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_A_008_Falcon2000_Issue13.pdf",
+   "sha256": "cb2553ee615ec422b4c85e91c17141b5055c3d71d63a36d531ee65f36019ccb3"
+  },
+  "easa_tcds_a_062_i10_b3": {
+   "title": "same file, batch-3 excerpt",
+   "publisher": "EASA",
+   "revision": "Issue 10, 15 September 2026",
+   "url": "https://www.easa.europa.eu/en/downloads/7401/en",
+   "local_path": "same file",
+   "sha256": "d42d1e5425ae4718eb1077a530b7d0c9e17c4e52520923c1ba0bf0c5a739ed5a"
+  },
+  "easa_tcds_a_155_i17": {
+   "title": "TCDS EASA.A.155 Dassault Falcon 7X (incl. M1000 = \"F8X\")",
+   "publisher": "EASA",
+   "revision": "Issue 17, 23 July 2025",
+   "url": "https://www.easa.europa.eu/en/downloads/7288/en",
+   "local_path": "data/reference_speeds/easa/EASA_TCDS_A_155_Falcon7X_Issue17.pdf (reused)",
+   "sha256": "6e988bab072039a44ad53b9c6464cc25ed380ef9cf0833da708f5e97c50bc80a"
+  },
+  "easa_tcds_a_173_i1": {
+   "title": "TCDS EASA.A.173 Dassault Falcon 10",
+   "publisher": "EASA",
+   "revision": "Issue 1, 9 October 2009",
+   "url": "https://www.easa.europa.eu/en/downloads/7270/en",
+   "local_path": "data/reference_speeds/easa/EASA_TCDS_A_173_Falcon10_Issue1.pdf (reused)",
+   "sha256": "8bbf314c85a8e2a1f1d11c9570ece2c1b0ba46c0aa74ad4ec4011924e0bd25ca"
+  },
+  "easa_tcds_a_594_i8": {
+   "title": "TCDS EASA.A.594 - Pilatus PC-24",
+   "publisher": "EASA",
+   "revision": "Issue 08, 13 Oct 2023",
+   "url": "https://www.easa.europa.eu/en/downloads/44366/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_A_594_PC-24_Issue08.pdf",
+   "sha256": "77a5331e3a6c9d795be5c156240ae719fd3b1ab87c30cad71cf43a461f82faf3"
+  },
+  "easa_tcds_e_018_i16": {
+   "title": "TCDS EASA.E.018 - Rolls-Royce Deutschland BR700-710 series",
+   "publisher": "EASA",
+   "revision": "Issue 16, 24 October 2023",
+   "url": "https://www.easa.europa.eu/en/downloads/7767/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_E_018_BR700-710_Issue16.pdf",
+   "sha256": "b04134019cacd7e5098150bd5b87657289c81b9dc79bf6f317be55a8d5d8fd34"
+  },
+  "easa_tcds_e_023_i1": {
+   "title": "TCDS EASA.E.023 - Rolls-Royce Deutschland BR700-715 series",
+   "publisher": "EASA",
+   "revision": "Issue 01, 27 July 2009",
+   "url": "https://www.easa.europa.eu/en/downloads/7757/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_E_023_BR700-715_Issue01.pdf",
+   "sha256": "3b281158e75aea94f099e1837d3d607a8ce9f1440e4d75e62b186c367e3736f1"
+  },
+  "easa_tcds_im_a_001_i13": {
+   "title": "TCDS EASA.IM.A.001 - Embraer ERJ 170",
+   "publisher": "EASA",
+   "revision": "Issue 13, 31 January 2022",
+   "url": "https://www.easa.europa.eu/en/downloads/7525/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_001_ERJ170_Issue13.pdf",
+   "sha256": "366e7e1eff1173f3a3b0883d667a278f28221070f794787b7c77bac38ae610f6"
+  },
+  "easa_tcds_im_a_033_i9": {
+   "title": "TCDS EASA.IM.A.033 - Cessna 680 (Sovereign) and 680A (Latitude)",
+   "publisher": "EASA",
+   "revision": "Issue 09, 25 March 2026",
+   "url": "https://www.easa.europa.eu/en/downloads/7459/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_033_C680_Issue9.pdf",
+   "sha256": "53965090e88775c9a3afb25413905d1dec7c514ab99127e0766a4aed1b6c1c22"
+  },
+  "easa_tcds_im_a_073_i2": {
+   "title": "TCDS EASA.IM.A.073 - Beechcraft 390 (Premier I)",
+   "publisher": "EASA",
+   "revision": "Issue 02, 13 March 2018",
+   "url": "https://www.easa.europa.eu/en/downloads/7378/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_073_Beech390_Issue2.pdf",
+   "sha256": "bfacfe1b8d8a806bffbee654cbba2270910adaccf078381c01731530bb2201ad"
+  },
+  "easa_tcds_im_a_078_i19": {
+   "title": "TCDS EASA.IM.A.078 - Textron 525/525A/525B/525C (CitationJet family)",
+   "publisher": "EASA",
+   "revision": "Issue 19, 07 May 2026",
+   "url": "https://www.easa.europa.eu/en/downloads/7368/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_078_C525_R19.pdf",
+   "sha256": "5303bd296427fd62ffd2f536a03ddffc9e09368e13890125712153f1f7cfdc11"
+  },
+  "easa_tcds_im_a_078_i19_b4": {
+   "title": "TCDS EASA.IM.A.078 - Textron 525/525A/525B/525C (CitationJet family)",
+   "publisher": "EASA",
+   "revision": "Issue 19, 07 May 2026",
+   "url": "https://www.easa.europa.eu/en/downloads/7368/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_078_C525_R19.pdf",
+   "sha256": "5303bd296427fd62ffd2f536a03ddffc9e09368e13890125712153f1f7cfdc11"
+  },
+  "easa_tcds_im_a_080_i11": {
+   "title": "TCDS EASA.IM.A.080 - Bombardier BD-100-1A10 (Challenger 300/350)",
+   "publisher": "EASA",
+   "revision": "Issue 11, 13-14 February 2025",
+   "url": "https://www.easa.europa.eu/en/downloads/7364/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_080_BD-100_Issue11.pdf",
+   "sha256": "9d59d400184bfb4aa1013a8d389f9621fa7ad45f7bbd95bff0d7cd99dc4c5ea4"
+  },
+  "easa_tcds_im_a_097_i3": {
+   "title": "TCDS EASA.IM.A.097 - Cessna 750 (Citation X)",
+   "publisher": "EASA",
+   "revision": "Issue 03, 07 January 2016",
+   "url": "https://www.easa.europa.eu/en/downloads/7335/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_097_C750_Issue3.pdf",
+   "sha256": "14ceb39b028e8fef6d0af8415fbad5bf491d4bb6914e9ebefd12a3f9faaf0ac6"
+  },
+  "easa_tcds_im_a_157_i9": {
+   "title": "TCDS EASA.IM.A.157 - Embraer EMB-500 (Phenom 100)",
+   "publisher": "EASA",
+   "revision": "Issue 09, 19 June 2026",
+   "url": "https://www.easa.europa.eu/en/downloads/7286/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_157_EMB-500_Issue09.pdf",
+   "sha256": "cf1d91a948fd91c5667a0bdcdbe1a3e141cd9be11585f2179cce468e712ce057"
+  },
+  "easa_tcds_im_a_158_i11": {
+   "title": "TCDS EASA.IM.A.158 - Embraer EMB-505 (Phenom 300)",
+   "publisher": "EASA",
+   "revision": "Issue 11, 29 August 2024",
+   "url": "https://www.easa.europa.eu/en/downloads/7282/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_158_EMB-505_Issue11.pdf",
+   "sha256": "5b94a48c6915c110087e529de3466cc7149a9bfa75165b5e250f37bcf1e2e214"
+  },
+  "easa_tcds_im_a_207_i10": {
+   "title": "TCDS EASA.IM.A.207 - Cessna 500, 550, S550, 560, 560XL",
+   "publisher": "EASA",
+   "revision": "Issue 10, 06 July 2022",
+   "url": "https://www.easa.europa.eu/en/downloads/7244/en",
+   "local_path": "data/reference_speeds/easa/EASA_TCDS_IM_A_207_Cessna_500_560XL_Issue10.pdf",
+   "sha256": "a2c8fcdc55214623d33de8d65eb653726cc237d2b8d8cb7bc466e955808a48bd"
+  },
+  "easa_tcds_im_a_211_i3": {
+   "title": "TCDS EASA.IM.A.211 - MD-90-30, B717-200",
+   "publisher": "EASA",
+   "revision": "Issue 3.0, 04 July 2025",
+   "url": "https://www.easa.europa.eu/en/downloads/7240/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_211_MD90_B717_Issue3.pdf",
+   "sha256": "5e6d3a9802d6a6d6688e68e0221a85ab4386992ea2cac1b186541cbc073fa02b"
+  },
+  "easa_tcds_im_a_212_i4": {
+   "title": "TCDS EASA.IM.A.212 - Learjet Model 60",
+   "publisher": "EASA",
+   "revision": "Issue 04, 12 November 2024",
+   "url": "https://www.easa.europa.eu/en/downloads/7238/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_212_LearjetM60.pdf",
+   "sha256": "3547ba1ab3fbda499abea1d45fa5966aad186293cddfaf96b8eb71961436c68b"
+  },
+  "easa_tcds_im_a_352_i10": {
+   "title": "TCDS EASA.IM.A.352 - Honda HA-420 (HondaJet)",
+   "publisher": "EASA",
+   "revision": "Issue 10, 30 September 2026",
+   "url": "https://www.easa.europa.eu/en/downloads/20876/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_352_HA-420_Issue10.pdf",
+   "sha256": "dc6ab82805b2b8fd3bf27b26f8d65e4e1e9e76d28e467fd6cefbbe14c88460fd"
+  },
+  "easa_tcds_im_a_502_i3": {
+   "title": "TCDS EASA.IM.A.502 - Cessna 510 (Citation Mustang)",
+   "publisher": "EASA",
+   "revision": "Issue 03, 21 June 2018",
+   "url": "https://www.easa.europa.eu/en/downloads/7108/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_502_C510_Issue03.pdf",
+   "sha256": "fb271a68a86058a71f334d08fdab2c43adaa68c2988d82caa4141108a10a2866"
+  },
+  "easa_tcds_im_a_526_i12": {
+   "title": "TCDS EASA.IM.A.526 - Embraer EMB-550 and EMB-545",
+   "publisher": "EASA",
+   "revision": "Issue 12, 23 September 2026",
+   "url": "https://www.easa.europa.eu/en/downloads/17998/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_526_EMB-550_Issue12.pdf",
+   "sha256": "faf1aa1d12f40418d44e44b37d0527fcccb7371e618d2cb97f4ce47ac5039894"
+  },
+  "easa_tcds_im_a_620_i3": {
+   "title": "TCDS EASA.IM.A.620 - Textron Model 700 (Citation Longitude)",
+   "publisher": "EASA",
+   "revision": "Issue 03, 26 October 2021",
+   "url": "https://www.easa.europa.eu/en/downloads/129064/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_A_620_M700_Issue3.pdf",
+   "sha256": "3f9e09f5ecf687b86b17d52eb91cea6b977bea3bbb80af061db1ca0bc7c3bfe8"
+  },
+  "easa_tcds_im_e_011_i8": {
+   "title": "TCDS EASA.IM.E.011 - Honeywell TFE731-20, -40, -50, -60 series",
+   "publisher": "EASA",
+   "revision": "Issue 08, 30 July 2026",
+   "url": "https://www.easa.europa.eu/en/downloads/7781/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_011_TFE731-20-60_Issue08.pdf",
+   "sha256": "72e2f61b95af3331f75e5cab5b8c534289e6b30a93975476f99b8107bfdc310d"
+  },
+  "easa_tcds_im_e_013_i3": {
+   "title": "TCDS EASA.IM.E.013 - Pratt & Whitney Canada PW545 series",
+   "publisher": "EASA",
+   "revision": "Issue 03, 18 December 2024",
+   "url": "https://www.easa.europa.eu/en/downloads/7777/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_013_PW545_Issue03.pdf",
+   "sha256": "6af0c7b5984fc019eb992690c7334462f39abefde66438ab493b1f1649660309"
+  },
+  "easa_tcds_im_e_016_i13": {
+   "title": "TCDS EASA.IM.E.016 - Williams International FJ44/FJ33 series",
+   "publisher": "EASA",
+   "revision": "Issue 13, 21 July 2021",
+   "url": "https://www.easa.europa.eu/en/downloads/7771/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_016_FJ44_FJ33_Issue13.pdf",
+   "sha256": "5b8a2f51e78546b09b3a94b909c304c346ad90c704609fd313cb1eac4aaec050"
+  },
+  "easa_tcds_im_e_025_i1": {
+   "title": "TCDS EASA.IM.E.025 - Pratt & Whitney Canada PW615 series (PW615F-A)",
+   "publisher": "EASA",
+   "revision": "Issue 01, 01 March 2007",
+   "url": "https://www.easa.europa.eu/en/downloads/7753/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_025_PW615_Issue01.pdf",
+   "sha256": "2ed2b19955f332ddd0a92af18e5c0d8a96a8d66ab99e7d3836761ac2087b030b"
+  },
+  "easa_tcds_im_e_035_i6": {
+   "title": "TCDS EASA.IM.E.035 PW307 series",
+   "publisher": "EASA",
+   "revision": "Issue 06, 10 January 2023",
+   "url": "https://www.easa.europa.eu/en/downloads/7735/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_035_PW307_Issue06.pdf",
+   "sha256": "9b03dd0b932a16e6edbe947751758095ce6ecb93db920497fe070cfcf60c2dda"
+  },
+  "easa_tcds_im_e_044_i5": {
+   "title": "TCDS EASA.IM.E.044 - Rolls-Royce Corporation AE3007 series",
+   "publisher": "EASA",
+   "revision": "Issue 05, 22 May 2015",
+   "url": "https://www.easa.europa.eu/en/downloads/7719/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_044_AE3007_Issue05.pdf",
+   "sha256": "850b453b49d6ece45cdb08e2d0db417258b0ef3dddd867c154ffe2ccbc7d7591"
+  },
+  "easa_tcds_im_e_048_i4": {
+   "title": "TCDS EASA.IM.E.048 - Pratt & Whitney Canada PW530 series",
+   "publisher": "EASA",
+   "revision": "Issue 04, 10 January 2020",
+   "url": "https://www.easa.europa.eu/en/downloads/7715/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_048_PW530_Issue4.pdf",
+   "sha256": "f022fea9ee6ad9203344e756cd2f1bad080f3d35fbd9bcb94c827758d706c7a5"
+  },
+  "easa_tcds_im_e_050_i1": {
+   "title": "TCDS EASA.IM.E.050 Pratt & Whitney PW4000-94\"",
+   "publisher": "EASA",
+   "revision": "Issue 01, 19 October 2012",
+   "url": "https://www.easa.europa.eu/en/downloads/7713/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_050_PW4000-94_Issue01.pdf",
+   "sha256": "00a5e5d8cccb40f8d876cba503cea8776dfffe84e53ed9f47850d79e54e374e0"
+  },
+  "easa_tcds_im_e_051_i4": {
+   "title": "TCDS EASA.IM.E.051 - Pratt & Whitney Canada PW305 & PW306 series",
+   "publisher": "EASA",
+   "revision": "Issue 04, 17 November 2015",
+   "url": "https://www.easa.europa.eu/en/downloads/7711/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_051_PW306_Issue04.pdf",
+   "sha256": "f37e95baa670601a60cf6096424b27097756212c9c92549eadc44385968ec9d6"
+  },
+  "easa_tcds_im_e_053_i4": {
+   "title": "TCDS EASA.IM.E.053 - GE CF34-8 series",
+   "publisher": "EASA",
+   "revision": "Issue 04, 30 January 2023",
+   "url": "https://www.easa.europa.eu/en/downloads/18525/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_053_CF34-8_Issue04.pdf",
+   "sha256": "3004618db3ea3b26b7e11dc7750f133fa2b3134bdbcf603dbfe110b2871c2177"
+  },
+  "easa_tcds_im_e_054_i2": {
+   "title": "TCDS EASA.IM.E.054 - GE Honda Aero Engines HF120",
+   "publisher": "EASA",
+   "revision": "Issue 02, 31 January 2022",
+   "url": "https://www.easa.europa.eu/en/downloads/20724/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_054_HF120_Issue02.pdf",
+   "sha256": "a87ac3e97d2fee1a7cede7de9cec52cb87f392d9eb14c4e8e6890b5770c9adcf"
+  },
+  "easa_tcds_im_e_057_i6": {
+   "title": "TCDS EASA.IM.E.057 - Pratt & Whitney Canada PW308 series",
+   "publisher": "EASA",
+   "revision": "Issue 06, 10 January 2023",
+   "url": "https://www.easa.europa.eu/en/downloads/7705/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_057_PW308_Issue06.pdf",
+   "sha256": "ef904e5196313dcfeb5e0624fb4dd4d6502e48f3a8588b74d95da5d488bf5af9"
+  },
+  "easa_tcds_im_e_058_i10": {
+   "title": "TCDS EASA.IM.E.058 - Honeywell AS907 series (HTF7000 family)",
+   "publisher": "EASA",
+   "revision": "Issue 10, 30 July 2026",
+   "url": "https://www.easa.europa.eu/en/downloads/7703/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_058_AS907_Issue10.pdf",
+   "sha256": "2218cf5329583bf9db42b631415978c03612b61f14bdedf2a13811214f213269"
+  },
+  "easa_tcds_im_e_077_i1": {
+   "title": "TCDS EASA.IM.E.077 - Pratt & Whitney Canada JT15D series",
+   "publisher": "EASA",
+   "revision": "Issue 01, 07 September 2006",
+   "url": "https://www.easa.europa.eu/en/downloads/7671/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_077_JT15D_Issue01.pdf",
+   "sha256": "a0697a5ff155098b86c72c84cecf080a9c3a6eabad3de05879df857287a46684"
+  },
+  "easa_tcds_im_e_090_i10": {
+   "title": "TCDS EASA.IM.E.090 - Pratt & Whitney PW1500G series",
+   "publisher": "EASA",
+   "revision": "Issue 10, 14 August 2025",
+   "url": "https://www.easa.europa.eu/en/downloads/20863/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_090_PW1500G_Issue10.pdf",
+   "sha256": "606e781824c45743c64b5cf5b1790ae0967fff2f3516f6a4ba8633cc7a2a30dd"
+  },
+  "easa_tcds_im_e_125_i2": {
+   "title": "TCDS EASA.IM.E.125 - Pratt & Whitney Canada PW617F-E, PW617F1-E",
+   "publisher": "EASA",
+   "revision": "Issue 02, 19 May 2017",
+   "url": "https://www.easa.europa.eu/en/downloads/7629/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_125_PW617_Issue02.pdf",
+   "sha256": "c801588a7d11b56e57eea6061189505feea797a7fc28ca60356fd2294074c9ef"
+  },
+  "easa_tcds_im_e_233_i3": {
+   "title": "TCDS EASA.IM.E.233 - GE CF34-1 and CF34-3 series",
+   "publisher": "EASA",
+   "revision": "Issue 03, 30 January 2023",
+   "url": "https://www.easa.europa.eu/en/downloads/65434/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_233_CF34-1_CF34-3_Issue03.pdf",
+   "sha256": "f2d3dbc8e983203e2140e626f2e240de13f11fe1457935332f3e8c5f14232839"
+  },
+  "easa_tcds_im_e_240_i2": {
+   "title": "TCDS EASA.IM.E.240 GE CF6-80A / CF6-80C2",
+   "publisher": "EASA",
+   "revision": "Issue 02, 23 July 2024",
+   "url": "https://www.easa.europa.eu/en/downloads/136365/en",
+   "local_path": "data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_240_CF6-80A_CF6-80C_Issue02.pdf",
+   "sha256": "ef5a9c3e057e18c9df97db53e9ac23b46861709faaf66c65df777003d37d80cd"
+  },
+  "faa_acd_2024_10": {
+   "title": "FAA Aircraft Characteristics Database",
+   "publisher": "FAA",
+   "revision": "2024-10",
+   "url": "(reference-speeds pack)",
+   "local_path": "data/reference_speeds/faa/FAA-Aircraft-Characteristics-Database-2024-10.xlsx",
+   "sha256": "-"
+  },
+  "faa_tcds_a10ce_r69": {
+   "title": "TCDS A10CE - Learjet 24, 25, 28, 29, 31, 31A, 35, 35A, 36, 36A, 55, 55B, 55C, 60",
+   "publisher": "FAA",
+   "revision": "Revision 69, July 5, 2026 (DRS published 2026-07-10)",
+   "url": "https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID196537233720260710142246.0001",
+   "local_path": "data/aircraft_performance/airframes/faa/FAA_TCDS_A10CE_Rev69.pdf",
+   "sha256": "8708c9528b545749c9f7ca7d05c3c0d490bfb7f1a01e8d69e81e39e7575a8d2d"
+  },
+  "faa_tcds_a7eu_r18": {
+   "title": "TCDS A7EU Dassault Fan Jet Falcon / Mystere-Falcon 20 / 200",
+   "publisher": "FAA",
+   "revision": "Revision 18, March 20, 2024",
+   "url": "https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID195973622420240321131225.0001",
+   "local_path": "data/aircraft_performance/airframes/faa/FAA_TCDS_A7EU_Rev18.pdf",
+   "sha256": "91c787dd7400fb9e789e47cdddc5b7a1d366a6641c4cd7dee2a92c529ef4eac4"
+  },
+  "faa_tcds_e45ne_orig": {
+   "title": "TCDS E45NE - Pratt & Whitney Canada JT15D-5D",
+   "publisher": "FAA",
+   "revision": "Original, December 16, 1993",
+   "url": "https://drs.faa.gov/browse/excelExternalWindow/D9ECD1561D65A54686257547006E5B34.0001",
+   "local_path": "data/aircraft_performance/airframes/faa/FAA_TCDS_E45NE_Original.pdf",
+   "sha256": "644bfe4771a7bb519f495d8c64ce35b19183e5dcdb643428be2e53008983240b"
+  },
+  "faa_tcds_t00008wi_r34": {
+   "title": "TCDS T00008WI - Learjet Model 45 (Learjet 45, 40, 75)",
+   "publisher": "FAA",
+   "revision": "Revision 34, June 8, 2026",
+   "url": "https://drs.faa.gov/browse/excelExternalWindow/DRSDOCID173477243220260610144929.0001",
+   "local_path": "data/reference_speeds/faa/FAA_TCDS_T00008WI_Rev34.pdf",
+   "sha256": "00317751673bb2ec3b346131ef133c115065ceb54b271341c1810ee740ae1bed"
+  },
+  "galaxy_aerospace_galaxy_specs_2001": {
+   "title": "Galaxy Business Jet - Specifications",
+   "publisher": "Galaxy Aerospace Corporation",
+   "revision": "web page, Wayback capture 2001-03-01",
+   "url": "https://web.archive.org/web/20010301043053id_/http://galaxyaerospace.com:80/galaxy/specifications.html",
+   "local_path": "data/aircraft_performance/airframes/galaxy_aerospace/wayback_20010301043053_galaxy_specifications.html",
+   "sha256": "358084b1e35ad0f3fbd6ab38ef909301ac961956ed3272589cfbe029bab3c889"
+  },
+  "galaxy_aerospace_spx_specs_2001": {
+   "title": "SPX Business Jet - Specifications (Astra SPX)",
+   "publisher": "Galaxy Aerospace Corporation",
+   "revision": "web page, Wayback capture 2001-04-17",
+   "url": "https://web.archive.org/web/20010417182855id_/http://galaxyaerospace.com:80/spx/specifications.html",
+   "local_path": "data/aircraft_performance/airframes/galaxy_aerospace/wayback_20010417182855_spx_specifications.html",
+   "sha256": "366c79e80189ea9f0429a4eeb4ee84a39856aca10881bf4cf3640b46c7c4069f"
+  },
+  "gunston_ieca_1980": {
+   "title": "The Illustrated Encyclopedia of Commercial Aircraft (editor-in-chief Bill Gunston)",
+   "publisher": "Phoebus Publishing / BPC (Windward imprint)",
+   "revision": "(c) 1980, ISBN 0 7112 0060 2",
+   "url": "https://archive.org/download/the-illustrated-encyclopedia-of-commercial-aircraft_202609/The%20Illustrated%20Encyclopedia%20of%20Commercial%20Aircraft_text.pdf",
+   "local_path": "data/aircraft_performance/airframes/archive_org/gunston_1980_illustrated_encyclopedia_of_commercial_aircraft_text.pdf (+ `_djvu.txt`)",
+   "sha256": "24d0a767c7a82e95d91280452339b52b7425f4320e08e058d9349264a4d08047 (djvu b6a9301bf2e43ac4f36dee711db017dc28f6d45d161d15a7004f133b6ba76f9e)"
+  },
+  "nasa_sp468_1985": {
+   "title": "NASA SP-468 Quest for Performance: The Evolution of Modern Aircraft (L. K. Loftin, Jr.)",
+   "publisher": "NASA",
+   "revision": "1985 (NTRS 19850023776)",
+   "url": "https://ntrs.nasa.gov/api/citations/19850023776/downloads/19850023776.pdf",
+   "local_path": "data/aircraft_performance/airframes/nasa/NASA_SP-468_Quest_for_Performance_19850023776.pdf",
+   "sha256": "941335684a40be8980ad54faef112993845170915a5955b0fa7f2059b15a346e"
+  },
+  "pycontrails_ps_20250328": {
+   "title": "Poll-Schumann aircraft performance parameters (ps-aircraft-params-20250328.csv)",
+   "publisher": "pycontrails 0.63.5 (Contrails.org / Breakthrough Energy), Apache-2.0",
+   "revision": "2025-03-28",
+   "url": "https://pypi.org/project/pycontrails/0.63.5/",
+   "local_path": "data/aircraft_performance/pycontrails/",
+   "sha256": "2d462e5a8cc4f1fbf8671b8f850232562d0acf86981b24633dc1f96d2978a0db"
+  }
+ },
+ "types": {
+  "A119": {
+   "decision": "exclude",
+   "reason": "rotorcraft or military type, not a fixed-wing civil approach"
+  },
+  "A124": {
+   "decision": "substitute",
+   "substitute": "B744",
+   "basis": "OpenAP 2.4's own synonym, no observed flights; kept by the analysis rule: stall margin 1.29, same FAA approach category"
+  },
+  "A306": {
+   "decision": "own",
+   "name": "Airbus A300 B4-600",
+   "mtow_kg": 164999,
+   "wing_area_m2": 260.0,
+   "engines": 2,
+   "max_thrust_n_each": 262223.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "airbus_a300_specs_2002",
+    "thrust": "easa_tcds_im_e_240_i2"
+   }
+  },
+  "A30B": {
+   "decision": "own",
+   "name": "Airbus A300B4-200",
+   "mtow_kg": 165000,
+   "wing_area_m2": 260.0,
+   "engines": 2,
+   "max_thrust_n_each": 233100.0,
+   "sources": {
+    "mtow": "pycontrails_ps_20250328",
+    "wing_area": "pycontrails_ps_20250328",
+    "thrust": "pycontrails_ps_20250328"
+   }
+  },
+  "A310": {
+   "decision": "substitute",
+   "substitute": "A318",
+   "basis": "OpenAP 2.4's own synonym, no observed flights; kept by the analysis rule: stall margin 1.43, same FAA approach category"
+  },
+  "A339": {
+   "decision": "own",
+   "name": "Airbus A330-900",
+   "mtow_kg": 242000,
+   "wing_area_m2": 374.0,
+   "engines": 2,
+   "max_thrust_n_each": 327800.0,
+   "sources": {
+    "mtow": "pycontrails_ps_20250328",
+    "wing_area": "pycontrails_ps_20250328",
+    "thrust": "pycontrails_ps_20250328"
+   }
+  },
+  "A5": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "AA5": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "AC11": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "AC95": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "AEST": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "AN2": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "AS55": {
+   "decision": "exclude",
+   "reason": "rotorcraft or military type, not a fixed-wing civil approach"
+  },
+  "ASTR": {
+   "decision": "substitute",
+   "substitute": "C550",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.317 (A320 0.254), stall margin 1.65; the stall margin is outside the native range (accepted and noted, the analysis's rule 6)"
+  },
+  "AT43": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "AT72": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "AT73": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "AT75": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "AT76": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "B190": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "B350": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "B36T": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "B712": {
+   "decision": "own",
+   "name": "Boeing 717-200",
+   "mtow_kg": 53524,
+   "wing_area_m2": 92.97,
+   "engines": 2,
+   "max_thrust_n_each": 95330.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_211_i3",
+    "thrust": "easa_tcds_e_023_i1"
+   }
+  },
+  "B722": {
+   "decision": "own",
+   "name": "Boeing 727-200",
+   "mtow_kg": 83820,
+   "wing_area_m2": 157.9,
+   "engines": 3,
+   "max_thrust_n_each": 67918.8,
+   "sources": {
+    "mtow": "pycontrails_ps_20250328",
+    "wing_area": "pycontrails_ps_20250328",
+    "thrust": "pycontrails_ps_20250328"
+   }
+  },
+  "B733": {
+   "decision": "exclude",
+   "reason": "OpenAP 2.4 synonym of B734 with no observed flights; the surrogate fails the analysis rule (stall margin 1.15, approach category C vs C)"
+  },
+  "B735": {
+   "decision": "own",
+   "name": "Boeing B737-500",
+   "mtow_kg": 60555,
+   "wing_area_m2": 103.7,
+   "engines": 2,
+   "max_thrust_n_each": 93650.0,
+   "sources": {
+    "mtow": "pycontrails_ps_20250328",
+    "wing_area": "pycontrails_ps_20250328",
+    "thrust": "pycontrails_ps_20250328"
+   }
+  },
+  "B753": {
+   "decision": "own",
+   "name": "Boeing B757-300",
+   "mtow_kg": 122470,
+   "wing_area_m2": 189.0,
+   "engines": 2,
+   "max_thrust_n_each": 178981.0,
+   "sources": {
+    "mtow": "pycontrails_ps_20250328",
+    "wing_area": "pycontrails_ps_20250328",
+    "thrust": "pycontrails_ps_20250328"
+   }
+  },
+  "B762": {
+   "decision": "own",
+   "name": "Boeing 767-200",
+   "mtow_kg": 142882,
+   "wing_area_m2": 283.35,
+   "engines": 2,
+   "max_thrust_n_each": 232190.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "nasa_sp468_1985",
+    "thrust": "easa_tcds_im_e_050_i1"
+   }
+  },
+  "B764": {
+   "decision": "own",
+   "name": "Boeing B767-400ER",
+   "mtow_kg": 204116,
+   "wing_area_m2": 283.3,
+   "engines": 2,
+   "max_thrust_n_each": 256397.9,
+   "sources": {
+    "mtow": "pycontrails_ps_20250328",
+    "wing_area": "pycontrails_ps_20250328",
+    "thrust": "pycontrails_ps_20250328"
+   }
+  },
+  "B77L": {
+   "decision": "exclude",
+   "reason": "OpenAP 2.4 synonym of B77W with no observed flights; the surrogate fails the analysis rule (stall margin 1.16, approach category C vs D)"
+  },
+  "B78X": {
+   "decision": "own",
+   "name": "Boeing B787-10",
+   "mtow_kg": 254011,
+   "wing_area_m2": 377.0,
+   "engines": 2,
+   "max_thrust_n_each": 344280.0,
+   "sources": {
+    "mtow": "pycontrails_ps_20250328",
+    "wing_area": "pycontrails_ps_20250328",
+    "thrust": "pycontrails_ps_20250328"
+   }
+  },
+  "BCS1": {
+   "decision": "own",
+   "name": "Airbus A220-100",
+   "mtow_kg": 63095,
+   "wing_area_m2": 112.3,
+   "engines": 2,
+   "max_thrust_n_each": 108540.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "airbus_a220_acp_i013",
+    "thrust": "easa_tcds_im_e_090_i10"
+   }
+  },
+  "BCS3": {
+   "decision": "own",
+   "name": "Airbus A220-300",
+   "mtow_kg": 70900,
+   "wing_area_m2": 112.3,
+   "engines": 2,
+   "max_thrust_n_each": 108540.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "airbus_a220_acp_i013",
+    "thrust": "easa_tcds_im_e_090_i10"
+   }
+  },
+  "BE10": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BE20": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BE23": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BE30": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BE33": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BE35": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BE36": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BE40": {
+   "decision": "own",
+   "name": "Raytheon/Beech Beechjet 400/T-1 Jayhawk",
+   "mtow_kg": 7303,
+   "wing_area_m2": 22.43,
+   "engines": 2,
+   "max_thrust_n_each": 13190.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "donald_ewa_1997",
+    "thrust": "easa_tcds_im_e_077_i1"
+   }
+  },
+  "BE55": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BE58": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BE95": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BE9L": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BE9T": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BL17": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BL8": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "BT36": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C150": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C152": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C177": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C180": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C182": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C185": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C208": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C210": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C240": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C25A": {
+   "decision": "own",
+   "name": "Cessna Citation CJ2",
+   "mtow_kg": 5670,
+   "wing_area_m2": 24.53,
+   "engines": 2,
+   "max_thrust_n_each": 11070.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_078_i19_b4",
+    "thrust": "easa_tcds_im_e_016_i13"
+   }
+  },
+  "C25B": {
+   "decision": "own",
+   "name": "Cessna Citation CJ3",
+   "mtow_kg": 6291,
+   "wing_area_m2": 27.32,
+   "engines": 2,
+   "max_thrust_n_each": 12540.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_078_i19",
+    "thrust": "easa_tcds_im_e_016_i13"
+   }
+  },
+  "C25C": {
+   "decision": "own",
+   "name": "Cessna Citation CJ4",
+   "mtow_kg": 7761,
+   "wing_area_m2": 30.67,
+   "engines": 2,
+   "max_thrust_n_each": 16100.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_078_i19",
+    "thrust": "easa_tcds_im_e_016_i13"
+   }
+  },
+  "C25M": {
+   "decision": "own",
+   "name": "Cessna Citation M2",
+   "mtow_kg": 4853,
+   "wing_area_m2": 22.3,
+   "engines": 2,
+   "max_thrust_n_each": 8741.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_078_i19",
+    "thrust": "easa_tcds_im_a_078_i19"
+   }
+  },
+  "C27J": {
+   "decision": "exclude",
+   "reason": "rotorcraft or military type, not a fixed-wing civil approach"
+  },
+  "C30J": {
+   "decision": "exclude",
+   "reason": "rotorcraft or military type, not a fixed-wing civil approach"
+  },
+  "C310": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C340": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C404": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C408": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "C414": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C421": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C425": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C441": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C501": {
+   "decision": "substitute",
+   "substitute": "C550",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.152 (A320 0.648), stall margin 1.47"
+  },
+  "C510": {
+   "decision": "own",
+   "name": "Cessna Citation Mustang",
+   "mtow_kg": 3921,
+   "wing_area_m2": 19.51,
+   "engines": 2,
+   "max_thrust_n_each": 6490.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_502_i3",
+    "thrust": "easa_tcds_im_e_025_i1"
+   }
+  },
+  "C525": {
+   "decision": "own",
+   "name": "Cessna CitationJet/CJ1",
+   "mtow_kg": 4853,
+   "wing_area_m2": 22.3,
+   "engines": 2,
+   "max_thrust_n_each": 8741.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_078_i19_b4",
+    "thrust": "easa_tcds_im_a_078_i19_b4"
+   }
+  },
+  "C560": {
+   "decision": "own",
+   "name": "Cessna Citation V/Ultra/Encore",
+   "mtow_kg": 7394,
+   "wing_area_m2": 31.83,
+   "engines": 2,
+   "max_thrust_n_each": 13545.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_207_i10",
+    "thrust": "faa_tcds_e45ne_orig"
+   }
+  },
+  "C56X": {
+   "decision": "own",
+   "name": "Cessna Excel/XLS",
+   "mtow_kg": 9163,
+   "wing_area_m2": 34.4,
+   "engines": 2,
+   "max_thrust_n_each": 18320.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_207_i10",
+    "thrust": "easa_tcds_im_e_013_i3"
+   }
+  },
+  "C650": {
+   "decision": "substitute",
+   "substitute": "E170",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.035 (A320 0.276), stall margin 1.24"
+  },
+  "C680": {
+   "decision": "own",
+   "name": "Cessna Citation Sovereign",
+   "mtow_kg": 13744,
+   "wing_area_m2": 47.93,
+   "engines": 2,
+   "max_thrust_n_each": 25670.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_033_i9",
+    "thrust": "easa_tcds_im_e_051_i4"
+   }
+  },
+  "C68A": {
+   "decision": "own",
+   "name": "Cessna Citation Latitude",
+   "mtow_kg": 13971,
+   "wing_area_m2": 50.4,
+   "engines": 2,
+   "max_thrust_n_each": 26270.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_033_i9",
+    "thrust": "easa_tcds_im_e_051_i4"
+   }
+  },
+  "C700": {
+   "decision": "own",
+   "name": "Cessna Citation Longitude",
+   "mtow_kg": 17917,
+   "wing_area_m2": 49.91,
+   "engines": 2,
+   "max_thrust_n_each": 34040.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_620_i3",
+    "thrust": "easa_tcds_im_e_058_i10"
+   }
+  },
+  "C72R": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C750": {
+   "decision": "own",
+   "name": "Cessna Citation X",
+   "mtow_kg": 16375,
+   "wing_area_m2": 48.96,
+   "engines": 2,
+   "max_thrust_n_each": 30080.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_097_i3",
+    "thrust": "easa_tcds_im_e_044_i5"
+   }
+  },
+  "C82R": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "C82S": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "C82T": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "CL30": {
+   "decision": "own",
+   "name": "Bombardier (Canadair) Challenger 300",
+   "mtow_kg": 17622,
+   "wing_area_m2": 48.5,
+   "engines": 2,
+   "max_thrust_n_each": 30730.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_080_i11",
+    "thrust": "easa_tcds_im_e_058_i10"
+   }
+  },
+  "CL35": {
+   "decision": "own",
+   "name": "Bombardier Challenger 350",
+   "mtow_kg": 18416,
+   "wing_area_m2": 48.5,
+   "engines": 2,
+   "max_thrust_n_each": 33390.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_080_i11",
+    "thrust": "easa_tcds_im_e_058_i10"
+   }
+  },
+  "CL60": {
+   "decision": "own",
+   "name": "Canadair Challenger 600/601/604",
+   "mtow_kg": 21591,
+   "wing_area_m2": 45.71,
+   "engines": 2,
+   "max_thrust_n_each": 38830.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "bbd_c604_factsheet_2004",
+    "thrust": "easa_tcds_im_e_233_i3"
+   }
+  },
+  "COL3": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "COL4": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "CRJ1": {
+   "decision": "own",
+   "name": "canadair CRJ-100",
+   "mtow_kg": 21523,
+   "wing_area_m2": 48.35,
+   "engines": 2,
+   "max_thrust_n_each": 38830.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "bbd_crj200_specs_page_2006",
+    "thrust": "easa_tcds_im_e_233_i3"
+   }
+  },
+  "CRJ2": {
+   "decision": "own",
+   "name": "canadair CRJ-200",
+   "mtow_kg": 21523,
+   "wing_area_m2": 48.35,
+   "engines": 2,
+   "max_thrust_n_each": 38830.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "bbd_crj200_specs_page_2006",
+    "thrust": "easa_tcds_im_e_233_i3"
+   }
+  },
+  "CRJ7": {
+   "decision": "own",
+   "name": "canadair CRJ-700",
+   "mtow_kg": 34019,
+   "wing_area_m2": 70.61,
+   "engines": 2,
+   "max_thrust_n_each": 56360.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "bombardier_crj700_apm_r15",
+    "thrust": "easa_tcds_im_e_053_i4"
+   }
+  },
+  "CRUZ": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "D328": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "DA40": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "DA42": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "DA62": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "DHC6": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "E110": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "E120": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "E135": {
+   "decision": "own",
+   "name": "Embraer EMB-135LR",
+   "mtow_kg": 20000,
+   "wing_area_m2": 51.18,
+   "engines": 2,
+   "max_thrust_n_each": 33050.0,
+   "sources": {
+    "mtow": "pycontrails_ps_20250328",
+    "wing_area": "pycontrails_ps_20250328",
+    "thrust": "pycontrails_ps_20250328"
+   }
+  },
+  "E290": {
+   "decision": "substitute",
+   "substitute": "E190",
+   "basis": "OpenAP 2.4's own synonym, no observed flights; kept by the analysis rule: stall margin 1.22, same FAA approach category"
+  },
+  "E35L": {
+   "decision": "substitute",
+   "substitute": "E170",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.111 (A320 0.422), stall margin 1.22"
+  },
+  "E50P": {
+   "decision": "own",
+   "name": "Embraer 500 Phenom 100",
+   "mtow_kg": 4800,
+   "wing_area_m2": 18.76,
+   "engines": 2,
+   "max_thrust_n_each": 7495.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_157_i9",
+    "thrust": "easa_tcds_im_e_125_i2"
+   }
+  },
+  "E545": {
+   "decision": "own",
+   "name": "Embraer EMB-545 Legacy 450",
+   "mtow_kg": 16204,
+   "wing_area_m2": 44.85,
+   "engines": 2,
+   "max_thrust_n_each": 29530.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_526_i12",
+    "thrust": "easa_tcds_im_a_526_i12"
+   }
+  },
+  "E550": {
+   "decision": "own",
+   "name": "Legacy 500/Praetor 600",
+   "mtow_kg": 17400,
+   "wing_area_m2": 44.85,
+   "engines": 2,
+   "max_thrust_n_each": 31750.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_526_i12",
+    "thrust": "easa_tcds_im_a_526_i12"
+   }
+  },
+  "E55P": {
+   "decision": "own",
+   "name": "Embraer Phenom 300",
+   "mtow_kg": 8150,
+   "wing_area_m2": 28.5,
+   "engines": 2,
+   "max_thrust_n_each": 14946.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_158_i11",
+    "thrust": "easa_tcds_im_e_048_i4"
+   }
+  },
+  "E75S": {
+   "decision": "own",
+   "name": "Embraer 175 short wing",
+   "mtow_kg": 37500,
+   "wing_area_m2": 72.72,
+   "engines": 2,
+   "max_thrust_n_each": 62500.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_001_i13",
+    "thrust": "easa_tcds_im_e_053_i4"
+   }
+  },
+  "EA50": {
+   "decision": "substitute",
+   "substitute": "C550",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.322 (A320 0.821), stall margin 1.25"
+  },
+  "EC20": {
+   "decision": "exclude",
+   "reason": "rotorcraft or military type, not a fixed-wing civil approach"
+  },
+  "EC45": {
+   "decision": "exclude",
+   "reason": "rotorcraft or military type, not a fixed-wing civil approach"
+  },
+  "EPIC": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "EXNG": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "F2TH": {
+   "decision": "own",
+   "name": "Dassault Falcon 2000",
+   "mtow_kg": 19232,
+   "wing_area_m2": 49.0,
+   "engines": 2,
+   "max_thrust_n_each": 31150.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_a_008_i13",
+    "thrust": "easa_tcds_im_e_057_i6"
+   }
+  },
+  "F5": {
+   "decision": "exclude",
+   "reason": "rotorcraft or military type, not a fixed-wing civil approach"
+  },
+  "F900": {
+   "decision": "substitute",
+   "substitute": "A19N",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.05 (A320 0.115), stall margin 1.29"
+  },
+  "FA10": {
+   "decision": "own",
+   "name": "Dassault Falcon/Mystère 10",
+   "mtow_kg": 8500,
+   "wing_area_m2": 24.1,
+   "engines": 2,
+   "max_thrust_n_each": 14380.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "gunston_ieca_1980",
+    "thrust": "easa_tcds_a_173_i1"
+   }
+  },
+  "FA20": {
+   "decision": "own",
+   "name": "Dassault Falcon/Mystère 20",
+   "mtow_kg": 13000,
+   "wing_area_m2": 40.88,
+   "engines": 2,
+   "max_thrust_n_each": 19530.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "nasa_sp468_1985",
+    "thrust": "faa_tcds_a7eu_r18"
+   }
+  },
+  "FA50": {
+   "decision": "own",
+   "name": "Dassault Falcon/Mystère 50",
+   "mtow_kg": 18008,
+   "wing_area_m2": 46.82,
+   "engines": 3,
+   "max_thrust_n_each": 16460.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "gunston_ieca_1980",
+    "thrust": "easa_tcds_a_062_i10_b3"
+   }
+  },
+  "FA7X": {
+   "decision": "own",
+   "name": "Dassault Falcon 7X",
+   "mtow_kg": 31751,
+   "wing_area_m2": 70.7,
+   "engines": 3,
+   "max_thrust_n_each": 28490.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_a_155_i17",
+    "thrust": "easa_tcds_im_e_035_i6"
+   }
+  },
+  "FA8X": {
+   "decision": "own",
+   "name": "Dassault Falcon 8X",
+   "mtow_kg": 33112,
+   "wing_area_m2": 70.7,
+   "engines": 3,
+   "max_thrust_n_each": 29910.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_a_155_i17",
+    "thrust": "easa_tcds_im_e_035_i6"
+   }
+  },
+  "G150": {
+   "decision": "own",
+   "name": "Gulfstream G150",
+   "mtow_kg": 11839,
+   "wing_area_m2": 29.41,
+   "engines": 2,
+   "max_thrust_n_each": 19660.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "galaxy_aerospace_spx_specs_2001",
+    "thrust": "easa_tcds_im_e_011_i8"
+   }
+  },
+  "G200": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "G280": {
+   "decision": "substitute",
+   "substitute": "E170",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.068 (A320 0.347), stall margin 1.23"
+  },
+  "GA5C": {
+   "decision": "substitute",
+   "substitute": "B737",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.159 (A320 0.271), stall margin 1.29"
+  },
+  "GA6C": {
+   "decision": "substitute",
+   "substitute": "B737",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.022 (A320 0.182), stall margin 1.26"
+  },
+  "GA7C": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "GA8": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "GA8C": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "GALX": {
+   "decision": "own",
+   "name": "IAI 1126 Galaxy/Gulfstream G200",
+   "mtow_kg": 16171,
+   "wing_area_m2": 34.28,
+   "engines": 2,
+   "max_thrust_n_each": 26870.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "galaxy_aerospace_galaxy_specs_2001",
+    "thrust": "easa_tcds_im_e_051_i4"
+   }
+  },
+  "GL5T": {
+   "decision": "own",
+   "name": "Bombardier BD-700 Global 5000",
+   "mtow_kg": 41957,
+   "wing_area_m2": 94.8,
+   "engines": 2,
+   "max_thrust_n_each": 65600.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "bombardier_global5000_factsheet",
+    "thrust": "easa_tcds_e_018_i16"
+   }
+  },
+  "GL7T": {
+   "decision": "substitute",
+   "substitute": "E170",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.017 (A320 0.295), stall margin 1.23"
+  },
+  "GLEX": {
+   "decision": "own",
+   "name": "Bombardier BD-700 Global Express",
+   "mtow_kg": 45132,
+   "wing_area_m2": 94.8,
+   "engines": 2,
+   "max_thrust_n_each": 65600.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "bbd_global6000_factsheet_2015",
+    "thrust": "easa_tcds_e_018_i16"
+   }
+  },
+  "GLF3": {
+   "decision": "substitute",
+   "substitute": "B752",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.082 (A320 0.1), stall margin 1.26"
+  },
+  "GLF4": {
+   "decision": "substitute",
+   "substitute": "CRJ9",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.198 (A320 0.302), stall margin 1.4"
+  },
+  "GLF5": {
+   "decision": "substitute",
+   "substitute": "GLF6",
+   "basis": "OpenAP 2.4's own synonym, kept by the analysis: stall margin 1.61, same FAA approach category"
+  },
+  "H25A": {
+   "decision": "substitute",
+   "substitute": "A319",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.017 (A320 0.234), stall margin 1.25"
+  },
+  "H25B": {
+   "decision": "substitute",
+   "substitute": "GLF6",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.007 (A320 0.093), stall margin 1.62"
+  },
+  "H25C": {
+   "decision": "substitute",
+   "substitute": "B737",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.045 (A320 0.128), stall margin 1.29"
+  },
+  "H47": {
+   "decision": "exclude",
+   "reason": "rotorcraft or military type, not a fixed-wing civil approach"
+  },
+  "H60": {
+   "decision": "exclude",
+   "reason": "rotorcraft or military type, not a fixed-wing civil approach"
+  },
+  "H64": {
+   "decision": "exclude",
+   "reason": "rotorcraft or military type, not a fixed-wing civil approach"
+  },
+  "HA4T": {
+   "decision": "substitute",
+   "substitute": "B737",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.056 (A320 0.229), stall margin 1.25"
+  },
+  "HDJT": {
+   "decision": "own",
+   "name": "HONDA HA-420 HondaJet",
+   "mtow_kg": 4808,
+   "wing_area_m2": 16.4,
+   "engines": 2,
+   "max_thrust_n_each": 9060.0,
+   "sources": {
+    "mtow": "easa_tcds_im_a_352_i10",
+    "wing_area": "easa_tcds_im_a_352_i10",
+    "thrust": "easa_tcds_im_e_054_i2"
+   }
+  },
+  "HUSK": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "K100": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "LJ31": {
+   "decision": "own",
+   "name": "Bombardier Learjet 31",
+   "mtow_kg": 7031,
+   "wing_area_m2": 24.6,
+   "engines": 2,
+   "max_thrust_n_each": 15569.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "bbd_learjet31a_factsheet_2003",
+    "thrust": "faa_tcds_a10ce_r69"
+   }
+  },
+  "LJ35": {
+   "decision": "substitute",
+   "substitute": "E170",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.136 (A320 0.319), stall margin 1.26"
+  },
+  "LJ40": {
+   "decision": "own",
+   "name": "Learjet 40",
+   "mtow_kg": 9525,
+   "wing_area_m2": 28.95,
+   "engines": 2,
+   "max_thrust_n_each": 15569.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "bbd_learjet40xr_factsheet_2009",
+    "thrust": "faa_tcds_t00008wi_r34"
+   }
+  },
+  "LJ45": {
+   "decision": "own",
+   "name": "Bombardier Learjet 45",
+   "mtow_kg": 9752,
+   "wing_area_m2": 28.95,
+   "engines": 2,
+   "max_thrust_n_each": 15569.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "bbd_learjet45xr_factsheet_2009",
+    "thrust": "faa_tcds_t00008wi_r34"
+   }
+  },
+  "LJ55": {
+   "decision": "substitute",
+   "substitute": "E170",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.128 (A320 0.406), stall margin 1.23"
+  },
+  "LJ60": {
+   "decision": "own",
+   "name": "Bombardier Learjet 60",
+   "mtow_kg": 10319,
+   "wing_area_m2": 24.57,
+   "engines": 2,
+   "max_thrust_n_each": 20462.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "bbd_learjet60_factsheet_2003",
+    "thrust": "easa_tcds_im_a_212_i4"
+   }
+  },
+  "M20P": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "M20T": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "M600": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "M700": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "MD11": {
+   "decision": "substitute",
+   "substitute": "B773",
+   "basis": "OpenAP 2.4's own synonym, no observed flights; kept by the analysis rule: stall margin 1.33, same FAA approach category"
+  },
+  "MD82": {
+   "decision": "own",
+   "name": "Boeing MD-82",
+   "mtow_kg": 67812,
+   "wing_area_m2": 112.3,
+   "engines": 2,
+   "max_thrust_n_each": 92740.0,
+   "sources": {
+    "mtow": "pycontrails_ps_20250328",
+    "wing_area": "pycontrails_ps_20250328",
+    "thrust": "pycontrails_ps_20250328"
+   }
+  },
+  "MD83": {
+   "decision": "own",
+   "name": "Boeing MD-83",
+   "mtow_kg": 72575,
+   "wing_area_m2": 112.3,
+   "engines": 2,
+   "max_thrust_n_each": 96520.0,
+   "sources": {
+    "mtow": "pycontrails_ps_20250328",
+    "wing_area": "pycontrails_ps_20250328",
+    "thrust": "pycontrails_ps_20250328"
+   }
+  },
+  "MD88": {
+   "decision": "substitute",
+   "substitute": "A19N",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.036 (A320 0.201), stall margin 1.29"
+  },
+  "P06T": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "P180": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "P210": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "P28A": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "P28B": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "P28R": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "P28S": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "P32R": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "P32T": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "P46T": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "PA24": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "PA27": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "PA31": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "PA32": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "PA34": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "PA38": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "PA44": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "PA46": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "PAY2": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "PAY3": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "PC12": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "PC24": {
+   "decision": "own",
+   "name": "Pilatus PC-24",
+   "mtow_kg": 8301,
+   "wing_area_m2": 30.91,
+   "engines": 2,
+   "max_thrust_n_each": 15213.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_a_594_i8",
+    "thrust": "easa_tcds_a_594_i8"
+   }
+  },
+  "PC7": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "PRM1": {
+   "decision": "own",
+   "name": "Raytheon Premier 1/390 Premier 1",
+   "mtow_kg": 5670,
+   "wing_area_m2": 22.9,
+   "engines": 2,
+   "max_thrust_n_each": 10230.0,
+   "sources": {
+    "mtow": "faa_acd_2024_10",
+    "wing_area": "easa_tcds_im_a_073_i2",
+    "thrust": "easa_tcds_im_e_016_i13"
+   }
+  },
+  "PTS1": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "RV14": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "RV6": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "RV7": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "S22T": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "S76": {
+   "decision": "exclude",
+   "reason": "rotorcraft or military type, not a fixed-wing civil approach"
+  },
+  "SB20": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "SBR1": {
+   "decision": "substitute",
+   "substitute": "E75L",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.042 (A320 0.195), stall margin 1.23"
+  },
+  "SF50": {
+   "decision": "exclude",
+   "reason": "no modelled airframe of the same propulsion class and FAA approach category"
+  },
+  "SR20": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "SR22": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "SU95": {
+   "decision": "substitute",
+   "substitute": "E170",
+   "basis": "OpenAP 2.4's own synonym, no observed flights; kept by the analysis rule: stall margin 1.38, same FAA approach category"
+  },
+  "SW4": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "T206": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "T210": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "T38": {
+   "decision": "exclude",
+   "reason": "rotorcraft or military type, not a fixed-wing civil approach"
+  },
+  "TBM7": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "TBM8": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "TBM9": {
+   "decision": "exclude",
+   "reason": "propeller aircraft (user decision 2026-09-23)"
+  },
+  "TEX2": {
+   "decision": "exclude",
+   "reason": "rotorcraft or military type, not a fixed-wing civil approach"
+  },
+  "TWEN": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "VO10": {
+   "decision": "exclude",
+   "reason": "no published approach speed (not in the FAA Aircraft Characteristics Database)"
+  },
+  "WW24": {
+   "decision": "substitute",
+   "substitute": "E75L",
+   "basis": "nearest airframe of the same propulsion class and FAA approach category: similarity distance 0.051 (A320 0.109), stall margin 1.26"
+  }
+ }
+}

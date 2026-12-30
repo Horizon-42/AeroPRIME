@@ -1,0 +1,548 @@
+{
+  "schema_version": "runway-thresholds-v4",
+  "airports": {
+    "KRDU": {
+      "name": "Raleigh-Durham International Airport",
+      "lat": 35.878659,
+      "lon": -78.7873,
+      "elevation_m": 132.59,
+      "runways": [
+        {
+          "name": "05L/23R",
+          "thresholds": [
+            {
+              "ident": "05L",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 598.0,
+                "decision_height_above_touchdown_ft": 214.0,
+                "touchdown_zone_elevation_ft": 384.0,
+                "chart": "00516RY5L.PDF",
+                "procedure": "RNAV (GPS) Y RWY 5L",
+                "amendment": "Amdt 2 25FEB21",
+                "chart_effective": "16 APR 2026 to 14 MAY 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "23R",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 609.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 409.0,
+                "chart": "00516RY23R.PDF",
+                "procedure": "RNAV (GPS) Y RWY 23R",
+                "amendment": "Amdt 2A 26DEC24",
+                "chart_effective": "16 APR 2026 to 14 MAY 2026",
+                "note": null
+              }
+            }
+          ]
+        },
+        {
+          "name": "05R/23L",
+          "thresholds": [
+            {
+              "ident": "05R",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 620.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 420.0,
+                "chart": "00516RY5R.PDF",
+                "procedure": "RNAV (GPS) Y RWY 5R",
+                "amendment": "Amdt 4 25FEB21",
+                "chart_effective": "16 APR 2026 to 14 MAY 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "23L",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 635.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 435.0,
+                "chart": "00516RY23L.PDF",
+                "procedure": "RNAV (GPS) Y RWY 23L",
+                "amendment": "Amdt 3 25FEB21",
+                "chart_effective": "16 APR 2026 to 14 MAY 2026",
+                "note": null
+              }
+            }
+          ]
+        },
+        {
+          "name": "14/32",
+          "thresholds": [
+            {
+              "ident": "14",
+              "published_minima": {
+                "service": "none",
+                "decision_altitude_ft_msl": null,
+                "decision_height_above_touchdown_ft": null,
+                "touchdown_zone_elevation_ft": null,
+                "chart": null,
+                "procedure": null,
+                "amendment": null,
+                "chart_effective": null,
+                "note": "KRDU publishes no RNAV (GPS) approach to RWY 14, so there is no decision altitude to be late for"
+              }
+            },
+            {
+              "ident": "32",
+              "published_minima": {
+                "service": "lnav_vnav",
+                "decision_altitude_ft_msl": 820.0,
+                "decision_height_above_touchdown_ft": 391.0,
+                "touchdown_zone_elevation_ft": 429.0,
+                "chart": "00516R32.PDF",
+                "procedure": "RNAV (GPS) RWY 32",
+                "amendment": "Orig-A 24MAY18",
+                "chart_effective": "16 APR 2026 to 14 MAY 2026",
+                "note": null
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "KMSY": {
+      "name": "Louis Armstrong New Orleans International Airport",
+      "lat": 29.993401,
+      "lon": -90.264673,
+      "elevation_m": 1.22,
+      "runways": [
+        {
+          "name": "02/20",
+          "thresholds": [
+            {
+              "ident": "02",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 398.0,
+                "decision_height_above_touchdown_ft": 396.0,
+                "touchdown_zone_elevation_ft": 2.0,
+                "chart": "00609R2.PDF",
+                "procedure": "RNAV (GPS) RWY 2",
+                "amendment": "Amdt 3A 30OCT25",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "20",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 249.0,
+                "decision_height_above_touchdown_ft": 250.0,
+                "touchdown_zone_elevation_ft": -1.0,
+                "chart": "00609RY20.PDF",
+                "procedure": "RNAV (GPS) Y RWY 20",
+                "amendment": "Amdt 3B 30OCT25",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            }
+          ]
+        },
+        {
+          "name": "11/29",
+          "thresholds": [
+            {
+              "ident": "11",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 203.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 3.0,
+                "chart": "00609RY11.PDF",
+                "procedure": "RNAV (GPS) Y RWY 11",
+                "amendment": "Amdt 2D 30OCT25",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "29",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 202.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 2.0,
+                "chart": "00609RY29.PDF",
+                "procedure": "RNAV (GPS) Y RWY 29",
+                "amendment": "Amdt 4B 30OCT25",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "KSJC": {
+      "name": "Norman Y. Mineta San Jose International Airport",
+      "lat": 37.362452,
+      "lon": -121.929188,
+      "elevation_m": 18.9,
+      "runways": [
+        {
+          "name": "12L/30R",
+          "thresholds": [
+            {
+              "ident": "12L",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 294.0,
+                "decision_height_above_touchdown_ft": 250.0,
+                "touchdown_zone_elevation_ft": 44.0,
+                "chart": "00693RY12L.PDF",
+                "procedure": "RNAV (GPS) Y RWY 12L",
+                "amendment": "Amdt 3A 21JUL16",
+                "chart_effective": "16 APR 2026 to 14 MAY 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "30R",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 255.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 55.0,
+                "chart": "00693RY30R.PDF",
+                "procedure": "RNAV (GPS) Y RWY 30R",
+                "amendment": "Amdt 4B 23FEB23",
+                "chart_effective": "16 APR 2026 to 14 MAY 2026",
+                "note": null
+              }
+            }
+          ]
+        },
+        {
+          "name": "12R/30L",
+          "thresholds": [
+            {
+              "ident": "12R",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 246.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 46.0,
+                "chart": "00693RY12R.PDF",
+                "procedure": "RNAV (GPS) Y RWY 12R",
+                "amendment": "Amdt 3A 21JUL16",
+                "chart_effective": "16 APR 2026 to 14 MAY 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "30L",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 257.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 57.0,
+                "chart": "00693RY30L.PDF",
+                "procedure": "RNAV (GPS) Y RWY 30L",
+                "amendment": "Amdt 4A 23FEB23",
+                "chart_effective": "16 APR 2026 to 14 MAY 2026",
+                "note": null
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "KSMF": {
+      "name": "Sacramento International Airport",
+      "lat": 38.6954,
+      "lon": -121.591003,
+      "elevation_m": 8.23,
+      "runways": [
+        {
+          "name": "17L/35R",
+          "thresholds": [
+            {
+              "ident": "17L",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 227.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 27.0,
+                "chart": "05490RY17L.PDF",
+                "procedure": "RNAV (GPS) Y RWY 17L",
+                "amendment": "Amdt 3B 23FEB23",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "35R",
+              "published_minima": {
+                "service": "lnav_vnav",
+                "decision_altitude_ft_msl": 311.0,
+                "decision_height_above_touchdown_ft": 287.0,
+                "touchdown_zone_elevation_ft": 24.0,
+                "chart": "05490RY35R.PDF",
+                "procedure": "RNAV (GPS) Y RWY 35R",
+                "amendment": "Amdt 2A 23FEB23",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            }
+          ]
+        },
+        {
+          "name": "17R/35L",
+          "thresholds": [
+            {
+              "ident": "17R",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 225.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 25.0,
+                "chart": "05490RY17R.PDF",
+                "procedure": "RNAV (GPS) Y RWY 17R",
+                "amendment": "Amdt 2D 23FEB23",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "35L",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 224.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 24.0,
+                "chart": "05490RY35L.PDF",
+                "procedure": "RNAV (GPS) Y RWY 35L",
+                "amendment": "Amdt 3A 23FEB23",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "KSTL": {
+      "name": "St. Louis Lambert International Airport",
+      "lat": 38.748697,
+      "lon": -90.370003,
+      "elevation_m": 188.37,
+      "runways": [
+        {
+          "name": "06/24",
+          "thresholds": [
+            {
+              "ident": "06",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 910.0,
+                "decision_height_above_touchdown_ft": 359.0,
+                "touchdown_zone_elevation_ft": 551.0,
+                "chart": "00360R6.PDF",
+                "procedure": "RNAV (GPS) RWY 6",
+                "amendment": "Amdt 3 07AUG25",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "24",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 734.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 534.0,
+                "chart": "00360R24.PDF",
+                "procedure": "RNAV (GPS) RWY 24",
+                "amendment": "Amdt 1D 17APR25",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            }
+          ]
+        },
+        {
+          "name": "11/29",
+          "thresholds": [
+            {
+              "ident": "11",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 868.0,
+                "decision_height_above_touchdown_ft": 250.0,
+                "touchdown_zone_elevation_ft": 618.0,
+                "chart": "00360RY11.PDF",
+                "procedure": "RNAV (GPS) Y RWY 11",
+                "amendment": "Orig-E 30JAN20",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "29",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 943.0,
+                "decision_height_above_touchdown_ft": 363.0,
+                "touchdown_zone_elevation_ft": 580.0,
+                "chart": "00360RY29.PDF",
+                "procedure": "RNAV (GPS) Y RWY 29",
+                "amendment": "Orig-D 17AUG17",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            }
+          ]
+        },
+        {
+          "name": "12L/30R",
+          "thresholds": [
+            {
+              "ident": "12L",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 951.0,
+                "decision_height_above_touchdown_ft": 410.0,
+                "touchdown_zone_elevation_ft": 541.0,
+                "chart": "00360RY12L.PDF",
+                "procedure": "RNAV (GPS) Y RWY 12L",
+                "amendment": "Amdt 2E 17APR25",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "30R",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 805.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 605.0,
+                "chart": "00360RY30R.PDF",
+                "procedure": "RNAV (GPS) Y RWY 30R",
+                "amendment": "Amdt 2B 17APR25",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            }
+          ]
+        },
+        {
+          "name": "12R/30L",
+          "thresholds": [
+            {
+              "ident": "12R",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 740.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 540.0,
+                "chart": "00360RY12R.PDF",
+                "procedure": "RNAV (GPS) Y RWY 12R",
+                "amendment": "Amdt 1E 17APR25",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "30L",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 783.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 583.0,
+                "chart": "00360RY30L.PDF",
+                "procedure": "RNAV (GPS) Y RWY 30L",
+                "amendment": "Amdt 2A 17APR25",
+                "chart_effective": "14 MAY 2026 to 11 JUN 2026",
+                "note": null
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "KAUS": {
+      "name": "Austin Bergstrom International Airport",
+      "lat": 30.197535,
+      "lon": -97.662015,
+      "elevation_m": 165.2,
+      "runways": [
+        {
+          "name": "18L/36R",
+          "thresholds": [
+            {
+              "ident": "18L",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 692.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 492.0,
+                "chart": "00556RY18L.PDF",
+                "procedure": "RNAV (GPS) Y RWY 18L",
+                "amendment": "Amdt 3B 05SEP24",
+                "chart_effective": "03 SEP 2026 to 01 OCT 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "36R",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 680.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 480.0,
+                "chart": "00556RY36R.PDF",
+                "procedure": "RNAV (GPS) Y RWY 36R",
+                "amendment": "Amdt 2C 05SEP24",
+                "chart_effective": "03 SEP 2026 to 01 OCT 2026",
+                "note": null
+              }
+            }
+          ]
+        },
+        {
+          "name": "18R/36L",
+          "thresholds": [
+            {
+              "ident": "18R",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 834.0,
+                "decision_height_above_touchdown_ft": 292.0,
+                "touchdown_zone_elevation_ft": 542.0,
+                "chart": "00556RY18R.PDF",
+                "procedure": "RNAV (GPS) Y RWY 18R",
+                "amendment": "Amdt 3B 05SEP24",
+                "chart_effective": "03 SEP 2026 to 01 OCT 2026",
+                "note": null
+              }
+            },
+            {
+              "ident": "36L",
+              "published_minima": {
+                "service": "lpv",
+                "decision_altitude_ft_msl": 696.0,
+                "decision_height_above_touchdown_ft": 200.0,
+                "touchdown_zone_elevation_ft": 496.0,
+                "chart": "00556RY36L.PDF",
+                "procedure": "RNAV (GPS) Y RWY 36L",
+                "amendment": "Amdt 3B 05SEP24",
+                "chart_effective": "03 SEP 2026 to 01 OCT 2026",
+                "note": null
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

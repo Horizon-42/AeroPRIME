@@ -1,0 +1,79 @@
+% Output heads of the prior (source: docs/learning/ts_transformer/two_tier/design/prior.md; code prior/model.py,
+% Prior.column_logits, Prior.after_choice, Prior.logits; the drawing in prior/speaker.py, Speaker.speak).
+% Requires: \usepackage{amsmath,amssymb}
+% Paper names -> code names: Head_q = eta_i^q       = Prior.column_logits of column q, applied to g (`heads[q]`, `runway_fixed`, `runway_query`)
+%                            g_i^q                  = `g`, the INPUT of the head: the hidden state plus the choices of the earlier columns
+%                                                     (Prior.after_choice). F_q and W_c belong to this input step, not to the logits.
+%                            e_i^q                  = the embedding that after_choice adds (`chosen[q]`, `runway_fixed_chosen`, `runway_chosen`)
+%                            F_q                    = `chosen[q]`                  (embedding table of the classes of column q)
+%                            W^H_q, b_q             = `heads[q]`                   (linear head of column q; rwy: `runway_fixed`)
+%                            W^ptr                  = `runway_query`               (query map of the runway pointer, no bias)
+%                            W_c                    = `runway_chosen`              (token of the chosen candidate, projected)
+%                            z_i^k                  = candidate token `tokens[:, :, k]` (MLP of the candidate features c_i^k, as in the Embed equation)
+%                            M_i^q                  = the complete mask: padded slots and the first-step block (`column_logits`) and the rules of the procedure and grammar (`allowed`/`permitted` of the speaker)
+% Notation as in the model equations: i is the row of u, q a primitive, k a candidate runway, d the width of the model,
+% upper-case superscripts W^Q, W^K, W^V, W^O for the attention maps. The hidden state h_i^{(L)} is the output of the last layer
+% after a final layer normalisation (`Prior.norm`), omitted here as the layer normalisations of the layer equation are.
+% Classes: 0 is "unchanged". In the runway column 1 is "go-around" and 2 + k is candidate k; in the other columns 1 + k is word k.
+% The runway column has no weights of its own for a runway: the same W^R and the same token network serve every candidate, so the
+% head scores any number of candidates (a padded candidate gets -inf).
+
+The head of primitive $q$ has two steps. The first prepares its input $\mathbf{g}_i^{q}$ from the hidden state
+$\mathbf{h}_i^{(L)}$ of the last layer and the words $u_i^{<q}$ that the earlier primitives chose in the same row; the second
+turns $\mathbf{g}_i^{q}$ into one logit for each class. The primitives are ordered $\mathrm{rwy}<\mathrm{hdg}<\mathrm{alt}<\mathrm{fpa}<\mathrm{spd}$.
+\paragraph{Input of the head.} Each chosen word is embedded and added to the hidden state:
+\begin{equation}
+    \mathbf{g}_i^{q} = \mathbf{h}_i^{(L)} + \sum_{q' < q} \mathbf{e}_i^{q'},
+    \qquad
+    \mathbf{e}_i^{q'} =
+    \begin{cases}
+        \mathbf{W}_c\,\mathbf{z}_i^{k} & \text{if } q' = \mathrm{rwy} \text{ and } u_i^{\mathrm{rwy}} \text{ is candidate } k,\\
+        \mathbf{F}_{q'}\big[u_i^{q'}\big] & \text{otherwise.}
+    \end{cases}
+    \label{eq:chosen}
+\end{equation}
+$\mathbf{z}_i^{k}$ is the token of candidate runway $k$ at row $i$ (the embedding of the features of the aircraft relative to that
+runway, as in the Embed equation), and $\mathbf{W}_c$ is a learned linear map; so a chosen runway is described by its geometry
+relative to the aircraft, with the same weights for every runway.
+$\mathbf{F}_{q'}$ is a learned embedding table with one row for each class of primitive $q'$. It belongs to the input of the heads
+after $q'$, not to the logits below. The embedding $\mathbf{e}_i^{q'}$ enters the input of every head after $q'$; the
+runway head, being first, has none, so $\mathbf{g}_i^{\mathrm{rwy}}=\mathbf{h}_i^{(L)}$.
+\paragraph{Logits.} For heading, altitude, flight-path angle and speed, a linear map gives one logit for each class:
+\begin{equation}
+    \boldsymbol{\eta}_i^{q} = \mathbf{W}^{\mathrm{H}}_q\,\mathbf{g}_i^{q} + \mathbf{b}_q ,
+    \qquad q \in \{\mathrm{hdg}, \mathrm{alt}, \mathrm{fpa}, \mathrm{spd}\}.
+    \label{eq:head}
+\end{equation}
+The runway is a pointer into the candidate list of the airport, so its logits are not the output of one linear map.
+``Unchanged'' and ``go-around'' have a linear map, and candidate $k$ has the scaled product of a query and its token:
+\begin{equation}
+    \boldsymbol{\eta}_i^{\mathrm{rwy}} = \big[\,\boldsymbol{\eta}_i^{\mathrm{fix}}\,;\ \boldsymbol{\eta}_i^{\mathrm{cand}}\,\big],
+    \qquad
+    \boldsymbol{\eta}_i^{\mathrm{fix}} = \mathbf{W}^{\mathrm{H}}_{\mathrm{rwy}}\,\mathbf{h}_i^{(L)} + \mathbf{b}_{\mathrm{rwy}},
+    \qquad
+    \big(\boldsymbol{\eta}_i^{\mathrm{cand}}\big)_k = \frac{\big(\mathbf{W}^{\mathrm{ptr}}\mathbf{h}_i^{(L)}\big)^{\top}\mathbf{z}_i^{k}}{\sqrt{d}},
+    \quad k = 1,\dots,K .
+    \label{eq:head-rwy}
+\end{equation}
+Here $\boldsymbol{\eta}_i^{\mathrm{fix}}\in\mathbb{R}^{2}$, $\boldsymbol{\eta}_i^{\mathrm{cand}}\in\mathbb{R}^{K}$, and the semicolon joins them in the
+order of the classes. $\mathbf{W}^{\mathrm{ptr}}$ is the query map of the runway pointer: it turns the hidden state into a query,
+and the token of a candidate serves as its key without a map of its own, so the runway head has no weight for any single runway.
+$K$ depends on the airport, so $\boldsymbol{\eta}_i^{\mathrm{rwy}}\in\mathbb{R}^{2+K}$, and the softmax below runs
+over the $2+K$ logits of the airport of the aircraft.
+In Eq.~\eqref{eq:output}, $\mathrm{Head}_q\big(\mathbf{h}_i^{(L)}, u_i^{<q}\big)$ is $\boldsymbol{\eta}_i^{q}$: Eq.~\eqref{eq:chosen}
+followed by Eq.~\eqref{eq:head} or~\eqref{eq:head-rwy}. The probability of the word of primitive $q$ is the softmax of the
+logits of its classes, with the mask added in the logarithm:
+\begin{equation}
+    P_\Theta\big(u_i^{q} \mid \cdot\big)
+    = \mathrm{softmax}\big(\boldsymbol{\eta}_i^{q} + \log\mathbf{M}_i^{q}\big)\big[u_i^{q}\big]
+    = \frac{\exp\big((\boldsymbol{\eta}_i^{q})_u + \log(\mathbf{M}_i^{q})_u\big)}{\sum_{c} \exp\big((\boldsymbol{\eta}_i^{q})_c + \log(\mathbf{M}_i^{q})_c\big)},
+    \quad u = u_i^{q},
+    \label{eq:head-softmax}
+\end{equation}
+where $(\cdot)_c$ is the entry of class $c$ and the sum runs over all classes of the primitive ($2+K$ in the runway column).
+The product of these terms over $q$ is Eq.~\eqref{eq:output}.
+The mask $\mathbf{M}_i^{q}$ of Eq.~\eqref{eq:output} has one entry for each class, $1$ if the class may be said and $0$ if not.
+Adding $\log\mathbf{M}_i^{q}$ sets the logit of a class that is not allowed to $-\infty$, so its probability is zero.
+The mask is the complete one of the decoding. It blocks (i) the padded slots of the runway head, (ii) ``unchanged'' in every
+primitive and ``go-around'' at the first predicted row, and (iii) the words that the rules of the procedure and of the grammar
+do not allow after the words already said; (iii) is applied when instructions are generated.

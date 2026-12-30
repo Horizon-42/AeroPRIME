@@ -1,0 +1,22 @@
+# source: data/aircraft_performance/airframes/easa/EASA_TCDS_IM_E_050_PW4000-94_Issue01.pdf  sha256: 00a5e5d8cccb40f8d876cba503cea8776dfffe84e53ed9f47850d79e54e374e0
+# id: easa_tcds_im_e_050_i1 | EASA | TCDS EASA.IM.E.050 - Pratt & Whitney PW4000-94" series engines | Issue 01, 19 October 2012
+# url: https://www.easa.europa.eu/en/downloads/7713/en
+# retrieved: 2026-11-01. Verbatim lines of the text layer (pdftotext -layout), trailing blanks stripped; "PDF pN" = 1-based page index of the PDF file.
+
+--- PDF p6, lines 225-237  (match: /^5\. Ratings/)
+5. Ratings (Static Thrust at Sea Level, see Notes 1 and 2):
+
+                        Take-off (5 minutes)          Maximum Continuous
+PW4050               22241 daN (50000 lbs)***        21404 daN (48120 lbs)*
+PW4052               23219 daN (52200 lbs)***       22161 daN (49820 lbs)*
+                                                    21338 daN (47970 lbs)**
+PW4056               25244 daN (56750 lbs)***
+                                                         (Boeing 747)
+                                                    22032 daN (49530 lbs)*
+PW4056               25244 daN (56750 lbs)***
+                                                         (Boeing 767)
+PW4060A              27387 daN (61570 lbs)***       22352 daN (50250 lbs)*
+PW4060C              26689 daN (60000 lbs)***        22352 daN (50250 lbs)*
+
+--- PDF p6, lines 249-249  (match: /^\*\*\*: Flat-rated to 33/)
+***: Flat-rated to 33°C

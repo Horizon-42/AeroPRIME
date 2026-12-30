@@ -1,0 +1,29 @@
+# source: data/aircraft_performance/airframes/airbus/wayback_20020805073032_airbus_a300_specifications.html  sha256: 87191adc0b9358334886d24f28cc36ed9218b7dec691c893f26fc3ca4a00bdfa
+# id: airbus_a300_specs_2002 | Airbus | Airbus - Aircraft Families - A300 - Characteristics (airbus.com, archived copy) | Internet Archive capture 2002-08-05
+# url: https://web.archive.org/web/20020805073032/http://www.airbus.com:80/product/a300_specifications.asp
+# retrieved: 2026-11-01. Verbatim lines of the visible text of the saved HTML (tags, scripts and styles stripped, one text node per line, blank lines dropped; the .txt next to the HTML), so "lines" are lines of that text.
+
+--- lines 2-2  (match: /Airbus - Aircraft Families - A300/)
+Airbus - Aircraft Families - A300 - Characteristics
+
+--- lines 32-39  (match: /^Wing Span \(geometric\)/)
+Wing Span (geometric)
+147ft 1in
+44,84m
+Wing Area (reference)
+2800ft
+2
+260m
+2
+
+--- lines 42-51  (match: /^Max\. Take-off Weight/)
+lb X 1000
+tonnes
+Max. Ramp Weight
+365,8 (380,5)
+165,9 (172,6)
+Max. Take-off Weight
+363,8 (378,6)
+165,0 (171,7)
+Max. Landing Weight
+304,2 (308,6)
